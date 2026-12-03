@@ -2,295 +2,127 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0b0f">
   <title>KEXIUM</title>
-
   <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root { color-scheme: dark; --bg:#0b0b0f; --panel:#15151c; --line:#25252e; --muted:#92929e; --green:#38d996; }
+    html { scroll-behavior: smooth; }
+    body { min-height:100vh; font-family:Arial,sans-serif; background:var(--bg); color:#fff; padding-bottom:calc(82px + env(safe-area-inset-bottom)); overflow-x:hidden; }
+    a { color:inherit; text-decoration:none; }
+    .page { width:min(100%, 980px); margin:0 auto; }
+    header { position:sticky; top:0; z-index:20; display:flex; justify-content:space-between; align-items:center; padding:15px 20px; background:rgba(11,11,15,.94); border-bottom:1px solid var(--line); backdrop-filter:blur(14px); }
+    .logo { font-size:23px; font-weight:800; letter-spacing:2px; }
+    .icons { display:flex; align-items:center; gap:18px; font-size:19px; }
+    .hero { margin:18px 16px 22px; padding:28px 22px; border:1px solid #292938; border-radius:20px; background:radial-gradient(ellipse at top right,rgba(100,75,220,.2),transparent 55%),linear-gradient(145deg,#171722,#101016); }
+    .eyebrow { color:#a99aff; font-size:11px; font-weight:700; letter-spacing:2px; margin-bottom:12px; }
+    .hero h1 { font-size:clamp(28px,6vw,42px); line-height:1.12; margin-bottom:12px; }
+    .hero p { color:#aaaab6; line-height:1.6; font-size:15px; }
+    .buttons { display:flex; flex-wrap:wrap; gap:10px; margin-top:22px; }
+    .button { min-height:46px; display:inline-flex; align-items:center; justify-content:center; padding:0 20px; border-radius:11px; font-size:13px; font-weight:800; letter-spacing:.4px; border:1px solid transparent; }
+    .trade { background:#fff; color:#08080b; }
+    .paper { background:#22222d; color:#fff; border-color:#343442; }
+    section { padding:8px 16px 20px; }
+    .section-title { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px; }
+    .section-title strong { font-size:14px; letter-spacing:.35px; }
+    .section-title span { color:var(--muted); font-size:12px; white-space:nowrap; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:15px; padding:16px; margin-bottom:10px; min-width:0; }
+    .token-top { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
+    .token-name { font-weight:700; overflow-wrap:anywhere; }
+    .green { color:var(--green); white-space:nowrap; }
+    .stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:12px; }
+    .stat { min-width:0; background:#101016; padding:11px 9px; border-radius:9px; font-size:14px; overflow-wrap:anywhere; }
+    .stat small { display:block; color:#858592; margin-bottom:6px; font-size:11px; }
+    .leader { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-bottom:1px solid var(--line); font-size:14px; }
+    .leader:last-child { border-bottom:none; }
+    .bottom-nav { position:fixed; z-index:30; bottom:0; left:0; right:0; min-height:66px; padding:8px 8px calc(8px + env(safe-area-inset-bottom)); background:rgba(17,17,22,.97); border-top:1px solid var(--line); display:flex; justify-content:space-around; align-items:center; backdrop-filter:blur(14px); }
+    .nav-item { flex:1; color:#888895; font-size:11px; line-height:1.5; text-align:center; }
+    .nav-item .icon { display:block; font-size:19px; margin-bottom:1px; }
+    .nav-item.active { color:#fff; }
+    @media (min-width:700px) {
+      header { padding:18px 24px; }
+      .hero { margin:26px 24px; padding:42px 36px; }
+      section { padding:10px 24px 24px; }
+      .content-grid { display:grid; grid-template-columns:1fr 1fr; gap:0 18px; }
     }
-
-    body {
-      font-family: Arial, sans-serif;
-      background: #0b0b0f;
-      color: white;
-      padding-bottom: 80px;
-    }
-
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 18px;
-      border-bottom: 1px solid #222;
-    }
-
-    .logo {
-      font-size: 24px;
-      font-weight: bold;
-    }
-
-    .icons {
-      display: flex;
-      gap: 16px;
-      font-size: 20px;
-    }
-
-    .hero {
-      padding: 28px 18px;
-    }
-
-    .hero h1 {
-      font-size: 28px;
-      margin-bottom: 10px;
-    }
-
-    .hero p {
-      color: #999;
-      line-height: 1.5;
-    }
-
-    .buttons {
-      display: flex;
-      gap: 10px;
-      margin-top: 20px;
-    }
-
-    button {
-      border: none;
-      padding: 13px 18px;
-      border-radius: 10px;
-      font-weight: bold;
-      cursor: pointer;
-    }
-
-    .trade {
-      background: white;
-      color: black;
-    }
-
-    .paper {
-      background: #1d1d25;
-      color: white;
-    }
-
-    section {
-      padding: 10px 18px 24px;
-    }
-
-    .section-title {
-      display: flex;
-      justify-content: space-between;
-      margin-bottom: 12px;
-    }
-
-    .section-title span {
-      color: #888;
-      font-size: 13px;
-    }
-
-    .card {
-      background: #15151c;
-      border: 1px solid #25252e;
-      border-radius: 14px;
-      padding: 16px;
-      margin-bottom: 10px;
-    }
-
-    .token-top {
-      display: flex;
-      justify-content: space-between;
-      margin-bottom: 14px;
-    }
-
-    .token-name {
-      font-weight: bold;
-    }
-
-    .green {
-      color: #38d996;
-    }
-
-    .stats {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-      margin-top: 12px;
-    }
-
-    .stat {
-      background: #101016;
-      padding: 10px;
-      border-radius: 8px;
-    }
-
-    .stat small {
-      display: block;
-      color: #777;
-      margin-bottom: 5px;
-    }
-
-    .leader {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 10px 0;
-      border-bottom: 1px solid #25252e;
-    }
-
-    .leader:last-child {
-      border-bottom: none;
-    }
-
-    .bottom-nav {
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      height: 65px;
-      background: #111116;
-      border-top: 1px solid #25252e;
-      display: flex;
-      justify-content: space-around;
-      align-items: center;
-    }
-
-    .nav-item {
-      color: #888;
-      font-size: 12px;
-      text-align: center;
-    }
-
-    .nav-item.active {
-      color: white;
+    @media (max-width:420px) {
+      header { padding:14px 16px; }
+      .logo { font-size:20px; }
+      .icons { gap:13px; font-size:18px; }
+      .hero { margin:14px 12px 18px; padding:24px 17px; }
+      section { padding-left:12px; padding-right:12px; }
+      .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .stat:last-child { grid-column:1 / -1; }
+      .button { flex:1; padding:0 12px; }
+      .card { padding:14px; }
     }
   </style>
 </head>
-
 <body>
+  <div class="page">
+    <header>
+      <div class="logo">KEXIUM</div>
+      <div class="icons" aria-label="Quick actions"><span aria-hidden="true">🔍</span><span aria-hidden="true">🔔</span><span aria-hidden="true">👤</span></div>
+    </header>
 
-  <header>
-    <div class="logo">KEXIUM</div>
+    <main>
+      <div class="hero">
+        <div class="eyebrow">THE SOLANA ECOSYSTEM</div>
+        <h1>Welcome to KEXIUM</h1>
+        <p>Create. Trade. Discover. Connect.</p>
+        <div class="buttons">
+          <a href="trade.html" class="button trade">TRADE</a>
+          <button type="button" class="button paper">PAPER TRADE</button>
+        </div>
+      </div>
 
-    <div class="icons">
-      🔍 🔔 👤
-    </div>
-  </header>
+      <div class="content-grid">
+        <section>
+          <div class="section-title"><strong>🔥 TRENDING</strong><span>See all →</span></div>
+          <div class="card">
+            <div class="token-top"><div class="token-name">🟣 NOVA · $NOVA</div><div class="green">+38.4%</div></div>
+            <div class="stats">
+              <div class="stat"><small>MC</small>$245K</div>
+              <div class="stat"><small>Liquidity</small>$82K</div>
+              <div class="stat"><small>24H Vol</small>$391K</div>
+            </div>
+          </div>
+        </section>
 
-  <div class="hero">
-    <h1>Welcome to KEXIUM</h1>
-    <p>Create. Trade. Discover. Connect.</p>
+        <section>
+          <div class="section-title"><strong>🏆 LEADERBOARD</strong><span>View all →</span></div>
+          <div class="card">
+            <div class="leader"><span>🥇 @TraderA</span><span class="green">+42.8%</span></div>
+            <div class="leader"><span>🥈 @TraderB</span><span class="green">+31.4%</span></div>
+            <div class="leader"><span>🥉 @TraderC</span><span class="green">+27.9%</span></div>
+          </div>
+        </section>
 
-    <div class="buttons">
-      <a href="trade.html" class="trade">TRADE</a>
-      <button class="paper">PAPER TRADE</button>
-    </div>
+        <section>
+          <div class="section-title"><strong>🚀 NEW LAUNCHES</strong><span>See all →</span></div>
+          <div class="card"><div class="token-name">🚀 $ORBIT</div><p style="color:#aaa; margin-top:8px; line-height:1.5;">New token discovered on Solana</p></div>
+        </section>
+
+        <section>
+          <div class="section-title"><strong>📢 LATEST CALLOUTS</strong><span>See all →</span></div>
+          <div class="card"><strong>@TraderA</strong><p style="color:#aaa; margin-top:8px;">Watching $NOVA 👀</p></div>
+        </section>
+
+        <section>
+          <div class="section-title"><strong>🔴 LIVE NOW</strong><span>See all →</span></div>
+          <div class="card"><strong>@TraderB</strong><p style="color:#aaa; margin-top:8px;">Trading Solana LIVE</p></div>
+        </section>
+      </div>
+    </main>
   </div>
 
-  <section>
-    <div class="section-title">
-      <strong>🔥 TRENDING</strong>
-      <span>See all →</span>
-    </div>
-
-    <div class="card">
-      <div class="token-top">
-        <div class="token-name">🟣 NOVA · $NOVA</div>
-        <div class="green">+38.4%</div>
-      </div>
-
-      <div class="stats">
-        <div class="stat">
-          <small>MC</small>
-          $245K
-        </div>
-
-        <div class="stat">
-          <small>Liquidity</small>
-          $82K
-        </div>
-
-        <div class="stat">
-          <small>24H Vol</small>
-          $391K
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section>
-    <div class="section-title">
-      <strong>🏆 LEADERBOARD</strong>
-      <span>View all →</span>
-    </div>
-
-    <div class="card">
-      <div class="leader">
-        <span>🥇 @TraderA</span>
-        <span class="green">+42.8%</span>
-      </div>
-
-      <div class="leader">
-        <span>🥈 @TraderB</span>
-        <span class="green">+31.4%</span>
-      </div>
-
-      <div class="leader">
-        <span>🥉 @TraderC</span>
-        <span class="green">+27.9%</span>
-      </div>
-    </div>
-  </section>
-
-  <section>
-    <div class="section-title">
-      <strong>🚀 NEW LAUNCHES</strong>
-      <span>See all →</span>
-    </div>
-
-    <div class="card">
-      <div class="token-name">🚀 $ORBIT</div>
-      <p style="color:#888; margin-top:8px;">New token discovered on Solana</p>
-    </div>
-  </section>
-
-  <section>
-    <div class="section-title">
-      <strong>📢 LATEST CALLOUTS</strong>
-      <span>See all →</span>
-    </div>
-
-    <div class="card">
-      <strong>@TraderA</strong>
-      <p style="color:#aaa; margin-top:8px;">
-        Watching $NOVA 👀
-      </p>
-    </div>
-  </section>
-
-  <section>
-    <div class="section-title">
-      <strong>🔴 LIVE NOW</strong>
-      <span>See all →</span>
-    </div>
-
-    <div class="card">
-      <strong>@TraderB</strong>
-      <p style="color:#aaa; margin-top:8px;">
-        Trading Solana LIVE
-      </p>
-    </div>
-  </section>
-
-  <nav class="bottom-nav">
-    <div class="nav-item active">🏠<br>Home</div>
-    <div class="nav-item">🔥<br>Discover</div>
-    <div class="nav-item">📈<br>Trade</div>
-    <div class="nav-item">👥<br>Social</div>
-    <div class="nav-item">👤<br>Profile</div>
+  <nav class="bottom-nav" aria-label="Main navigation">
+    <a class="nav-item active" href="index.html"><span class="icon">🏠</span>Home</a>
+    <a class="nav-item" href="#trending"><span class="icon">🔥</span>Discover</a>
+    <a class="nav-item" href="trade.html"><span class="icon">📈</span>Trade</a>
+    <a class="nav-item" href="#callouts"><span class="icon">👥</span>Social</a>
+    <a class="nav-item" href="#profile"><span class="icon">👤</span>Profile</a>
   </nav>
-
 </body>
-  </html>
+</html>
