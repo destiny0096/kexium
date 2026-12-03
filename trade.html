@@ -13,6 +13,72 @@
 .right{min-width:0;overflow:auto;padding-right:2px}.right::-webkit-scrollbar{width:6px}.right::-webkit-scrollbar-thumb{background:#223242;border-radius:8px}.card{border:1px solid #1c2b39;background:linear-gradient(180deg,#0b141e,#081019);border-radius:8px;margin-bottom:10px;padding:13px 15px}.card h3{margin:0 0 11px;font-size:16px}.quick .buySell{display:grid;grid-template-columns:1fr 1fr;gap:7px}.bs{height:36px;border:1px solid #203140;background:#0c1721;border-radius:6px;font-weight:800}.bs.buy.active{background:#079e68;border-color:#13c789}.bs.sell.active{background:#34151d;border-color:#71303b}.orderTabs{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:11px 0}.orderTab{height:34px;border:1px solid #1c2d3d;background:#0c1722;border-radius:5px;color:#b0bdc9}.orderTab.active{background:#17283a;color:#fff}.fieldLabel{display:block;font-size:11px;color:#9aa8b8;margin:10px 0 6px}.inputBox{height:44px;border:1px solid #203141;border-radius:6px;background:#08121b;display:flex;align-items:center;gap:6px;padding:0 10px;color:#7e8d9e}.inputBox input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:#eef5fb;font-size:14px;font-weight:700}.inputBox input::placeholder{color:#516172}.hiddenField{display:none}.hiddenField.show{display:block}.amount{height:44px;border:1px solid #203141;border-radius:6px;background:#08121b;display:flex;align-items:center;justify-content:space-between;padding:0 10px;color:#7e8d9e}.amount b{color:#e8f0f7}.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}.chip{height:30px;border:1px solid #233444;background:#0b1620;border-radius:5px;color:#a8b5c2;font-size:11px}.exec{height:42px;width:100%;border:0;border-radius:6px;background:linear-gradient(90deg,#13bf84,#16d29a);color:#03140d;font-weight:900;margin-top:10px}.exec.sell{background:#dc4b5b;color:#fff}.estimate{display:grid;gap:8px;margin-top:13px}.est{display:flex;justify-content:space-between;color:#8a99a9;font-size:12px}.est b{color:#e4edf5}.infoRow{display:flex;justify-content:space-between;align-items:center;padding:5px 0;color:#8998a8;font-size:12px}.infoRow b{color:#e4edf5}.pos{color:#18d69a!important}.secGrid{display:grid;grid-template-columns:1fr 1fr;gap:7px}.sec{border:1px solid #1a2a39;background:#0b141d;border-radius:5px;padding:8px}.sec b{display:block;font-size:10px}.status{font-size:9px;margin-top:4px;color:#18d69a;font-weight:900}.warn{color:#f5b94c}.contract{display:flex;justify-content:space-between;align-items:center;margin-top:5px}.copy{border:0;background:none;color:#8495a7}.quotePanel{margin-top:12px;padding:10px;border:1px solid #203448;border-radius:6px;background:#07121d}.quoteStatus{font-size:11px;color:#9aabba;line-height:1.5}.quoteStatus.good{color:#18d69a}.quoteStatus.bad{color:#ef7b89}.quoteDetail{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid #172838;font-size:11px;color:#8293a5}.quoteDetail b{color:#e5edf5;text-align:right;max-width:65%;overflow-wrap:anywhere}.quoteNote{font-size:10px;color:#f0b85c;line-height:1.45;margin-top:9px}.orderTab:disabled{opacity:.35;cursor:not-allowed;text-decoration:line-through}.exec:disabled{opacity:.55;cursor:wait}
 @media(max-width:1100px){.metrics{gap:12px}.metric:nth-child(n+4){display:none}.tokenname{min-width:220px}.body{grid-template-columns:minmax(0,1fr) 310px}}
 @media(max-width:850px){.top{padding:0 14px}.searchWrap{max-width:none}.search{display:block}.searchBtn{padding:0 10px}.tokenbar{padding:0 14px}.tokenname{min-width:180px}.metrics{display:none}.body{grid-template-columns:1fr;overflow:auto}.right{overflow:visible}.chartShell{height:620px;min-height:620px}.chartBottomTabs{height:220px}}
+
+/* Mobile trading layout */
+@media(max-width:850px){
+  html,body{height:auto;min-height:100%;overflow-x:hidden}
+  .app{height:auto;min-height:100dvh;overflow:visible}
+  .top{height:auto;min-height:60px;padding:10px 12px;gap:10px;flex-wrap:wrap}
+  .brand{font-size:21px}
+  .searchWrap{order:3;flex:1 1 100%;max-width:none;height:40px}
+  .search{max-width:none;width:100%;font-size:13px}
+  .searchBtn{height:40px}
+  .toplinks{margin-left:auto;gap:8px}
+  .topicon{font-size:19px;padding:5px}
+  .wallet{height:36px;max-width:145px;font-size:12px;padding:0 9px}
+  .tokenbar{height:auto;min-height:76px;padding:10px 12px;gap:10px;flex-wrap:wrap}
+  .tokenavatar{width:42px;height:42px;font-size:20px;flex:0 0 42px}
+  .tokenname{min-width:0;flex:1}
+  .tokenname strong{font-size:19px}
+  .pair{font-size:12px;overflow-wrap:anywhere}
+  .star{width:38px;height:38px;font-size:19px}
+  .tradeTop{height:38px;padding:0 13px;font-size:14px}
+  .metrics{display:none}
+  .body{display:flex;flex-direction:column;gap:10px;padding:10px 10px 24px;overflow:visible}
+  .left{display:contents}
+  .chartShell{order:1;flex:none;height:370px;min-height:370px;border-radius:10px}
+  .chartTools{height:42px;min-height:42px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;flex-wrap:nowrap;padding:0 7px;scrollbar-width:none}
+  .chartTools::-webkit-scrollbar{display:none}
+  .toolbtn{flex:0 0 auto;height:32px;min-width:34px;font-size:12px}
+  .chartInfo{top:8px;left:9px;right:42px;font-size:11px;line-height:1.45}
+  .chartInfo .ohlc,.chartInfo .vol{font-size:10px;margin-top:3px}
+  .chartRightTools{right:5px;top:5px}
+  .rt{width:25px;height:25px}
+  .bottomTime{height:30px;gap:13px;padding:0 9px;overflow:hidden;white-space:nowrap;font-size:10px}
+  .fiblabels{right:42px;top:95px;font-size:9px;gap:7px}
+  .rsiLabel{bottom:57px;font-size:10px}
+  .right{display:contents;overflow:visible}
+  .right>.quick{order:2}
+  .chartBottomTabs{order:3;height:auto;min-height:190px;margin:0;overflow:hidden}
+  .tabs{height:46px;gap:22px;padding:0 12px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{height:46px;flex:0 0 auto;font-size:11px}
+  .tableHead,.tableRow{min-width:650px;grid-template-columns:1.2fr .8fr 1fr 1.2fr .8fr .6fr;padding:0 12px}
+  .chartBottomTabs{overflow-x:auto}
+  .chartBottomTabs .tableHead,.chartBottomTabs .tableRow{width:650px}
+  .right>.card:not(.quick){order:4}
+  .card{border-radius:10px;padding:13px;margin:0 0 9px}
+  .card h3{font-size:15px}
+  .quick{width:100%}
+  .inputBox,.amount{height:46px}
+  .chips{gap:8px}
+  .chip{height:36px;font-size:12px}
+  .exec{height:48px;font-size:14px}
+  .quotePanel{padding:10px}
+  .quoteDetail{font-size:10px}
+}
+@media(max-width:390px){
+  .toplinks{gap:4px}
+  .topicon{font-size:17px}
+  .wallet{max-width:122px;font-size:11px}
+  .tokenname strong{font-size:17px}
+  .tradeTop{padding:0 10px}
+  .chartShell{height:340px;min-height:340px}
+  .chartInfo{font-size:10px}
+  .orderTabs{gap:4px}
+  .orderTab{font-size:12px}
+}
+
 </style>
 </head>
 <body>
