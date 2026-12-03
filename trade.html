@@ -199,21 +199,29 @@ function chartBarVolume(pair,tf){const v=Number(pair?.volume?.m5);return Number.
 function seedShortTf(pair,tf){
  const step=shortTfSeconds(tf),price=Number(pair?.priceUsd);if(!step||!Number.isFinite(price)||price<=0)return;
  const bucket=Math.floor(Date.now()/1000/step)*step;
- // Do not fabricate historical candles: begin with the latest real observed price and build history as updates arrive.
- shortTfBars=[{time:bucket,open:price,high:price,low:price,close:price,volume:0}];
- setChartBars(shortTfBars,true);chart.timeScale().applyOptions({barSpacing:12});paintChartReadout(price,shortTfBars[0],pair);
+ if(!shortTfBars.length)shortTfBars=[{time:bucket,open:price,high:price,low:price,close:price,volume:0}];
+ else{const last=shortTfBars[shortTfBars.length-1];if(last.time===bucket){last.high=Math.max(last.high,price);last.low=Math.min(last.low,price);last.close=price;}else if(last.time<bucket)shortTfBars.push({time:bucket,open:price,high:price,low:price,close:price,volume:0});}
+ shortTfBars=shortTfBars.slice(-300);setChartBars(shortTfBars,true);chart.timeScale().applyOptions({barSpacing:8});paintChartReadout(price,shortTfBars[shortTfBars.length-1],pair);
 }
-async function fetchLiveOHLCV(pair,tf){const pool=pair?.pairAddress;if(!pool)throw new Error('This token pair has no pool address for chart data.');const cfg=chartRequest(tf),url=LIVE_CHART_API+encodeURIComponent(pool)+'/ohlcv/'+cfg.interval+'?aggregate='+cfg.aggregate+'&limit=500&currency=usd';const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw new Error('Live chart HTTP '+r.status);const j=await r.json(),rows=j?.data?.attributes?.ohlcv_list;if(!Array.isArray(rows)||!rows.length)throw new Error('No live candle history returned for this pool.');return rows.map(x=>({time:Number(x[0]),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])})).filter(x=>[x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)).sort((a,b)=>a.time-b.time);}
+async function fetchShortTfTrades(pair){
+ const pool=pair?.pairAddress,mint=pair?.baseToken?.address;if(!pool||!mint)throw new Error('Pool or token address is missing for short-timeframe trade history.');
+ const r=await fetch(LIVE_CHART_API+encodeURIComponent(pool)+'/trades',{cache:'no-store'});if(!r.ok)throw new Error('Recent trade history HTTP '+r.status);
+ const j=await r.json(),items=Array.isArray(j?.data)?j.data:[];
+ const trades=items.map(item=>{const a=item?.attributes||{},from=String(a.from_token_address||'').toLowerCase(),to=String(a.to_token_address||'').toLowerCase(),m=mint.toLowerCase();const price=Number(from===m?a.price_from_in_usd:to===m?a.price_to_in_usd:NaN);const time=Math.floor(Date.parse(a.block_timestamp)/1000),volume=Number(a.volume_in_usd)||0;return{time,price,volume};}).filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.price)&&x.price>0).sort((a,b)=>a.time-b.time);
+ if(!trades.length)throw new Error('No recent priced swaps were returned for this pool.');return trades;
+}
+function tradesToShortCandles(trades,tf){
+ const step=shortTfSeconds(tf),bars=new Map();for(const t of trades){const time=Math.floor(t.time/step)*step;let b=bars.get(time);if(!b){b={time,open:t.price,high:t.price,low:t.price,close:t.price,volume:0};bars.set(time,b);}else{b.high=Math.max(b.high,t.price);b.low=Math.min(b.low,t.price);b.close=t.price;}b.volume+=t.volume;}return[...bars.values()].sort((a,b)=>a.time-b.time).slice(-300);
+}
 async function loadLiveChart(pair){
  if(!chart||!candles||!volume)return;const tf=document.querySelector('.time.active')?.textContent?.trim()||'15m';stopShortTf();
- if(shortTfSeconds(tf)){seedShortTf(pair,tf);return;}
- try{const rows=await fetchLiveOHLCV(pair,tf);if(!LIVE_TOKEN||LIVE_TOKEN.baseToken.address!==pair.baseToken.address)return;baseData=rows;data=rows.slice();
-  setChartBars(rows,true);
-  const last=rows[rows.length-1];if(last){paintChartReadout(Number(pair.priceUsd)||last.close,last,pair);lastObservedAth=observedAth(rows);setText('mAth',lastObservedAth!=null?money(lastObservedAth):'—');setText('iAth',lastObservedAth!=null?money(lastObservedAth):'—');}
-  window.KEXIUM_LIVE_CHART={pairAddress:pair.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:rows.slice()};
+ if(shortTfSeconds(tf)){
+  try{const trades=await fetchShortTfTrades(pair);if(!LIVE_TOKEN||LIVE_TOKEN.baseToken.address!==pair.baseToken.address)return;shortTfBars=tradesToShortCandles(trades,tf);if(!shortTfBars.length)throw new Error('No usable recent swap candles.');setChartBars(shortTfBars,true);chart.timeScale().applyOptions({barSpacing:8});const last=shortTfBars[shortTfBars.length-1];paintChartReadout(Number(pair.priceUsd)||last.close,last,pair);window.KEXIUM_LIVE_CHART={pairAddress:pair.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:shortTfBars.slice(),source:'recent on-chain swaps'};}
+  catch(e){console.warn('KEXIUM short-timeframe trade history unavailable:',e);shortTfBars=[];seedShortTf(pair,tf);}return;
+ }
+ try{const rows=await fetchLiveOHLCV(pair,tf);if(!LIVE_TOKEN||LIVE_TOKEN.baseToken.address!==pair.baseToken.address)return;baseData=rows;data=rows.slice();setChartBars(rows,true);const last=rows[rows.length-1];if(last){paintChartReadout(Number(pair.priceUsd)||last.close,last,pair);lastObservedAth=observedAth(rows);setText('mAth',lastObservedAth!=null?money(lastObservedAth):'—');setText('iAth',lastObservedAth!=null?money(lastObservedAth):'—');}window.KEXIUM_LIVE_CHART={pairAddress:pair.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:rows.slice()};
  }catch(e){console.warn('KEXIUM live chart history failed:',e);if(!baseData.length){const price=Number(pair.priceUsd);if(price>0){const now=Math.floor(Date.now()/1000),step=tfSeconds(tf),t=Math.floor(now/step)*step;baseData=[{time:t,open:price,high:price,low:price,close:price,volume:0}];setChartBars(baseData,true);paintChartReadout(price,baseData[0],pair);}}}
 }
-makeChart();
 async function refreshLiveMarket(){
  if(!LIVE_TOKEN||marketRefreshBusy)return;const requestedAddress=LIVE_TOKEN.baseToken.address;marketRefreshBusy=true;
  try{
@@ -222,12 +230,11 @@ async function refreshLiveMarket(){
   const tf=document.querySelector('.time.active')?.textContent?.trim()||'15m',step=shortTfSeconds(tf),price=Number(p.priceUsd);if(!Number.isFinite(price)||price<=0)return;
   if(step){
    const now=Math.floor(Date.now()/1000),bucket=Math.floor(now/step)*step;let bar=shortTfBars[shortTfBars.length-1];
-   if(!bar){bar={time:bucket,open:price,high:price,low:price,close:price,volume:0};shortTfBars=[bar];}
-   else if(bar.time<bucket){let t=bar.time+step;while(t<bucket&&shortTfBars.length<300){shortTfBars.push({time:t,open:bar.close,high:bar.close,low:bar.close,close:bar.close,volume:0});t+=step;}bar={time:bucket,open:shortTfBars[shortTfBars.length-1]?.close??price,high:price,low:price,close:price,volume:0};shortTfBars.push(bar);}
+   if(!bar||bar.time<bucket){bar={time:bucket,open:price,high:price,low:price,close:price,volume:0};shortTfBars.push(bar);}
    else{bar.high=Math.max(bar.high,price);bar.low=Math.min(bar.low,price);bar.close=price;}
    shortTfBars=shortTfBars.filter((x,i,a)=>i===0||x.time>a[i-1].time).slice(-300);
    updateChartBars(shortTfBars);paintChartReadout(price,shortTfBars[shortTfBars.length-1],p);
-   window.KEXIUM_LIVE_CHART={pairAddress:p.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:shortTfBars.slice()};
+   window.KEXIUM_LIVE_CHART={pairAddress:p.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:shortTfBars.slice(),source:'recent swaps + live price snapshots'};
   }else if(candles){
    const now=Math.floor(Date.now()/1000),bucket=Math.floor(now/tfSeconds(tf))*tfSeconds(tf);let last=baseData[baseData.length-1];
    if(!last||last.time<bucket){const open=last?.close||price;last={time:bucket,open,high:Math.max(open,price),low:Math.min(open,price),close:price,volume:0};baseData.push(last);}
