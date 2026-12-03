@@ -14,71 +14,74 @@
 @media(max-width:1100px){.metrics{gap:12px}.metric:nth-child(n+4){display:none}.tokenname{min-width:220px}.body{grid-template-columns:minmax(0,1fr) 310px}}
 @media(max-width:850px){.top{padding:0 14px}.searchWrap{max-width:none}.search{display:block}.searchBtn{padding:0 10px}.tokenbar{padding:0 14px}.tokenname{min-width:180px}.metrics{display:none}.body{grid-template-columns:1fr;overflow:auto}.right{overflow:visible}.chartShell{height:620px;min-height:620px}.chartBottomTabs{height:220px}}
 
-/* Mobile trading layout */
+/* Mobile-first trading terminal */
 @media(max-width:850px){
   html,body{height:auto;min-height:100%;overflow-x:hidden}
   .app{height:auto;min-height:100dvh;overflow:visible}
-  .top{height:auto;min-height:60px;padding:10px 12px;gap:10px;flex-wrap:wrap}
-  .brand{font-size:21px}
-  .searchWrap{order:3;flex:1 1 100%;max-width:none;height:40px}
-  .search{max-width:none;width:100%;font-size:13px}
-  .searchBtn{height:40px}
-  .toplinks{margin-left:auto;gap:8px}
-  .topicon{font-size:19px;padding:5px}
-  .wallet{height:36px;max-width:145px;font-size:12px;padding:0 9px}
-  .tokenbar{height:auto;min-height:76px;padding:10px 12px;gap:10px;flex-wrap:wrap}
-  .tokenavatar{width:42px;height:42px;font-size:20px;flex:0 0 42px}
+  .top{height:auto;min-height:54px;padding:9px 12px;gap:8px;flex-wrap:wrap}
+  .brand{font-size:19px}
+  .toplinks{margin-left:auto;gap:6px}
+  .topicon{font-size:18px;padding:4px}
+  .wallet{height:35px;max-width:135px;padding:0 8px;font-size:11px}
+  .searchWrap{order:3;flex:1 1 100%;max-width:none;height:38px}
+  .search{height:38px;max-width:none;width:100%;font-size:12px}
+  .searchBtn{height:38px;padding:0 10px;font-size:12px}
+  .tokenbar{height:auto;min-height:68px;padding:9px 11px;gap:9px;flex-wrap:nowrap}
+  .tokenavatar{width:38px;height:38px;flex:0 0 38px;font-size:18px}
   .tokenname{min-width:0;flex:1}
-  .tokenname strong{font-size:19px}
-  .pair{font-size:12px;overflow-wrap:anywhere}
-  .star{width:38px;height:38px;font-size:19px}
-  .tradeTop{height:38px;padding:0 13px;font-size:14px}
+  .tokenname strong{font-size:18px}
+  .pair{font-size:11px;white-space:nowrap}
   .metrics{display:none}
-  .body{display:flex;flex-direction:column;gap:10px;padding:10px 10px 24px;overflow:visible}
-  .left{display:contents}
-  .chartShell{order:1;flex:none;height:370px;min-height:370px;border-radius:10px}
-  .chartTools{height:42px;min-height:42px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;flex-wrap:nowrap;padding:0 7px;scrollbar-width:none}
-  .chartTools::-webkit-scrollbar{display:none}
-  .toolbtn{flex:0 0 auto;height:32px;min-width:34px;font-size:12px}
-  .chartInfo{top:8px;left:9px;right:42px;font-size:11px;line-height:1.45}
-  .chartInfo .ohlc,.chartInfo .vol{font-size:10px;margin-top:3px}
-  .chartRightTools{right:5px;top:5px}
-  .rt{width:25px;height:25px}
-  .bottomTime{height:30px;gap:13px;padding:0 9px;overflow:hidden;white-space:nowrap;font-size:10px}
-  .fiblabels{right:42px;top:95px;font-size:9px;gap:7px}
-  .rsiLabel{bottom:57px;font-size:10px}
-  .right{display:contents;overflow:visible}
-  .right>.quick{order:2}
-  .chartBottomTabs{order:3;height:auto;min-height:190px;margin:0;overflow:hidden}
-  .tabs{height:46px;gap:22px;padding:0 12px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
-  .tabs::-webkit-scrollbar{display:none}
-  .tab{height:46px;flex:0 0 auto;font-size:11px}
-  .tableHead,.tableRow{min-width:650px;grid-template-columns:1.2fr .8fr 1fr 1.2fr .8fr .6fr;padding:0 12px}
-  .chartBottomTabs{overflow-x:auto}
-  .chartBottomTabs .tableHead,.chartBottomTabs .tableRow{width:650px}
-  .right>.card:not(.quick){order:4}
-  .card{border-radius:10px;padding:13px;margin:0 0 9px}
-  .card h3{font-size:15px}
-  .quick{width:100%}
-  .inputBox,.amount{height:46px}
-  .chips{gap:8px}
-  .chip{height:36px;font-size:12px}
-  .exec{height:48px;font-size:14px}
-  .quotePanel{padding:10px}
+  .star{width:36px;height:36px;flex:0 0 36px;font-size:18px}
+  .tradeTop{height:36px;padding:0 12px;font-size:13px;flex:0 0 auto}
+  .body{display:flex;flex-direction:column;gap:10px;padding:9px 9px 24px;overflow:visible}
+  .left,.right{display:contents}
+  /* Put the actual order ticket first so users can trade without scrolling past a desktop-sized chart. */
+  .right>.quick{order:1;width:100%;margin:0;padding:12px;border-radius:12px}
+  .quick h3{font-size:14px;margin-bottom:9px}
+  .quick .buySell{gap:8px}
+  .bs{height:42px;font-size:14px}
+  .orderTabs{margin:9px 0;gap:6px}
+  .orderTab{height:35px;font-size:12px}
+  .fieldLabel{margin:8px 0 5px;font-size:11px}
+  .inputBox,.amount{height:43px}
+  .chips{gap:7px;margin-top:7px}
+  .chip{height:34px;font-size:12px}
+  .exec{height:45px;font-size:13px;margin-top:9px}
+  .estimate{grid-template-columns:1fr 1fr;gap:8px 12px;margin-top:10px}
+  .est{font-size:11px;gap:6px}
+  .est b{text-align:right}
+  .quotePanel{margin-top:10px;padding:9px}
   .quoteDetail{font-size:10px}
+  .chartShell{order:2;flex:none;width:100%;height:320px;min-height:320px;border-radius:11px}
+  .chartTools{height:39px;min-height:39px;gap:2px;padding:0 6px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;flex-wrap:nowrap;scrollbar-width:none}
+  .chartTools::-webkit-scrollbar,.tabs::-webkit-scrollbar{display:none}
+  .toolbtn{height:30px;min-width:31px;flex:0 0 auto;font-size:11px}
+  .divider{margin:0 3px;flex:0 0 1px}
+  .chartInfo{top:7px;left:8px;right:37px;font-size:10px;line-height:1.35}
+  .chartInfo .ohlc,.chartInfo .vol{font-size:9px;margin-top:3px}
+  .chartRightTools{right:4px;top:4px;gap:3px}
+  .rt{width:23px;height:23px;font-size:10px}
+  .fiblabels{right:34px;top:82px;font-size:8px;gap:5px}
+  .rsiLabel{bottom:42px;font-size:9px}
+  .bottomTime{height:25px;gap:9px;padding:0 7px;font-size:9px;overflow:hidden;white-space:nowrap}
+  .chartBottomTabs{order:3;width:100%;height:auto;min-height:160px;margin:0;overflow-x:auto;border-radius:11px}
+  .tabs{height:44px;gap:20px;padding:0 12px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+  .tab{height:44px;flex:0 0 auto;font-size:11px}
+  .tableHead,.tableRow{width:650px;min-width:650px;grid-template-columns:1.2fr .8fr 1fr 1.2fr .8fr .6fr;padding:0 11px}
+  .right>.card:not(.quick){order:4;width:100%;margin:0 0 9px;padding:12px;border-radius:11px}
+  .card h3{font-size:14px}
 }
 @media(max-width:390px){
-  .toplinks{gap:4px}
-  .topicon{font-size:17px}
-  .wallet{max-width:122px;font-size:11px}
-  .tokenname strong{font-size:17px}
-  .tradeTop{padding:0 10px}
-  .chartShell{height:340px;min-height:340px}
-  .chartInfo{font-size:10px}
-  .orderTabs{gap:4px}
-  .orderTab{font-size:12px}
+  .toplinks{gap:3px}
+  .wallet{max-width:112px;font-size:10px}
+  .tokenname strong{font-size:16px}
+  .pair{font-size:10px}
+  .tradeTop{padding:0 9px}
+  .chartShell{height:285px;min-height:285px}
+  .estimate{gap:7px}
+  .est{font-size:10px}
 }
-
 </style>
 </head>
 <body>
