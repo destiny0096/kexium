@@ -122,7 +122,16 @@ function setText(id,value){const e=document.getElementById(id);if(e)e.textConten
 let chartMarketCapPerPrice=1;function setChartPricePrecision(price,marketCap){if(!candles||!Number.isFinite(Number(price))||Number(price)<=0)return;const mc=Number(marketCap);if(Number.isFinite(mc)&&mc>0)chartMarketCapPerPrice=mc/Number(price);candles.applyOptions({priceFormat:{type:'custom',minMove:0.01,formatter:value=>money(Number(value)*chartMarketCapPerPrice)}});}
 function setChange(id,value){const e=document.getElementById(id);if(!e)return;const n=Number(value);e.textContent=Number.isFinite(n)?((n>=0?'+':'')+n.toFixed(2)+'%'):'—';e.classList.toggle('pos',n>=0);e.classList.toggle('redTxt',n<0);}
 function formatAge(ms){const mins=Math.max(0,Math.floor((Date.now()-Number(ms))/60000));if(mins<60)return mins+'m';const h=Math.floor(mins/60);if(h<24)return h+'h '+(mins%60)+'m';return Math.floor(h/24)+'d '+(h%24)+'h';}
-async function fetchPairByAddress(address){const url=DEX_TOKEN_API+encodeURIComponent(address);const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),9000);try{const r=await fetch(url,{cache:'no-store',signal:controller.signal});if(!r.ok)throw new Error('DexScreener market refresh HTTP '+r.status);const j=await r.json(),pairs=Array.isArray(j?.pairs)?j.pairs:[];const pair=selectSolanaPair(pairs,LIVE_TOKEN?.pairAddress||null);if(!pair)throw new Error('No live Solana market pair returned for this token');return pair;}finally{clearTimeout(timer);}}
+async function fetchPairByAddress(address){
+ const url=DEX_TOKEN_API+encodeURIComponent(address),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),9000);
+ try{
+  try{const r=await fetch(url,{cache:'no-store',signal:controller.signal});if(!r.ok)throw new Error('DexScreener market refresh HTTP '+r.status);const j=await r.json(),pairs=Array.isArray(j?.pairs)?j.pairs:[],pair=selectSolanaPair(pairs,LIVE_TOKEN?.pairAddress||null);if(pair)return pair;}
+  catch(e){console.warn('KEXIUM DexScreener refresh unavailable; trying GeckoTerminal:',e);}
+  const fallback=await searchGeckoSolanaPairs(address),pair=selectSolanaPair(fallback,LIVE_TOKEN?.pairAddress||null);
+  if(!pair)throw new Error('No live Solana market pair returned for this token.');
+  return pair;
+ }finally{clearTimeout(timer);}
+}
 
 const pairStreamSeenSignatures=new Set(),pairStreamPendingSignatures=new Set();
 let pairStreamSeenOrder=[];
