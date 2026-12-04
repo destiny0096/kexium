@@ -376,8 +376,10 @@ async function refreshLiveMarket(){
     bar.high=Math.max(bar.high,price);bar.low=Math.min(bar.low,price);bar.close=price;
    }
    baseData=baseData.filter((x,i,a)=>i===0||x.time>a[i-1].time).slice(-600);data=baseData.slice();
-   if(renderedLastTime!==null&&bar.time<renderedLastTime){setChartBars(baseData,false);}
-   else{candles.update(chartCandle(bar));volume.update(chartVolume(bar));renderedLastTime=bar.time;}
+   if(Date.now()-lastWsTradeAt>=5000){
+    if(renderedLastTime!==null&&bar.time<renderedLastTime){setChartBars(baseData,false);}
+    else{candles.update(chartCandle(bar));volume.update(chartVolume(bar));renderedLastTime=bar.time;}
+   }
    paintChartReadout(price,bar,p);
    window.KEXIUM_LIVE_CHART={pairAddress:p.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:baseData.slice(),source:'live selected-pair price snapshots'};
   }else if(step){
