@@ -231,9 +231,9 @@ async function refreshLiveMarket(){
   const tf=document.querySelector('.time.active')?.textContent?.trim()||'15m',step=shortTfSeconds(tf),price=Number(p.priceUsd);if(!Number.isFinite(price)||price<=0)return;
   if(tf==='1m'&&candles){
    try{
-    const trades=await fetchShortTfTrades(p),bucket=Math.floor(Date.now()/60)*60,current=trades.filter(t=>Math.floor(t.time/60)*60===bucket);
+    const trades=await fetchShortTfTrades(p),bucket=Math.floor(Date.now()/1000/60)*60,current=trades.filter(t=>Math.floor(t.time/60)*60===bucket);
     if(current.length){let bar=baseData.find(x=>x.time===bucket);if(!bar){const prev=baseData[baseData.length-1];const first=current[0].price;bar={time:bucket,open:prev?.close||first,high:first,low:first,close:first,volume:0};baseData.push(bar);}
-     for(const t of current){bar.high=Math.max(bar.high,t.price);bar.low=Math.min(bar.low,t.price);bar.close=t.price;bar.volume+=t.volume;}
+     bar.volume=current.reduce((sum,t)=>sum+t.volume,0);for(const t of current){bar.high=Math.max(bar.high,t.price);bar.low=Math.min(bar.low,t.price);bar.close=t.price;}
      baseData=baseData.filter((x,i,a)=>i===0||x.time>a[i-1].time).slice(-600);data=baseData.slice();candles.update(chartCandle(bar));volume.update(chartVolume(bar));renderedLastTime=Math.max(renderedLastTime||0,bar.time);paintChartReadout(bar.close,bar,p);
      window.KEXIUM_LIVE_CHART={pairAddress:p.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:baseData.slice(),source:'GeckoTerminal recent swaps'};
     }
