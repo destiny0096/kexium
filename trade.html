@@ -184,8 +184,20 @@ async function processPairStreamSignature(signature,address){
  // Broader liquidity/FDV metrics continue on the existing 2-second market refresh.
  // Do not immediately overwrite this transaction-derived candle with a potentially stale snapshot.
 }
+function applyLiveSwapToTokenInfo(trade){
+ const pair=LIVE_TOKEN;if(!pair||!Number.isFinite(trade.price)||trade.price<=0)return;
+ const previous=Number(pair.priceUsd);
+ if(Number.isFinite(previous)&&previous>0){
+  const ratio=trade.price/previous;
+  for(const key of ['marketCap','fdv']){const value=Number(pair[key]);if(Number.isFinite(value)&&value>0)pair[key]=value*ratio;}
+ }
+ pair.priceUsd=trade.price;
+ // Update price-derived token panels immediately from the confirmed swap.
+ applyTokenUI(pair,lastHolderCount,lastObservedAth);
+}
 function applyOnChainSwapToChart(trade){
  lastWsTradeAt=Date.now();
+ applyLiveSwapToTokenInfo(trade);
  const tf=document.querySelector('.time.active')?.textContent?.trim()||'1m';
  const step=shortTfSeconds(tf)||tfSeconds(tf),bucket=Math.floor(trade.time/step)*step;
  const rows=shortTfSeconds(tf)?shortTfBars:baseData;
