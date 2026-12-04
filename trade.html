@@ -145,14 +145,14 @@ function transactionOwnerDelta(tx,mint,owner){
  return chosen.sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta))[0].delta;
 }
 async function processPairStreamSignature(signature,address){
- if(!rememberPairStreamSignature(signature)||!LIVE_TOKEN||LIVE_TOKEN.pairAddress!==address)return;
+ if(!signature||!LIVE_TOKEN||LIVE_TOKEN.pairAddress!==address||pairStreamSeenSignatures.has(signature))return;
  let tx=null,lastError=null;
  for(const endpoint of SOLANA_RPCS){
   try{tx=await rpcCall(endpoint,'getTransaction',[signature,{encoding:'jsonParsed',commitment:'confirmed',maxSupportedTransactionVersion:0}],10000);if(tx)break;}
   catch(e){lastError=e;}
  }
  if(!tx){if(lastError)console.warn('KEXIUM swap transaction lookup failed:',lastError);return;}
- if(tx.meta?.err)return;
+ if(!rememberPairStreamSignature(signature)||tx.meta?.err)return;
  const pair=LIVE_TOKEN,mint=pair?.baseToken?.address,quoteMint=pair?.quoteToken?.address;
  const keys=tx?.transaction?.message?.accountKeys||[];
  const feePayer=typeof keys[0]==='string'?keys[0]:(keys[0]?.pubkey||'');
@@ -314,7 +314,7 @@ const chartEl=$('#chart');let chart,candles,volume,data=[],baseData=[],renderedL
 function chartCandle(d){return{time:d.time,open:d.open,high:d.high,low:d.low,close:d.close};}
 function chartVolume(d){return{time:d.time,value:Number(d.volume)||0,color:d.close>=d.open?'rgba(24,214,154,.42)':'rgba(239,83,101,.42)'};}
 function setChartBars(rows,fit=false){if(!candles||!volume||!Array.isArray(rows)||!rows.length)return;candles.setData(rows.map(chartCandle));volume.setData(rows.map(chartVolume));renderedLastTime=rows[rows.length-1].time;if(fit)chart.timeScale().fitContent();}
-function updateChartBars(rows){if(!candles||!volume||!Array.isArray(rows)||!rows.length)return;for(const d of rows){if(renderedLastTime===null||d.time>=renderedLastTime){candles.update(chartCandle(d));volume.update(chartVolume(d));renderedLastTime=d.time;}}chart.timeScale().scrollToRealTime();}
+function updateChartBars(rows){if(!candles||!volume||!Array.isArray(rows)||!rows.length)return;for(const d of rows){if(renderedLastTime===null||d.time>=renderedLastTime){candles.update(chartCandle(d));volume.update(chartVolume(d));renderedLastTime=d.time;}}}
 function makeChart(){if(!window.LightweightCharts||!chartEl)return;chart=LightweightCharts.createChart(chartEl,{width:chartEl.clientWidth,height:chartEl.clientHeight,layout:{background:{type:'solid',color:'#071019'},textColor:'#8290a0'},grid:{vertLines:{color:'#12202d'},horzLines:{color:'#12202d'}},rightPriceScale:{borderColor:'#1b2b3a',scaleMargins:{top:.08,bottom:.22}},timeScale:{borderColor:'#1b2b3a',timeVisible:true,secondsVisible:true},crosshair:{mode:LightweightCharts.CrosshairMode.Normal},handleScroll:true,handleScale:true});candles=chart.addCandlestickSeries({upColor:'#18d69a',downColor:'#ef5365',borderVisible:false,wickUpColor:'#18d69a',wickDownColor:'#ef5365',priceFormat:{type:'price',precision:10,minMove:0.0000000001}});volume=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'volume',color:'rgba(24,214,154,.45)'});volume.priceScale().applyOptions({scaleMargins:{top:.82,bottom:0}});data=[];baseData=[];new ResizeObserver(()=>{if(chart&&chartEl.clientWidth&&chartEl.clientHeight)chart.applyOptions({width:chartEl.clientWidth,height:chartEl.clientHeight});}).observe(chartEl);}
 // Initialize the real candlestick chart before token loading or timeframe handlers run.
 makeChart();
@@ -369,8 +369,8 @@ async function refreshLiveMarket(){
     bar.high=Math.max(bar.high,price);bar.low=Math.min(bar.low,price);bar.close=price;
    }
    baseData=baseData.filter((x,i,a)=>i===0||x.time>a[i-1].time).slice(-600);data=baseData.slice();
-   if(renderedLastTime!==null&&bar.time<renderedLastTime){setChartBars(baseData,true);}
-   else{candles.update(chartCandle(bar));volume.update(chartVolume(bar));renderedLastTime=bar.time;chart.timeScale().scrollToRealTime();}
+   if(renderedLastTime!==null&&bar.time<renderedLastTime){setChartBars(baseData,false);}
+   else{candles.update(chartCandle(bar));volume.update(chartVolume(bar));renderedLastTime=bar.time;}
    paintChartReadout(price,bar,p);
    window.KEXIUM_LIVE_CHART={pairAddress:p.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:baseData.slice(),source:'live selected-pair price snapshots'};
   }else if(step){
