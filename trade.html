@@ -91,7 +91,7 @@
 <main class="left">
 <section class="chartShell"><div class="chartTools"><button class="toolbtn">✛</button><div class="divider"></div><button class="toolbtn time active">1m</button><button class="toolbtn time">5m</button><button class="toolbtn time">15m</button><button class="toolbtn time">1h</button><button class="toolbtn time">4h</button><button class="toolbtn time">1D</button><div class="divider"></div><button class="toolbtn">◎</button><button class="toolbtn">◌</button><button class="toolbtn">↶</button><button class="toolbtn">↷</button><div style="margin-left:auto"></div><button class="toolbtn">Save⌄</button><button class="toolbtn">⚙</button><button class="toolbtn">⛶</button><button class="toolbtn">▣</button></div>
 <div class="chartWrap"><div id="chart" class="chartCanvas"></div><div class="chartInfo"><div class="chartHud"><div class="hudIdentity"><b id="chartTokenName">TOKEN</b><span id="chartHudSymbol">—</span><span class="hudDot">● LIVE</span></div><div class="hudMetric"><small>LAUNCHPAD / DEX</small><b id="chartDex">—</b></div><div class="hudMetric"><small>MC</small><b id="chartMcap">—</b></div><div class="hudMetric"><small>24H VOL</small><b id="chartVolume" class="greenTxt">—</b></div><div class="hudMetric hudPrice"><small>LIVE PRICE</small><b id="chartLivePrice">—</b></div></div><div class="chartReadout"><span id="chartPair">—</span> <span id="chartHigh" class="redTxt">H —</span> <span id="chartLow" class="redTxt">L —</span> <span id="chartClose" class="greenTxt">C —</span> <span id="chartChange" class="greenTxt">—</span></div><span id="liveCandleBadge" class="hudHidden">—</span></div><div class="chartRightTools"><button class="rt">+</button><button class="rt">−</button><button class="rt">↕</button><button class="rt">%</button><button class="rt">⛶</button></div><div class="bottomTime"><span>5y</span><span>1y</span><span>6m</span><span>3m</span><span>1m</span><span>5d</span><span>1d</span><span>▣</span><span style="margin-left:auto">17:24:31 (UTC)</span><span>%</span><span>log</span><span style="color:#4ea2ff">auto</span></div></div></section>
-<section class="chartBottomTabs"><div class="tabs"><button class="tab active">TRADERS</button><button class="tab">TRADES</button><button class="tab">HOLDERS</button><button class="tab">CALLOUTS</button></div><div class="tableHead"><span>TRADER</span><span>ACTION</span><span>ENTRY MC</span><span>CURRENT / EXIT MC</span><span>PNL</span><span>TIME</span></div><div class="tableRow"><span>@NovaHunter</span><span class="tagBuy">BUY</span><span>$82K</span><span>$245K</span><span class="greenTxt">+198%</span><span>4m</span></div><div class="tableRow"><span>@KexTrader</span><span class="tagBuy">BUY</span><span>$115K</span><span>$245K</span><span class="greenTxt">+113%</span><span>8m</span></div><div class="tableRow"><span>@AlphaSol</span><span class="tagSell">SELL</span><span>$71K</span><span>$211K</span><span class="greenTxt">+197%</span><span>12m</span></div></section>
+<section class="chartBottomTabs"><div class="tabs"><button class="tab active">TRADERS</button><button class="tab">TRADES</button><button class="tab">HOLDERS</button><button class="tab">CALLOUTS</button></div><div class="tableHead"><span>TRADER</span><span>ACTION</span><span>ENTRY MC</span><span>CURRENT / EXIT MC</span><span>PNL</span><span>TIME</span></div><div class="emptyState" style="padding:18px 20px;color:#8290a0;font-size:12px">Paste a Solana mint address to load verified live data.</div></section>
 </main>
 <aside class="right">
 <section class="card quick"><h3>BUY / SELL</h3><div class="buySell"><button id="buy" class="bs buy active">BUY</button><button id="sell" class="bs sell">SELL</button></div><div class="orderTabs"><button class="orderTab active" data-order="Market">Market</button><button class="orderTab" data-order="Limit">Limit</button><button class="orderTab" data-order="Stop">Stop</button></div><label class="fieldLabel">Amount</label><div class="inputBox"><input id="amountInput" type="number" inputmode="decimal" step="any" min="0" placeholder="0.0"><span>◎ SOL</span></div><div id="triggerWrap" class="hiddenField"><label class="fieldLabel">Trigger Price</label><div class="inputBox"><span>$</span><input id="triggerInput" type="number" inputmode="decimal" step="any" min="0" placeholder="0.00245"><span>USD</span></div></div><div class="chips"><button class="chip">0.1</button><button class="chip">0.5</button><button class="chip">1</button><button class="chip">5</button></div><button id="exec" class="exec">BUY NOVA</button><div class="estimate"><div class="est"><span>Order Type</span><b id="orderSummary">Market</b></div><div class="est"><span>Est. Price</span><b id="estPrice">~ $0.00245</b></div><div class="est"><span>Est. Received</span><b id="received">~ 0 NOVA</b></div><div class="est"><span>Network Fee</span><b id="networkFee">Not calculated</b></div></div><div class="quotePanel"><div id="quoteStatus" class="quoteStatus">Quote preview only. No transaction will be created or sent.</div><div class="quoteDetail"><span>Route</span><b id="quoteRoute">—</b></div><div class="quoteDetail"><span>Price impact</span><b id="quoteImpact">—</b></div><div class="quoteDetail"><span>Slippage protection</span><b id="quoteSlippage">Jupiter RTSE</b></div><div class="quoteDetail"><span>Jupiter fee</span><b id="quoteFee">—</b></div><div class="quoteDetail"><span>Quote time</span><b id="quoteTime">—</b></div><div class="quoteNote">Indicative quote only. Prices can change. KEXIUM will not sign or submit transactions in this milestone.</div></div></section>
@@ -351,6 +351,7 @@ async function loadLiveToken(query,remember=true){
   const rows=window.KEXIUM_LIVE_CHART?.rows||[];const ath=observedAth(rows);applyTokenUI(pair,lastHolderCount,ath);
   setText('hBundlers','Needs indexed data');setText('hInsiders','Needs indexed data');setText('hSnipers','Needs indexed data');
   startMarketRefresh();
+  startDataTabRefresh();
   console.log('KEXIUM selected live Solana token:',pair);
   (async()=>{let security=null;try{security=await fetchMintSecurity(pair.baseToken.address);}catch(e){console.warn('KEXIUM mint security check failed',e);}if(generation!==tokenSelectionGeneration)return;applySecurityUI(security);const programId=security?.program==='TOKEN-2022'?TOKEN_PROGRAMS.token2022:security?.program==='STANDARD SPL'?TOKEN_PROGRAMS.spl:null;let holders=null;if(programId){try{holders=await fetchHolderEstimate(pair.baseToken.address,programId);}catch(e){}}if(generation!==tokenSelectionGeneration)return;if(holders!=null){lastHolderCount=holders;setText('mHolders',num(holders));setText('iHolders',num(holders));setText('hTotal',num(holders));}else{setText('mHolders','RPC unavailable');setText('iHolders','RPC unavailable');setText('hTotal','RPC unavailable');}try{lastTop10Share=await fetchTop10Share(pair.baseToken.address);}catch(e){lastTop10Share=null;}if(generation!==tokenSelectionGeneration)return;setText('hTop10',lastTop10Share||'RPC unavailable');})();
  }catch(e){if(generation===tokenSelectionGeneration){console.error('KEXIUM live token search failed:',e);alert('KEXIUM could not find a live Solana token.\\n\\n'+e.message);}}
@@ -597,7 +598,7 @@ window.addEventListener('load',()=>{
   const saved=getSavedSelectedToken();
   if(q)loadLiveToken(q,true);
   else if(saved)loadLiveToken(saved,false);
-  else loadLiveToken('NOVA',false);
+  else {setText('tokenName','NO TOKEN SELECTED');setText('tokenPair','Paste any Solana mint address above to load live market data.');setText('chartTokenName','—');setText('chartHudSymbol','—');setText('quoteStatus','Live data terminal · paste a Solana token mint to begin.');}
 });
 
 
@@ -668,16 +669,63 @@ amountInput.addEventListener('input',()=>{quoteRequestGeneration++;resetQuote();
 triggerInput?.addEventListener('input',refreshOrder);
 exec?.addEventListener('click',requestJupiterQuote);
 refreshOrder();
-const tabRows={
-TRADERS:[['@NovaHunter','BUY','$82K','$245K','+198%','4m'],['@KexTrader','BUY','$115K','$245K','+113%','8m'],['@AlphaSol','SELL','$71K','$211K','+197%','12m']],
-TRADES:[['0x8F21','BUY','0.80 SOL','$2.41K','+2.41 SOL','12s'],['0x44BC','SELL','1.20 SOL','$2.05K','+0.80 SOL','29s'],['0x1A77','BUY','2.00 SOL','$4.90K','+5.00 SOL','41s']],
-HOLDERS:[['7xK3…91Pq','KEXIUM','12.8%','$31.4K','TOP','Now'],['8aQ2…44Lm','FOLLOWING','5.6%','$13.7K','HOLDER','2m'],['3Pv8…11Qa','ALL','3.1%','$7.6K','HOLDER','6m']],
-CALLOUTS:[['@Founder','NOVA','$82K','$245K','+198%','4m'],['@NovaHunter','NOVA','$115K','$245K','+113%','8m'],['@AlphaSol','NOVA','$71K','$211K','+197%','12m']]
-};
-function renderTab(name){let heads=name==='TRADERS'?['TRADER','ACTION','ENTRY MC','CURRENT / EXIT MC','PNL','TIME']:name==='TRADES'?['WALLET','ACTION','SIZE','VALUE','PNL','TIME']:name==='HOLDERS'?['WALLET','GROUP','HOLDING','VALUE','TYPE','TIME']:['CALLER','TOKEN','CALL MC','PEAK MC','RESULT','TIME'];let rows=tabRows[name]||[];let h='<div class="tableHead">'+heads.map(x=>'<span>'+x+'</span>').join('')+'</div>';let r=rows.map(a=>'<div class="tableRow">'+a.map(x=>'<span class="'+(x==='BUY'?'tagBuy':x==='SELL'?'tagSell':x.startsWith('+')?'greenTxt':'')+'">'+x+'</span>').join('')+'</div>').join('');let host=document.querySelector('.chartBottomTabs');host.querySelectorAll('.tableHead,.tableRow').forEach(x=>x.remove());host.insertAdjacentHTML('beforeend',h+r);}
-$$('.tab').forEach(b=>b.addEventListener('click',()=>{$$('.tab').forEach(x=>x.classList.remove('active'));b.classList.add('active');renderTab(b.textContent.trim());}));
+let activeDataTab='TRADERS',tabRefreshTimer=null,tabRequestGeneration=0;
+function shortWallet(value){const s=String(value||'');return s.length>12?s.slice(0,5)+'…'+s.slice(-5):(s||'Unknown');}
+function renderLiveRows(name,heads,rows,message){
+ const host=document.querySelector('.chartBottomTabs');if(!host)return;
+ host.querySelectorAll('.tableHead,.tableRow,.emptyState').forEach(x=>x.remove());
+ const h=document.createElement('div');h.className='tableHead';heads.forEach(label=>{const span=document.createElement('span');span.textContent=label;h.appendChild(span);});host.appendChild(h);
+ if(!rows.length){const empty=document.createElement('div');empty.className='emptyState';empty.style.cssText='padding:18px 20px;color:#8290a0;font-size:12px';empty.textContent=message||'No live records available for this token.';host.appendChild(empty);return;}
+ rows.forEach(row=>{const line=document.createElement('div');line.className='tableRow';row.forEach((value,i)=>{const span=document.createElement('span');span.textContent=String(value??'—');if(value==='BUY')span.className='tagBuy';if(value==='SELL')span.className='tagSell';if(String(value).startsWith('+'))span.className='greenTxt';line.appendChild(span);});host.appendChild(line);});
+}
+function formatTradeTime(value){const ms=Date.parse(value);if(!Number.isFinite(ms))return '—';const sec=Math.max(0,Math.floor((Date.now()-ms)/1000));return sec<60?sec+'s':sec<3600?Math.floor(sec/60)+'m':Math.floor(sec/3600)+'h';}
+async function fetchLiveTradeRows(pair){
+ const url=LIVE_CHART_API+encodeURIComponent(pair.pairAddress)+'/trades';
+ const r=await fetch(url,{cache:'no-store',headers:{Accept:'application/json'}});
+ if(!r.ok)throw new Error('Recent swaps HTTP '+r.status);
+ const j=await r.json(),mint=pair.baseToken.address.toLowerCase(),items=Array.isArray(j.data)?j.data:[];
+ return items.map(item=>{const a=item.attributes||{},from=String(a.from_token_address||'').toLowerCase(),to=String(a.to_token_address||'').toLowerCase(),buy=to===mint,amount=buy?a.to_token_amount:a.from_token_amount,price=Number(buy?a.price_to_in_usd:a.price_from_in_usd),usd=Number(a.volume_in_usd),wallet=a.tx_from_address||a.from_address||'',stamp=a.block_timestamp||a.timestamp;return{wallet:shortWallet(wallet),action:buy?'BUY':from===mint?'SELL':'SWAP',amount:Number(amount),usd,price,hash:a.tx_hash||a.transaction_hash,time:stamp};})
+ .filter(x=>x.action!=='SWAP'&&Number.isFinite(x.usd)&&x.usd>=0)
+ .slice(0,20);
+}
+async function fetchLiveHolderRows(pair){
+ const mint=pair.baseToken.address;
+ const [largest,supply]=await Promise.all([
+  solanaRpc('getTokenLargestAccounts',[mint,{commitment:'confirmed'}]),
+  solanaRpc('getTokenSupply',[mint,{commitment:'confirmed'}])
+ ]);
+ const accounts=(largest?.value||[]).slice(0,20),addresses=accounts.map(x=>x.address);
+ if(!addresses.length)return [];
+ const details=await solanaRpc('getMultipleAccounts',[addresses,{encoding:'jsonParsed',commitment:'confirmed'}]);
+ const total=Number(supply?.value?.uiAmountString||supply?.value?.uiAmount||0);
+ return accounts.map((a,i)=>{const info=details?.value?.[i]?.data?.parsed?.info,owner=info?.owner||'',amount=Number(a.uiAmountString||a.uiAmount||0);return{wallet:shortWallet(owner||a.address),amount,share:total>0?amount/total*100:0};})
+ .sort((a,b)=>b.amount-a.amount);
+}
+async function refreshActiveDataTab(){
+ const pair=LIVE_TOKEN;if(!pair?.pairAddress)return;
+ const generation=++tabRequestGeneration,name=activeDataTab;
+ try{
+  if(name==='TRADES'){
+   const rows=await fetchLiveTradeRows(pair);if(generation!==tabRequestGeneration||LIVE_TOKEN?.baseToken?.address!==pair.baseToken.address)return;
+   renderLiveRows(name,['WALLET','ACTION','SIZE','VALUE','PRICE','AGE'],rows.map(x=>[x.wallet,x.action,Number.isFinite(x.amount)?x.amount.toLocaleString(undefined,{maximumFractionDigits:4}):'—',money(x.usd),money(x.price),formatTradeTime(x.time)]),'No recent swaps were returned by GeckoTerminal for this pool.');
+  }else if(name==='HOLDERS'){
+   const rows=await fetchLiveHolderRows(pair);if(generation!==tabRequestGeneration||LIVE_TOKEN?.baseToken?.address!==pair.baseToken.address)return;
+   renderLiveRows(name,['WALLET','TOKEN BALANCE','SUPPLY SHARE','RANK','SOURCE','AGE'],rows.map((x,i)=>[x.wallet,x.amount.toLocaleString(undefined,{maximumFractionDigits:4}),x.share.toFixed(2)+'%',String(i+1),'Solana RPC','Live']),'No holder accounts were returned by Solana RPC.');
+  }else if(name==='TRADERS'){
+   renderLiveRows(name,['TRADER','ACTION','ENTRY MC','CURRENT / EXIT MC','PNL','TIME'],[],'Trader PNL profiles are not connected to a verified KEXIUM trader database yet. No sample traders are shown.');
+  }else{
+   renderLiveRows(name,['CALLER','TOKEN','CALL MC','PEAK MC','RESULT','TIME'],[],'Community callouts require a connected KEXIUM social feed. No sample callouts are shown.');
+  }
+ }catch(e){if(generation===tabRequestGeneration)renderLiveRows(name,['LIVE DATA','STATUS'],[['Unavailable',e.message||'Live source unavailable']],'');}
+}
+function selectDataTab(name){
+ activeDataTab=name;$$('.tab').forEach(x=>x.classList.toggle('active',x.textContent.trim()===name));
+ refreshActiveDataTab();
+}
+$$('.tab').forEach(b=>b.addEventListener('click',()=>selectDataTab(b.textContent.trim())));
+function startDataTabRefresh(){if(tabRefreshTimer)clearInterval(tabRefreshTimer);refreshActiveDataTab();tabRefreshTimer=setInterval(refreshActiveDataTab,15000);}
 $$('.filter').forEach(b=>b.addEventListener('click',()=>{$$('.filter').forEach(x=>x.classList.remove('active'));b.classList.add('active');}));
-renderTab('TRADERS');
+selectDataTab('TRADERS');
 })();
 </script>
 </body>
