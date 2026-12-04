@@ -113,6 +113,7 @@ const DEX_API='https://api.dexscreener.com/latest/dex/search?q=';
 const DEX_TOKEN_API='https://api.dexscreener.com/latest/dex/tokens/';
 const KEXIUM_TOKEN_STORAGE='kexium_selected_token_v2';
 let LIVE_TOKEN=null,shortTfTimer=null,shortTfBars=[],marketRefreshTimer=null,lastHolderCount=null,lastObservedAth=null,lastTop10Share=null,marketRefreshBusy=false,tokenSelectionGeneration=0;
+let pairStreamSocket=null,pairStreamRetryTimer=null,pairStreamRetryDelay=2000,pairStreamRequestId=0,pairStreamAddress=null,pairStreamRefreshTimer=null,pairStreamRefreshQueued=false;
 function money(v){if(!Number.isFinite(Number(v)))return '—';const n=Number(v),a=Math.abs(n);if(a>=1e9)return '$'+(n/1e9).toFixed(2)+'B';if(a>=1e6)return '$'+(n/1e6).toFixed(2)+'M';if(a>=1e3)return '$'+(n/1e3).toFixed(1)+'K';if(a>=1)return '$'+n.toFixed(2);if(a>=.01)return '$'+n.toFixed(4);return '$'+n.toPrecision(4);}
 function num(v){if(!Number.isFinite(Number(v)))return '—';return Number(v).toLocaleString(undefined,{maximumFractionDigits:0});}
 function shortAddress(a){return a&&a.length>12?a.slice(0,6)+'…'+a.slice(-6):(a||'—');}
@@ -121,6 +122,64 @@ let chartMarketCapPerPrice=1;function setChartPricePrecision(price,marketCap){if
 function setChange(id,value){const e=document.getElementById(id);if(!e)return;const n=Number(value);e.textContent=Number.isFinite(n)?((n>=0?'+':'')+n.toFixed(2)+'%'):'—';e.classList.toggle('pos',n>=0);e.classList.toggle('redTxt',n<0);}
 function formatAge(ms){const mins=Math.max(0,Math.floor((Date.now()-Number(ms))/60000));if(mins<60)return mins+'m';const h=Math.floor(mins/60);if(h<24)return h+'h '+(mins%60)+'m';return Math.floor(h/24)+'d '+(h%24)+'h';}
 async function fetchPairByAddress(address){const url=DEX_TOKEN_API+encodeURIComponent(address);const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),9000);try{const r=await fetch(url,{cache:'no-store',signal:controller.signal});if(!r.ok)throw new Error('DexScreener market refresh HTTP '+r.status);const j=await r.json(),pairs=Array.isArray(j?.pairs)?j.pairs:[];const pair=selectSolanaPair(pairs,LIVE_TOKEN?.pairAddress||null);if(!pair)throw new Error('No live Solana market pair returned for this token');return pair;}finally{clearTimeout(timer);}}
+
+function stopPairStream(){
+ if(pairStreamRetryTimer){clearTimeout(pairStreamRetryTimer);pairStreamRetryTimer=null;}
+ if(pairStreamRefreshTimer){clearTimeout(pairStreamRefreshTimer);pairStreamRefreshTimer=null;}
+ pairStreamRefreshQueued=false;pairStreamAddress=null;
+ const ws=pairStreamSocket;pairStreamSocket=null;
+ if(ws){try{ws.onclose=null;ws.close();}catch(e){}}
+}
+function schedulePairStreamRefresh(){
+ if(pairStreamRefreshQueued)return;pairStreamRefreshQueued=true;
+ pairStreamRefreshTimer=setTimeout(async()=>{
+  pairStreamRefreshQueued=false;pairStreamRefreshTimer=null;
+  // A stream notification is a push trigger; the existing market-data source
+  // remains authoritative for price, liquidity, volume and market-cap values.
+  for(let attempt=0;attempt<5&&marketRefreshBusy;attempt++)await new Promise(resolve=>setTimeout(resolve,350));
+  if(LIVE_TOKEN&&pairStreamAddress===LIVE_TOKEN.pairAddress)refreshLiveMarket();
+ },180);
+}
+function connectPairStream(pair){
+ stopPairStream();
+ const address=String(pair?.pairAddress||'');if(!address||!LIVE_TOKEN)return;
+ pairStreamAddress=address;pairStreamRetryDelay=2000;
+ const endpoints=['wss://api.mainnet-beta.solana.com','wss://solana-rpc.publicnode.com'];
+ let endpointIndex=0;
+ const connect=()=>{
+  if(!LIVE_TOKEN||LIVE_TOKEN.pairAddress!==address)return;
+  const endpoint=endpoints[endpointIndex++%endpoints.length];
+  let ws;
+  try{ws=new WebSocket(endpoint);}catch(e){scheduleReconnect();return;}
+  pairStreamSocket=ws;
+  ws.onopen=()=>{
+   if(pairStreamSocket!==ws)return;
+   pairStreamRetryDelay=2000;
+   const id=++pairStreamRequestId;
+   ws.send(JSON.stringify({jsonrpc:'2.0',id,method:'logsSubscribe',params:[{mentions:[address]},{commitment:'confirmed'}]}));
+  };
+  ws.onmessage=(event)=>{
+   if(pairStreamSocket!==ws)return;
+   try{
+    const message=JSON.parse(event.data);
+    if(message?.method==='logsNotification'&&message?.params?.result?.value?.signature){
+     schedulePairStreamRefresh();
+    }
+   }catch(e){console.warn('KEXIUM pair stream message parse failed',e);}
+  };
+  ws.onerror=()=>{try{ws.close();}catch(e){}};
+  ws.onclose=()=>{
+   if(pairStreamSocket===ws)pairStreamSocket=null;
+   scheduleReconnect();
+  };
+ };
+ const scheduleReconnect=()=>{
+  if(pairStreamRetryTimer||!LIVE_TOKEN||LIVE_TOKEN.pairAddress!==address)return;
+  const delay=pairStreamRetryDelay;pairStreamRetryDelay=Math.min(pairStreamRetryDelay*2,30000);
+  pairStreamRetryTimer=setTimeout(()=>{pairStreamRetryTimer=null;connect();},delay);
+ };
+ connect();
+}
 function selectSolanaPair(pairs,preferredPairAddress=null){const sol=pairs.filter(p=>p?.chainId==='solana'&&p?.baseToken?.address);if(preferredPairAddress){const preferred=sol.find(p=>String(p.pairAddress||'').toLowerCase()===String(preferredPairAddress).toLowerCase());if(preferred)return preferred;}sol.sort((a,b)=>{const liq=(Number(b?.liquidity?.usd)||0)-(Number(a?.liquidity?.usd)||0);if(liq!==0)return liq;return(Number(b?.volume?.h24)||0)-(Number(a?.volume?.h24)||0);});return sol[0]||null;}
 function saveSelectedToken(pair){try{localStorage.setItem(KEXIUM_TOKEN_STORAGE,JSON.stringify({address:pair?.baseToken?.address||null,pairAddress:pair?.pairAddress||null,dexId:pair?.dexId||null}));}catch(e){}}
 function getSavedSelectedToken(){try{const s=JSON.parse(localStorage.getItem(KEXIUM_TOKEN_STORAGE)||'null');return s?.address||null;}catch(e){return null;}}
@@ -262,7 +321,7 @@ async function refreshLiveMarket(){
  }catch(e){console.warn('KEXIUM market refresh failed:',e);}finally{marketRefreshBusy=false;}
 }
 function startShortTf(tf){stopShortTf();if(shortTfSeconds(tf))seedShortTf(LIVE_TOKEN,tf);}
-function startMarketRefresh(){if(marketRefreshTimer)clearInterval(marketRefreshTimer);refreshLiveMarket();marketRefreshTimer=setInterval(refreshLiveMarket,2000);}
+function startMarketRefresh(){if(marketRefreshTimer)clearInterval(marketRefreshTimer);refreshLiveMarket();marketRefreshTimer=setInterval(refreshLiveMarket,2000);if(LIVE_TOKEN)connectPairStream(LIVE_TOKEN);}
 function tfSeconds(tf){return({'1s':1,'5s':5,'10s':10,'30s':30,'1m':60,'5m':300,'15m':900,'1h':3600,'4h':14400,'1D':86400})[tf]||900;}
 function aggregate(tf){const step=tfSeconds(tf),m=new Map();baseData.forEach(d=>{const t=Math.floor(d.time/step)*step;if(!m.has(t))m.set(t,{time:t,open:d.open,high:d.high,low:d.low,close:d.close,volume:0});const x=m.get(t);x.high=Math.max(x.high,d.high);x.low=Math.min(x.low,d.low);x.close=d.close;x.volume+=d.volume;});return[...m.values()];}
 function applyTf(tf){const a=aggregate(tf);candles.setData(a.map(d=>({time:d.time,open:d.open,high:d.high,low:d.low,close:d.close})));volume.setData(a.map(d=>({time:d.time,value:d.volume,color:d.close>=d.open?'rgba(24,214,154,.42)':'rgba(239,83,101,.42)'})));chart.timeScale().fitContent();}
