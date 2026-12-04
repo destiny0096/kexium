@@ -72,46 +72,38 @@
         <h1>Welcome to KEXIUM</h1>
         <p>Create. Trade. Discover. Connect.</p>
         <div class="buttons">
-          <a href="trade.html" class="button trade">TRADE</a>
-          <button type="button" class="button paper">PAPER TRADE</button>
+          <a href="trade.html" class="button trade">OPEN LIVE TERMINAL</a>
         </div>
+        <form id="homeTokenSearch" class="buttons" style="margin-top:14px">
+          <input id="homeMint" aria-label="Solana token mint address" placeholder="Paste Solana token mint address…" autocomplete="off" spellcheck="false" style="flex:1;min-width:190px;min-height:46px;padding:0 13px;border:1px solid #343442;border-radius:11px;background:#0b0b12;color:#fff;font-size:14px">
+          <button class="button trade" type="submit">VIEW LIVE TOKEN</button>
+        </form>
       </div>
 
       <div class="content-grid">
         <section>
           <div class="section-title"><strong>🔥 TRENDING</strong><span>See all →</span></div>
-          <div class="card">
-            <div class="token-top"><div class="token-name">🟣 NOVA · $NOVA</div><div class="green">+38.4%</div></div>
-            <div class="stats">
-              <div class="stat"><small>MC</small>$245K</div>
-              <div class="stat"><small>Liquidity</small>$82K</div>
-              <div class="stat"><small>24H Vol</small>$391K</div>
-            </div>
-          </div>
+          <div class="card"><strong>Live Solana markets</strong><p style="color:#aaa; margin-top:8px; line-height:1.5;">Search any supported Solana token mint above to load its current price, market cap, liquidity, volume, chart and security information.</p></div>
         </section>
 
         <section>
           <div class="section-title"><strong>🏆 LEADERBOARD</strong><span>View all →</span></div>
-          <div class="card">
-            <div class="leader"><span>🥇 @TraderA</span><span class="green">+42.8%</span></div>
-            <div class="leader"><span>🥈 @TraderB</span><span class="green">+31.4%</span></div>
-            <div class="leader"><span>🥉 @TraderC</span><span class="green">+27.9%</span></div>
-          </div>
+          <div class="card"><strong>Trader leaderboard</strong><p style="color:#aaa; margin-top:8px; line-height:1.5;">Not connected yet. KEXIUM will only display trader rankings when verified trader activity is available.</p></div>
         </section>
 
         <section>
           <div class="section-title"><strong>🚀 NEW LAUNCHES</strong><span>See all →</span></div>
-          <div class="card"><div class="token-name">🚀 $ORBIT</div><p style="color:#aaa; margin-top:8px; line-height:1.5;">New token discovered on Solana</p></div>
+          <div class="card"><p style="color:#aaa; line-height:1.5;">Launch discovery feed is not connected yet. Use the live terminal to search a token by mint address.</p></div>
         </section>
 
         <section>
           <div class="section-title"><strong>📢 LATEST CALLOUTS</strong><span>See all →</span></div>
-          <div class="card"><strong>@TraderA</strong><p style="color:#aaa; margin-top:8px;">Watching $NOVA 👀</p></div>
+          <div class="card"><p style="color:#aaa; line-height:1.5;">Community callouts are not connected yet. No sample posts are displayed.</p></div>
         </section>
 
         <section>
           <div class="section-title"><strong>🔴 LIVE NOW</strong><span>See all →</span></div>
-          <div class="card"><strong>@TraderB</strong><p style="color:#aaa; margin-top:8px;">Trading Solana LIVE</p></div>
+          <div class="card"><p style="color:#aaa; line-height:1.5;">Live market data is available in the trade terminal after you select a token.</p></div>
         </section>
       </div>
     </main>
@@ -124,5 +116,8 @@
     <a class="nav-item" href="#callouts"><span class="icon">👥</span>Social</a>
     <a class="nav-item" href="#profile"><span class="icon">👤</span>Profile</a>
   </nav>
+<script>
+document.getElementById('homeTokenSearch')?.addEventListener('submit',function(event){event.preventDefault();const mint=document.getElementById('homeMint')?.value.trim();if(!mint){document.getElementById('homeMint')?.focus();return;}if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)){alert('Paste a valid Solana token mint address.');return;}location.href='trade.html?token='+encodeURIComponent(mint);});
+</script>
 </body>
 </html>
