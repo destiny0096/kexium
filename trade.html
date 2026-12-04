@@ -156,7 +156,13 @@ async function processPairStreamSignature(signature,address){
  const keys=tx?.transaction?.message?.accountKeys||[];
  const feePayer=typeof keys[0]==='string'?keys[0]:(keys[0]?.pubkey||'');
  if(!mint||!quoteMint)return;
- const baseDelta=transactionOwnerDelta(tx,mint,feePayer),quoteDelta=transactionOwnerDelta(tx,quoteMint,feePayer);
+ const baseDelta=transactionOwnerDelta(tx,mint,feePayer);
+ let quoteDelta=transactionOwnerDelta(tx,quoteMint,feePayer);
+ const quoteSymbol=String(pair.quoteToken?.symbol||'').toUpperCase();
+ if((!Number.isFinite(quoteDelta)||Math.abs(quoteDelta)<1e-12)&&(quoteSymbol==='SOL'||quoteSymbol==='WSOL'||quoteMint==='So11111111111111111111111111111111111111112')){
+  const pre=Number(tx.meta?.preBalances?.[0]),post=Number(tx.meta?.postBalances?.[0]),fee=Number(tx.meta?.fee)||0;
+  if(Number.isFinite(pre)&&Number.isFinite(post))quoteDelta=(post-pre+fee)/1e9;
+ }
  if(!Number.isFinite(baseDelta)||!Number.isFinite(quoteDelta)||Math.abs(baseDelta)<1e-12||Math.abs(quoteDelta)<1e-12)return;
  const symbol=String(pair.quoteToken?.symbol||'').toUpperCase();
  let quoteUsd=(symbol==='USDC'||symbol==='USDT'||symbol==='USDS')?1:null;
