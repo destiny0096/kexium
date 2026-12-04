@@ -394,14 +394,69 @@ async function fetchShortTfTrades(pair){
 function tradesToShortCandles(trades,tf){
  const step=shortTfSeconds(tf),bars=new Map();for(const t of trades){const time=Math.floor(t.time/step)*step;let b=bars.get(time);if(!b){b={time,open:t.price,high:t.price,low:t.price,close:t.price,volume:0};bars.set(time,b);}else{b.high=Math.max(b.high,t.price);b.low=Math.min(b.low,t.price);b.close=t.price;}b.volume+=t.volume;}return[...bars.values()].sort((a,b)=>a.time-b.time).slice(-300);
 }
+const chartHistoryCache=new Map();
+function chartHistoryKey(pair,tf){return String(pair?.baseToken?.address||'')+'|'+tf;}
+function saveChartHistory(pair,tf,rows){
+ if(!Array.isArray(rows)||!rows.length)return;
+ chartHistoryCache.set(chartHistoryKey(pair,tf),rows.map(x=>({...x})));
+ while(chartHistoryCache.size>24)chartHistoryCache.delete(chartHistoryCache.keys().next().value);
+}
+function getChartHistory(pair,tf){const rows=chartHistoryCache.get(chartHistoryKey(pair,tf));return Array.isArray(rows)?rows.map(x=>({...x})):[];}
+function chartLoadIsCurrent(loadId,pair,tf){
+ return loadId===chartLoadGeneration&&LIVE_TOKEN?.baseToken?.address===pair.baseToken.address&&document.querySelector('.time.active')?.textContent?.trim()===tf;
+}
 async function loadLiveChart(pair){
- if(!chart||!candles||!volume)return;const loadId=++chartLoadGeneration,tf=document.querySelector('.time.active')?.textContent?.trim()||'15m';stopShortTf();stopOneMinuteTradeFeed();
+ if(!chart||!candles||!volume)return;
+ const loadId=++chartLoadGeneration,tf=document.querySelector('.time.active')?.textContent?.trim()||'1m';
+ stopShortTf();stopOneMinuteTradeFeed();
+ const cached=getChartHistory(pair,tf);
  if(shortTfSeconds(tf)){
-  try{const trades=await fetchShortTfTrades(pair);if(loadId!==chartLoadGeneration||!LIVE_TOKEN||LIVE_TOKEN.baseToken.address!==pair.baseToken.address||document.querySelector('.time.active')?.textContent?.trim()!==tf)return;shortTfBars=tradesToShortCandles(trades,tf);if(!shortTfBars.length)throw new Error('No usable recent swap candles.');setChartBars(shortTfBars,true);chart.timeScale().applyOptions({barSpacing:8});const last=shortTfBars[shortTfBars.length-1];paintChartReadout(Number(pair.priceUsd)||last.close,last,pair);window.KEXIUM_LIVE_CHART={pairAddress:pair.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:shortTfBars.slice(),source:'recent on-chain swaps'};}
-  catch(e){console.warn('KEXIUM short-timeframe trade history unavailable:',e);shortTfBars=[];seedShortTf(pair,tf);}return;
+  if(cached.length){shortTfBars=cached;setChartBars(shortTfBars,true);chart.timeScale().applyOptions({barSpacing:8});paintChartReadout(Number(pair.priceUsd)||shortTfBars.at(-1).close,shortTfBars.at(-1),pair);}
+  try{
+   const trades=await fetchShortTfTrades(pair);
+   if(!chartLoadIsCurrent(loadId,pair,tf))return;
+   const rows=tradesToShortCandles(trades,tf);
+   if(!rows.length)throw new Error('No usable recent swap candles.');
+   shortTfBars=rows;saveChartHistory(pair,tf,rows);setChartBars(rows,true);chart.timeScale().applyOptions({barSpacing:8});
+   const last=rows[rows.length-1];paintChartReadout(Number(pair.priceUsd)||last.close,last,pair);
+   window.KEXIUM_LIVE_CHART={pairAddress:pair.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:rows.slice(),source:'recent on-chain swaps'};
+  }catch(e){
+   if(!chartLoadIsCurrent(loadId,pair,tf))return;
+   console.warn('KEXIUM short-timeframe trade history unavailable:',e);
+   if(!cached.length){shortTfBars=[];seedShortTf(pair,tf);}
+  }
+  return;
  }
- try{const rows=await fetchLiveOHLCV(pair,tf);if(loadId!==chartLoadGeneration||!LIVE_TOKEN||LIVE_TOKEN.baseToken.address!==pair.baseToken.address||document.querySelector('.time.active')?.textContent?.trim()!==tf)return;baseData=rows;data=rows.slice();chartDataTimeframe=tf;setChartBars(rows,true);const last=rows[rows.length-1];if(last){paintChartReadout(Number(pair.priceUsd)||last.close,last,pair);lastObservedAth=observedAth(rows);setText('mAth',lastObservedAth!=null?money(lastObservedAth):'—');setText('iAth',lastObservedAth!=null?money(lastObservedAth):'—');}window.KEXIUM_LIVE_CHART={pairAddress:pair.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:rows.slice()};if(tf==='1m')startOneMinuteTradeFeed(pair);
- }catch(e){if(loadId!==chartLoadGeneration)return;console.warn('KEXIUM live chart history failed for '+tf+':',e);if(tf==='1m')startOneMinuteTradeFeed(pair);const targetStep=tfSeconds(tf),sourceStep=tfSeconds(chartDataTimeframe);let fallback=[];if(baseData.length&&targetStep>=sourceStep){const grouped=new Map();for(const row of baseData){const t=Math.floor(row.time/targetStep)*targetStep;let b=grouped.get(t);if(!b){b={time:t,open:row.open,high:row.high,low:row.low,close:row.close,volume:Number(row.volume)||0};grouped.set(t,b);}else{b.high=Math.max(b.high,row.high);b.low=Math.min(b.low,row.low);b.close=row.close;b.volume+=(Number(row.volume)||0);}}fallback=[...grouped.values()].sort((a,b)=>a.time-b.time);}if(!fallback.length){const price=Number(pair.priceUsd);if(price>0){const now=Math.floor(Date.now()/1000),t=Math.floor(now/targetStep)*targetStep;fallback=[{time:t,open:price,high:price,low:price,close:price,volume:0}];}}if(fallback.length){baseData=fallback;data=fallback.slice();chartDataTimeframe=tf;setChartBars(fallback,true);const last=fallback[fallback.length-1];paintChartReadout(Number(pair.priceUsd)||last.close,last,pair);window.KEXIUM_LIVE_CHART={pairAddress:pair.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:fallback.slice(),source:'cached real candles / live snapshot fallback'};}}
+ if(cached.length){
+  baseData=cached;data=cached.slice();chartDataTimeframe=tf;setChartBars(cached,true);
+  const last=cached[cached.length-1];paintChartReadout(Number(pair.priceUsd)||last.close,last,pair);
+ }
+ try{
+  let rows;
+  try{rows=await fetchLiveOHLCV(pair,tf);}
+  catch(primaryError){
+   if(tf!=='1m')throw primaryError;
+   const trades=await fetchShortTfTrades(pair);
+   rows=tradesToShortCandles(trades,'1m');
+   if(!rows.length)throw primaryError;
+  }
+  if(!chartLoadIsCurrent(loadId,pair,tf))return;
+  saveChartHistory(pair,tf,rows);baseData=rows;data=rows.slice();chartDataTimeframe=tf;setChartBars(rows,true);
+  const last=rows[rows.length-1];
+  if(last){paintChartReadout(Number(pair.priceUsd)||last.close,last,pair);lastObservedAth=observedAth(rows);setText('mAth',lastObservedAth!=null?money(lastObservedAth):'—');setText('iAth',lastObservedAth!=null?money(lastObservedAth):'—');}
+  window.KEXIUM_LIVE_CHART={pairAddress:pair.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:rows.slice()};
+  if(tf==='1m')startOneMinuteTradeFeed(pair);
+ }catch(e){
+  if(!chartLoadIsCurrent(loadId,pair,tf))return;
+  console.warn('KEXIUM live chart history failed for '+tf+':',e);
+  if(cached.length){
+   baseData=cached;data=cached.slice();chartDataTimeframe=tf;setChartBars(cached,true);
+   const last=cached[cached.length-1];paintChartReadout(Number(pair.priceUsd)||last.close,last,pair);
+  }else{
+   setText('chartClose','Candle history unavailable');setText('liveCandleBadge','Waiting for verified candle history — live market info remains active.');
+  }
+  if(tf==='1m')startOneMinuteTradeFeed(pair);
+ }
 }
 async function refreshLiveMarket(){
  if(!LIVE_TOKEN||marketRefreshBusy)return;const requestedAddress=LIVE_TOKEN.baseToken.address;marketRefreshBusy=true;
