@@ -123,6 +123,76 @@ function setChange(id,value){const e=document.getElementById(id);if(!e)return;co
 function formatAge(ms){const mins=Math.max(0,Math.floor((Date.now()-Number(ms))/60000));if(mins<60)return mins+'m';const h=Math.floor(mins/60);if(h<24)return h+'h '+(mins%60)+'m';return Math.floor(h/24)+'d '+(h%24)+'h';}
 async function fetchPairByAddress(address){const url=DEX_TOKEN_API+encodeURIComponent(address);const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),9000);try{const r=await fetch(url,{cache:'no-store',signal:controller.signal});if(!r.ok)throw new Error('DexScreener market refresh HTTP '+r.status);const j=await r.json(),pairs=Array.isArray(j?.pairs)?j.pairs:[];const pair=selectSolanaPair(pairs,LIVE_TOKEN?.pairAddress||null);if(!pair)throw new Error('No live Solana market pair returned for this token');return pair;}finally{clearTimeout(timer);}}
 
+const pairStreamSeenSignatures=new Set();
+let pairStreamSeenOrder=[];
+function rememberPairStreamSignature(signature){
+ if(!signature||pairStreamSeenSignatures.has(signature))return false;
+ pairStreamSeenSignatures.add(signature);pairStreamSeenOrder.push(signature);
+ if(pairStreamSeenOrder.length>500){const old=pairStreamSeenOrder.shift();pairStreamSeenSignatures.delete(old);}
+ return true;
+}
+function transactionOwnerDelta(tx,mint,owner){
+ const meta=tx?.meta;if(!meta||!mint)return null;
+ const pre=meta.preTokenBalances||[],post=meta.postTokenBalances||[],byIndex=new Map();
+ for(const b of pre){if(b.mint!==mint)continue;const k=String(b.accountIndex);const row=byIndex.get(k)||{owner:b.owner||null,pre:0,post:0};row.owner=b.owner||row.owner;row.pre=Number(b.uiTokenAmount?.uiAmountString??b.uiTokenAmount?.uiAmount??0);byIndex.set(k,row);}
+ for(const b of post){if(b.mint!==mint)continue;const k=String(b.accountIndex);const row=byIndex.get(k)||{owner:b.owner||null,pre:0,post:0};row.owner=b.owner||row.owner;row.post=Number(b.uiTokenAmount?.uiAmountString??b.uiTokenAmount?.uiAmount??0);byIndex.set(k,row);}
+ const rows=[...byIndex.values()].filter(x=>Number.isFinite(x.pre)&&Number.isFinite(x.post)).map(x=>({...x,delta:x.post-x.pre}));
+ const owned=rows.filter(x=>x.owner===owner);
+ const chosen=owned.length?owned:rows;
+ if(!chosen.length)return null;
+ if(owned.length)return chosen.reduce((sum,x)=>sum+x.delta,0);
+ return chosen.sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta))[0].delta;
+}
+async function processPairStreamSignature(signature,address){
+ if(!rememberPairStreamSignature(signature)||!LIVE_TOKEN||LIVE_TOKEN.pairAddress!==address)return;
+ let tx=null,lastError=null;
+ for(const endpoint of SOLANA_RPCS){
+  try{tx=await rpcCall(endpoint,'getTransaction',[signature,{encoding:'jsonParsed',commitment:'confirmed',maxSupportedTransactionVersion:0}],10000);if(tx)break;}
+  catch(e){lastError=e;}
+ }
+ if(!tx){if(lastError)console.warn('KEXIUM swap transaction lookup failed:',lastError);return;}
+ const pair=LIVE_TOKEN,mint=pair?.baseToken?.address,quoteMint=pair?.quoteToken?.address;
+ const keys=tx?.transaction?.message?.accountKeys||[];
+ const feePayer=typeof keys[0]==='string'?keys[0]:(keys[0]?.pubkey||'');
+ if(!mint||!quoteMint)return;
+ const baseDelta=transactionOwnerDelta(tx,mint,feePayer),quoteDelta=transactionOwnerDelta(tx,quoteMint,feePayer);
+ if(!Number.isFinite(baseDelta)||!Number.isFinite(quoteDelta)||Math.abs(baseDelta)<1e-12||Math.abs(quoteDelta)<1e-12)return;
+ const symbol=String(pair.quoteToken?.symbol||'').toUpperCase();
+ let quoteUsd=(symbol==='USDC'||symbol==='USDT'||symbol==='USDS')?1:null;
+ if(!quoteUsd){const native=Number(await kexiumLoadSolPrice());if(Number.isFinite(native)&&native>0)quoteUsd=native;}
+ if(!quoteUsd)return;
+ const price=Math.abs(quoteDelta/baseDelta)*quoteUsd;
+ if(!Number.isFinite(price)||price<=0)return;
+ const ownerBought=baseDelta>0;
+ const tradeTime=Number(tx.blockTime)||Math.floor(Date.now()/1000);
+ const volumeUsd=Math.abs(quoteDelta)*quoteUsd;
+ applyOnChainSwapToChart({signature,side:ownerBought?'BUY':'SELL',price,volumeUsd,time:tradeTime});
+ // Keep DexScreener as the authoritative source for liquidity, FDV and broad market metrics.
+ schedulePairStreamMarketRefresh();
+}
+function applyOnChainSwapToChart(trade){
+ const tf=document.querySelector('.time.active')?.textContent?.trim()||'1m';
+ const step=shortTfSeconds(tf)||tfSeconds(tf),bucket=Math.floor(trade.time/step)*step;
+ const rows=shortTfSeconds(tf)?shortTfBars:baseData;
+ let bar=rows.find(x=>x.time===bucket);
+ if(!bar){
+  const previous=rows[rows.length-1],open=Number(previous?.close)||trade.price;
+  bar={time:bucket,open,high:trade.price,low:trade.price,close:trade.price,volume:0};
+  rows.push(bar);
+ }else{
+  bar.high=Math.max(bar.high,trade.price);bar.low=Math.min(bar.low,trade.price);bar.close=trade.price;
+ }
+ bar.volume=(Number(bar.volume)||0)+trade.volumeUsd;
+ if(shortTfSeconds(tf)){shortTfBars=rows.filter((x,i,a)=>i===0||x.time>a[i-1].time).slice(-300);updateChartBars(shortTfBars);}
+ else{baseData=rows.filter((x,i,a)=>i===0||x.time>a[i-1].time).slice(-600);data=baseData.slice();if(renderedLastTime!==null&&bucket<renderedLastTime)return;updateChartBars(baseData);}
+ const pair=LIVE_TOKEN;paintChartReadout(trade.price,bar,pair);
+ window.KEXIUM_LIVE_CHART={pairAddress:pair?.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:(shortTfSeconds(tf)?shortTfBars:baseData).slice(),source:'Solana confirmed swap transactions',lastTrade:{side:trade.side,price:trade.price,volumeUsd:trade.volumeUsd,signature:trade.signature}};
+}
+let pairStreamMarketRefreshTimer=null;
+function schedulePairStreamMarketRefresh(){
+ if(pairStreamMarketRefreshTimer)clearTimeout(pairStreamMarketRefreshTimer);
+ pairStreamMarketRefreshTimer=setTimeout(()=>{pairStreamMarketRefreshTimer=null;if(LIVE_TOKEN)refreshLiveMarket();},900);
+}
 function stopPairStream(){
  if(pairStreamRetryTimer){clearTimeout(pairStreamRetryTimer);pairStreamRetryTimer=null;}
  if(pairStreamRefreshTimer){clearTimeout(pairStreamRefreshTimer);pairStreamRefreshTimer=null;}
@@ -130,15 +200,9 @@ function stopPairStream(){
  const ws=pairStreamSocket;pairStreamSocket=null;
  if(ws){try{ws.onclose=null;ws.close();}catch(e){}}
 }
-function schedulePairStreamRefresh(){
- if(pairStreamRefreshQueued)return;pairStreamRefreshQueued=true;
- pairStreamRefreshTimer=setTimeout(async()=>{
-  pairStreamRefreshQueued=false;pairStreamRefreshTimer=null;
-  // A stream notification is a push trigger; the existing market-data source
-  // remains authoritative for price, liquidity, volume and market-cap values.
-  for(let attempt=0;attempt<5&&marketRefreshBusy;attempt++)await new Promise(resolve=>setTimeout(resolve,350));
-  if(LIVE_TOKEN&&pairStreamAddress===LIVE_TOKEN.pairAddress)refreshLiveMarket();
- },180);
+function schedulePairStreamRefresh(signature,address){
+ if(!signature||!address)return;
+ processPairStreamSignature(signature,address).catch(e=>console.warn('KEXIUM on-chain swap processing failed:',e));
 }
 function connectPairStream(pair){
  stopPairStream();
@@ -162,8 +226,9 @@ function connectPairStream(pair){
    if(pairStreamSocket!==ws)return;
    try{
     const message=JSON.parse(event.data);
+    if(message?.error){console.warn('KEXIUM Solana subscription rejected:',message.error);try{ws.close();}catch(e){}return;}
     if(message?.method==='logsNotification'&&message?.params?.result?.value?.signature){
-     schedulePairStreamRefresh();
+     schedulePairStreamRefresh(message.params.result.value.signature,address);
     }
    }catch(e){console.warn('KEXIUM pair stream message parse failed',e);}
   };
