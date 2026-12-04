@@ -1,128 +1,88 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0b0f">
-  <title>KEXIUM</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    :root { color-scheme: dark; --bg:#0b0b0f; --panel:#15151c; --line:#25252e; --muted:#92929e; --green:#38d996; }
-    html { scroll-behavior: smooth; }
-    body { min-height:100vh; font-family:Arial,sans-serif; background:var(--bg); color:#fff; padding-bottom:calc(82px + env(safe-area-inset-bottom)); overflow-x:hidden; }
-    a { color:inherit; text-decoration:none; }
-    .page { width:min(100%, 980px); margin:0 auto; }
-    header { position:sticky; top:0; z-index:20; display:flex; justify-content:space-between; align-items:center; padding:15px 20px; background:rgba(11,11,15,.94); border-bottom:1px solid var(--line); backdrop-filter:blur(14px); }
-    .logo { font-size:23px; font-weight:800; letter-spacing:2px; }
-    .icons { display:flex; align-items:center; gap:18px; font-size:19px; }
-    .hero { margin:18px 16px 22px; padding:28px 22px; border:1px solid #292938; border-radius:20px; background:radial-gradient(ellipse at top right,rgba(100,75,220,.2),transparent 55%),linear-gradient(145deg,#171722,#101016); }
-    .eyebrow { color:#a99aff; font-size:11px; font-weight:700; letter-spacing:2px; margin-bottom:12px; }
-    .hero h1 { font-size:clamp(28px,6vw,42px); line-height:1.12; margin-bottom:12px; }
-    .hero p { color:#aaaab6; line-height:1.6; font-size:15px; }
-    .buttons { display:flex; flex-wrap:wrap; gap:10px; margin-top:22px; }
-    .button { min-height:46px; display:inline-flex; align-items:center; justify-content:center; padding:0 20px; border-radius:11px; font-size:13px; font-weight:800; letter-spacing:.4px; border:1px solid transparent; }
-    .trade { background:#fff; color:#08080b; }
-    .paper { background:#22222d; color:#fff; border-color:#343442; }
-    section { padding:8px 16px 20px; }
-    .section-title { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px; }
-    .section-title strong { font-size:14px; letter-spacing:.35px; }
-    .section-title span { color:var(--muted); font-size:12px; white-space:nowrap; }
-    .card { background:var(--panel); border:1px solid var(--line); border-radius:15px; padding:16px; margin-bottom:10px; min-width:0; }
-    .token-top { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
-    .token-name { font-weight:700; overflow-wrap:anywhere; }
-    .green { color:var(--green); white-space:nowrap; }
-    .stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:12px; }
-    .stat { min-width:0; background:#101016; padding:11px 9px; border-radius:9px; font-size:14px; overflow-wrap:anywhere; }
-    .stat small { display:block; color:#858592; margin-bottom:6px; font-size:11px; }
-    .leader { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-bottom:1px solid var(--line); font-size:14px; }
-    .leader:last-child { border-bottom:none; }
-    .bottom-nav { position:fixed; z-index:30; bottom:0; left:0; right:0; min-height:66px; padding:8px 8px calc(8px + env(safe-area-inset-bottom)); background:rgba(17,17,22,.97); border-top:1px solid var(--line); display:flex; justify-content:space-around; align-items:center; backdrop-filter:blur(14px); }
-    .nav-item { flex:1; color:#888895; font-size:11px; line-height:1.5; text-align:center; }
-    .nav-item .icon { display:block; font-size:19px; margin-bottom:1px; }
-    .nav-item.active { color:#fff; }
-    @media (min-width:700px) {
-      header { padding:18px 24px; }
-      .hero { margin:26px 24px; padding:42px 36px; }
-      section { padding:10px 24px 24px; }
-      .content-grid { display:grid; grid-template-columns:1fr 1fr; gap:0 18px; }
-    }
-    @media (max-width:420px) {
-      header { padding:14px 16px; }
-      .logo { font-size:20px; }
-      .icons { gap:13px; font-size:18px; }
-      .hero { margin:14px 12px 18px; padding:24px 17px; }
-      section { padding-left:12px; padding-right:12px; }
-      .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
-      .stat:last-child { grid-column:1 / -1; }
-      .button { flex:1; padding:0 12px; }
-      .card { padding:14px; }
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#080a12">
+<meta name="description" content="KEXIUM — Create. Trade. Discover. Connect. The Solana trading and discovery ecosystem.">
+<title>KEXIUM — Solana Trading Ecosystem</title>
+<style>
+:root{color-scheme:dark;--bg:#080a12;--panel:#101421;--panel2:#141a2b;--line:#252d43;--muted:#8993ad;--text:#f4f6ff;--purple:#9b7cff;--cyan:#54d8ee;--green:#4be0ad;--red:#ff718b}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:90px}body{margin:0;background:radial-gradient(ellipse at 78% -10%,rgba(104,74,210,.19),transparent 38%),var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}a{color:inherit;text-decoration:none}button{font:inherit}.app{min-height:100vh}.sidebar{position:fixed;inset:0 auto 0 0;width:232px;padding:25px 16px;background:rgba(10,13,23,.94);border-right:1px solid var(--line);z-index:30;display:flex;flex-direction:column}.brand{display:flex;align-items:center;gap:11px;padding:0 10px 30px;font-weight:900;letter-spacing:3px;font-size:21px}.brand-mark{width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,#a58aff,#54d8ee);display:grid;place-items:center;color:#090b14;font-weight:1000;box-shadow:0 0 24px #8867ff55}.nav-label{padding:13px 12px 7px;color:#64708c;font-size:10px;font-weight:800;letter-spacing:1.7px}.side-nav{display:grid;gap:5px}.side-nav a{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:11px;color:#9ca6bf;font-weight:600;transition:.2s}.side-nav a:hover,.side-nav a.active{color:#fff;background:linear-gradient(90deg,#8063e52b,transparent);box-shadow:inset 2px 0 #a58aff}.side-nav .ico{width:20px;text-align:center;font-size:17px}.side-bottom{margin-top:auto}.network{margin:14px 5px 0;padding:13px;border:1px solid var(--line);border-radius:13px;background:#111827;color:#aab4ca;font-size:11px}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:7px;box-shadow:0 0 9px var(--green)}.main{margin-left:232px;min-height:100vh}.topbar{height:76px;position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:0 30px;background:#090c15eF;border-bottom:1px solid var(--line);backdrop-filter:blur(18px)}.search{width:min(460px,50vw);display:flex;align-items:center;gap:10px;padding:11px 15px;border:1px solid var(--line);border-radius:12px;background:#111625;color:#7e89a4}.search kbd{margin-left:auto;border:1px solid #303951;border-radius:5px;padding:1px 6px;color:#77829b;font-size:10px}.top-actions{display:flex;align-items:center;gap:12px}.icon-btn{width:39px;height:39px;border:1px solid var(--line);border-radius:11px;background:#111625;color:#cbd3e6;display:grid;place-items:center}.wallet{border:1px solid #8068d5;background:linear-gradient(120deg,#7253cf,#4c75d8);color:white;border-radius:11px;padding:10px 16px;font-weight:800}.content{max-width:1500px;margin:auto;padding:27px 30px 80px}.hero{position:relative;overflow:hidden;min-height:255px;border:1px solid #39345e;border-radius:22px;padding:32px 36px;background:radial-gradient(ellipse at 83% 42%,#6651bb55,transparent 35%),linear-gradient(115deg,#17182c,#111827 58%,#17213a);display:flex;align-items:center;justify-content:space-between;gap:25px}.hero:after{content:"";position:absolute;width:310px;height:310px;right:8%;top:-80px;border:1px solid #9c85ff38;border-radius:50%;box-shadow:0 0 0 28px #9c85ff0b,0 0 0 58px #9c85ff09,0 0 90px #7355d655}.hero-copy{position:relative;z-index:2;max-width:590px}.eyebrow{color:#b7a6ff;font-size:10px;letter-spacing:2.3px;font-weight:900}.hero h1{font-size:clamp(30px,4vw,48px);line-height:1.08;letter-spacing:-1.7px;margin:13px 0}.hero p{max-width:510px;color:#aab4ce;font-size:14px;margin:0}.hero-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:23px}.btn{display:inline-flex;align-items:center;justify-content:center;min-height:43px;padding:0 17px;border-radius:10px;font-weight:800;font-size:12px}.btn-primary{background:linear-gradient(110deg,#a28aff,#6e8cff);color:#080b16;box-shadow:0 7px 25px #8066dc44}.btn-secondary{border:1px solid #454365;background:#171b30;color:#e4e6ff}.hero-art{position:relative;z-index:1;min-width:180px;text-align:center;color:#c3b7ff;font-size:12px;letter-spacing:2px}.orb{width:145px;height:145px;margin:auto auto 12px;border-radius:50%;border:1px solid #b6a0ff88;background:radial-gradient(circle at 35% 30%,#d4c5ff,#8266dd 25%,#2b2d68 62%,#11162a 75%);box-shadow:0 0 55px #8064f077,inset -15px -20px 35px #080b1b;display:grid;place-items:center;font-size:38px;color:white}.section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:27px 0 13px}.section-head h2{font-size:14px;letter-spacing:.7px;margin:0}.section-head a,.muted-link{font-size:11px;color:#a99aff;font-weight:700}.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}.panel{min-width:0;background:linear-gradient(145deg,#121827,#0f1421);border:1px solid var(--line);border-radius:15px;padding:17px}.span-3{grid-column:span 3}.span-4{grid-column:span 4}.span-5{grid-column:span 5}.span-6{grid-column:span 6}.span-7{grid-column:span 7}.span-8{grid-column:span 8}.span-12{grid-column:span 12}.metric-label{color:#8994af;font-size:11px}.metric-value{font-size:22px;font-weight:800;margin-top:5px;letter-spacing:-.5px}.metric-note{font-size:10px;color:#78839e;margin-top:4px}.panel-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}.panel-title strong{font-size:12px;letter-spacing:.5px}.pill{font-size:9px;padding:4px 8px;border-radius:20px;background:#222b43;color:#b9c5e2}.empty{min-height:104px;display:grid;place-items:center;text-align:center;color:#7f8ba7;font-size:11px;padding:15px;border:1px dashed #2c3650;border-radius:10px}.empty b{display:block;color:#c3cce0;font-size:12px;margin-bottom:4px}.token-table{width:100%;border-collapse:collapse;font-size:11px}.token-table th{text-align:left;color:#77839f;font-weight:600;padding:9px 7px;border-bottom:1px solid var(--line)}.token-table td{padding:12px 7px;border-bottom:1px solid #20283a;color:#bfc8dd}.token-table tr:last-child td{border-bottom:0}.token-name{font-weight:800;color:#eef1ff}.sub{display:block;color:#77839f;font-size:9px}.feature-list{display:flex;flex-wrap:wrap;gap:8px}.feature-chip{padding:8px 10px;border:1px solid #2b3550;border-radius:9px;background:#141c2e;color:#bfc9e2;font-size:10px}.feature-chip i{font-style:normal;color:#a995ff;margin-right:5px}.callout{display:flex;align-items:flex-start;gap:11px;padding:11px 0;border-bottom:1px solid #222a3d}.callout:last-child{border:0}.avatar{width:31px;height:31px;border-radius:50%;display:grid;place-items:center;background:#302a50;color:#c7b9ff;font-weight:800;flex:none}.callout p{margin:0;color:#aeb9d0;font-size:11px}.callout b{color:#eef1ff}.footnote{margin:25px 0 0;color:#697590;font-size:10px;text-align:center}.mobile-nav{display:none}
+@media(max-width:1100px){.sidebar{width:205px}.main{margin-left:205px}.content{padding:22px}.span-3{grid-column:span 6}.hero-art{min-width:145px}.orb{width:120px;height:120px}}
+@media(max-width:760px){.sidebar{display:none}.main{margin:0}.topbar{height:62px;padding:0 14px}.search{width:auto;flex:1;padding:9px 11px;font-size:11px}.search kbd{display:none}.top-actions{gap:7px}.icon-btn{width:35px;height:35px}.wallet{padding:9px 10px;font-size:10px}.content{padding:15px 13px 95px}.hero{padding:23px 20px;min-height:230px}.hero-art{display:none}.hero h1{font-size:34px}.section-head{margin-top:23px}.span-3,.span-4,.span-5,.span-6,.span-7,.span-8{grid-column:span 12}.grid{gap:10px}.panel{padding:14px}.mobile-nav{position:fixed;z-index:40;bottom:0;left:0;right:0;display:flex;justify-content:space-around;align-items:center;padding:8px 4px calc(8px + env(safe-area-inset-bottom));background:#0c111df5;border-top:1px solid var(--line);backdrop-filter:blur(15px)}.mobile-nav a{color:#8792ac;text-align:center;font-size:9px;min-width:0;flex:1}.mobile-nav a span{display:block;font-size:18px;margin-bottom:2px}.mobile-nav a.active{color:#c0adff}.token-table{font-size:10px}.token-table th,.token-table td{padding:9px 4px}}
+</style>
 </head>
 <body>
-  <div class="page">
-    <header>
-      <div class="logo">KEXIUM</div>
-      <div class="icons" aria-label="Quick actions"><span aria-hidden="true">🔍</span><span aria-hidden="true">🔔</span><span aria-hidden="true">👤</span></div>
-    </header>
+<div class="app">
+<aside class="sidebar">
+  <a class="brand" href="index.html"><span class="brand-mark">K</span>KEXIUM</a>
+  <div class="nav-label">WORKSPACE</div>
+  <nav class="side-nav">
+    <a class="active" href="index.html"><span class="ico">⌂</span>Overview</a>
+    <a href="#discover"><span class="ico">⌕</span>Discover</a>
+    <a href="trade.html"><span class="ico">▥</span>Trade</a>
+    <a href="#callouts"><span class="ico">◉</span>Callouts</a>
+    <a href="#pulse"><span class="ico">⌁</span>KEXIUM Pulse</a>
+    <a href="#ai"><span class="ico">✧</span>AI Assistant</a>
+    <a href="#portfolio"><span class="ico">▤</span>Portfolio</a>
+    <a href="#wallet-tracker"><span class="ico">◈</span>Wallet Tracker</a>
+    <a href="#social"><span class="ico">◎</span>Social</a>
+  </nav>
+  <div class="nav-label">CREATE & MANAGE</div>
+  <nav class="side-nav">
+    <a href="#create-token"><span class="ico">＋</span>Create Token</a>
+    <a href="#live-trading"><span class="ico">◉</span>Live Trading</a>
+    <a href="#automation"><span class="ico">⚡</span>Automatic Trading</a>
+    <a href="#watchlist"><span class="ico">☆</span>Watchlist & Alerts</a>
+    <a href="#leaderboard"><span class="ico">♛</span>Leaderboard</a>
+  </nav>
+  <div class="side-bottom"><div class="network"><span class="dot"></span>Solana ecosystem<br><span style="color:#687590">Wallet not connected</span></div></div>
+</aside>
+<div class="main">
+<header class="topbar">
+  <div class="search"><span>⌕</span><span>Search tokens, wallets or paste an address...</span><kbd>⌘ K</kbd></div>
+  <div class="top-actions"><button class="icon-btn" aria-label="Notifications">♧</button><button class="icon-btn" aria-label="Profile">◉</button><a class="wallet" href="trade.html">Connect Wallet</a></div>
+</header>
+<main class="content">
+  <section class="hero">
+    <div class="hero-copy"><div class="eyebrow">THE SOLANA ECOSYSTEM</div><h1>One ecosystem.<br><span style="background:linear-gradient(90deg,#b5a0ff,#66d9ed);background-clip:text;color:transparent">Every opportunity.</span></h1><p>Discover emerging tokens, explore market activity, share ideas and take control of your trading journey — all in one place.</p><div class="hero-actions"><a class="btn btn-primary" href="trade.html">Explore Trading&nbsp; ↗</a><a class="btn btn-secondary" href="#discover">Discover Tokens&nbsp; →</a></div></div>
+    <div class="hero-art"><div class="orb">K</div>CREATE. TRADE. DISCOVER.</div>
+  </section>
 
-    <main>
-      <div class="hero">
-        <div class="eyebrow">THE SOLANA ECOSYSTEM</div>
-        <h1>Welcome to KEXIUM</h1>
-        <p>Create. Trade. Discover. Connect.</p>
-        <div class="buttons">
-          <a href="trade.html" class="button trade">TRADE</a>
-          <button type="button" class="button paper">PAPER TRADE</button>
-        </div>
-      </div>
-
-      <div class="content-grid">
-        <section>
-          <div class="section-title"><strong>🔥 TRENDING</strong><span>See all →</span></div>
-          <div class="card">
-            <div class="token-top"><div class="token-name">🟣 NOVA · $NOVA</div><div class="green">+38.4%</div></div>
-            <div class="stats">
-              <div class="stat"><small>MC</small>$245K</div>
-              <div class="stat"><small>Liquidity</small>$82K</div>
-              <div class="stat"><small>24H Vol</small>$391K</div>
-            </div>
-          </div>
-        </section>
-
-        <section>
-          <div class="section-title"><strong>🏆 LEADERBOARD</strong><span>View all →</span></div>
-          <div class="card">
-            <div class="leader"><span>🥇 @TraderA</span><span class="green">+42.8%</span></div>
-            <div class="leader"><span>🥈 @TraderB</span><span class="green">+31.4%</span></div>
-            <div class="leader"><span>🥉 @TraderC</span><span class="green">+27.9%</span></div>
-          </div>
-        </section>
-
-        <section>
-          <div class="section-title"><strong>🚀 NEW LAUNCHES</strong><span>See all →</span></div>
-          <div class="card"><div class="token-name">🚀 $ORBIT</div><p style="color:#aaa; margin-top:8px; line-height:1.5;">New token discovered on Solana</p></div>
-        </section>
-
-        <section>
-          <div class="section-title"><strong>📢 LATEST CALLOUTS</strong><span>See all →</span></div>
-          <div class="card"><strong>@TraderA</strong><p style="color:#aaa; margin-top:8px;">Watching $NOVA 👀</p></div>
-        </section>
-
-        <section>
-          <div class="section-title"><strong>🔴 LIVE NOW</strong><span>See all →</span></div>
-          <div class="card"><strong>@TraderB</strong><p style="color:#aaa; margin-top:8px;">Trading Solana LIVE</p></div>
-        </section>
-      </div>
-    </main>
+  <div class="section-head"><h2>MARKET OVERVIEW</h2><span class="pill">LIVE DATA CONNECTION PENDING</span></div>
+  <div class="grid">
+    <div class="panel span-3"><div class="metric-label">SOL PRICE</div><div class="metric-value">—</div><div class="metric-note">Awaiting market data connection</div></div>
+    <div class="panel span-3"><div class="metric-label">SOL MARKET CAP</div><div class="metric-value">—</div><div class="metric-note">Live market metric</div></div>
+    <div class="panel span-3"><div class="metric-label">24H VOLUME</div><div class="metric-value">—</div><div class="metric-note">Solana market activity</div></div>
+    <div class="panel span-3"><div class="metric-label">NETWORK ACTIVITY</div><div class="metric-value">—</div><div class="metric-note">Awaiting data connection</div></div>
   </div>
 
-  <nav class="bottom-nav" aria-label="Main navigation">
-    <a class="nav-item active" href="index.html"><span class="icon">🏠</span>Home</a>
-    <a class="nav-item" href="#trending"><span class="icon">🔥</span>Discover</a>
-    <a class="nav-item" href="trade.html"><span class="icon">📈</span>Trade</a>
-    <a class="nav-item" href="#callouts"><span class="icon">👥</span>Social</a>
-    <a class="nav-item" href="#profile"><span class="icon">👤</span>Profile</a>
-  </nav>
+  <div class="section-head" id="discover"><h2>DISCOVER TOKENS</h2><a href="#discover-categories">Explore categories →</a></div>
+  <div class="panel span-12" id="discover-categories"><div class="feature-list">
+    <span class="feature-chip"><i>✦</i>Trending</span><span class="feature-chip"><i>＋</i>New Pairs</span><span class="feature-chip"><i>✓</i>Graduated</span><span class="feature-chip"><i>◷</i>Last Chance</span><span class="feature-chip"><i>🚀</i>New Launches</span><span class="feature-chip"><i>↗</i>Top Gainers</span><span class="feature-chip"><i>↘</i>Top Losers</span><span class="feature-chip"><i>◈</i>High Volume</span><span class="feature-chip"><i>✧</i>AI Picks</span><span class="feature-chip"><i>☆</i>Watchlist</span>
+  </div><div class="empty" style="margin-top:13px"><div><b>Token discovery data will appear here</b>Live token feeds and graduation status will be connected before these lists are presented as current.</div></div></div>
+
+  <div class="grid" style="margin-top:14px">
+    <section class="panel span-7"><div class="panel-title"><strong>🔥 TRENDING TOKENS</strong><span class="pill">LIVE FEED NOT CONNECTED</span></div><div class="empty"><div><b>No live token results yet</b>We won't display invented token prices or performance.</div></div></section>
+    <section class="panel span-5" id="leaderboard"><div class="panel-title"><strong>♛ TOP TRADERS</strong><span class="pill">PERFORMANCE-VERIFIED</span></div><div class="empty"><div><b>Leaderboard awaiting verified data</b>Rankings will use trackable trading performance.</div></div></section>
+    <section class="panel span-6"><div class="panel-title"><strong>🚀 NEW PAIRS & LAUNCHES</strong><a class="muted-link" href="#discover">Discover →</a></div><div class="empty"><div><b>New pair feed not connected</b>New listings will be shown with source and pair details.</div></div></section>
+    <section class="panel span-6"><div class="panel-title"><strong>✓ GRADUATED & LAST CHANCE</strong><a class="muted-link" href="#discover">Discover →</a></div><div class="empty"><div><b>Graduation tracking not connected</b>Progress and graduation state will be sourced from launchpad data.</div></div></section>
+    <section class="panel span-6" id="callouts"><div class="panel-title"><strong>📣 LATEST CALLOUTS</strong><span class="pill">COMMUNITY</span></div><div class="empty"><div><b>Callouts will appear here</b>Community ideas with transparent performance history.</div></div></section>
+    <section class="panel span-6" id="live-trading"><div class="panel-title"><strong>🔴 LIVE TRADING</strong><span class="pill">STREAMING</span></div><div class="empty"><div><b>No live sessions available</b>Live trader broadcasts will appear when streaming is implemented.</div></div></section>
+    <section class="panel span-4" id="pulse"><div class="panel-title"><strong>🛰️ KEXIUM PULSE</strong><span class="pill">SOCIAL INTELLIGENCE</span></div><div class="empty"><div><b>Pulse is being prepared</b>X trends, mentions and sentiment require a data provider.</div></div></section>
+    <section class="panel span-4" id="ai"><div class="panel-title"><strong>✧ KEXIUM AI</strong><span class="pill">ASSISTANT</span></div><div class="empty"><div><b>Your market assistant</b>AI analysis will be connected to trusted market and social data.</div></div></section>
+    <section class="panel span-4" id="automation"><div class="panel-title"><strong>⚡ AUTOMATIC TRADING</strong><span class="pill">AUTOMATION</span></div><div class="empty"><div><b>Automation not active</b>Secure wallet permissions and execution safeguards come first.</div></div></section>
+    <section class="panel span-4" id="wallet-tracker"><div class="panel-title"><strong>◈ WALLET TRACKER</strong><span class="pill">READ ONLY</span></div><div class="empty"><div><b>Track public Solana wallets</b>Wallet monitoring will be read-only by default.</div></div></section>
+    <section class="panel span-4" id="portfolio"><div class="panel-title"><strong>▤ PORTFOLIO</strong><span class="pill">WALLET</span></div><div class="empty"><div><b>Connect a wallet to begin</b>Portfolio balances and performance are not loaded on this page yet.</div></div></section>
+    <section class="panel span-4" id="watchlist"><div class="panel-title"><strong>☆ WATCHLIST & ALERTS</strong><span class="pill">PERSONAL</span></div><div class="empty"><div><b>Your saved tokens</b>Watchlists and alerts will be available after account features are connected.</div></div></section>
+    <section class="panel span-6" id="create-token"><div class="panel-title"><strong>＋ CREATE TOKEN</strong><span class="pill">SOLANA</span></div><p style="color:#aab5ce;font-size:11px;margin:0 0 12px">Create and launch a token with configurable metadata, supply and launch options.</p><div class="feature-list"><span class="feature-chip">Token details</span><span class="feature-chip">Logo & metadata</span><span class="feature-chip">Launch options</span><span class="feature-chip">Wallet signing</span></div></section>
+    <section class="panel span-6" id="social"><div class="panel-title"><strong>◎ KEXIUM SOCIAL</strong><span class="pill">COMMUNITY</span></div><div class="empty"><div><b>Your community feed</b>Posts, discussions and trader profiles will appear here when community services are connected.</div></div></section>
+  </div>
+  <p class="footnote">KEXIUM · CREATE. TRADE. DISCOVER. CONNECT. · Built for the Solana ecosystem.</p>
+</main>
+</div>
+<nav class="mobile-nav" aria-label="Main navigation"><a class="active" href="index.html"><span>⌂</span>Home</a><a href="#discover"><span>⌕</span>Discover</a><a href="trade.html"><span>▥</span>Trade</a><a href="#callouts"><span>◉</span>Connect</a><a href="#portfolio"><span>▤</span>Portfolio</a></nav>
+</div>
 </body>
 </html>
