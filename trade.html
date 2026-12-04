@@ -289,30 +289,62 @@ function applyTokenUI(pair,holders=null,ath=null){
 }
 function observedAth(rows){if(!Array.isArray(rows)||!rows.length)return null;const highs=rows.map(x=>Number(x.high)).filter(Number.isFinite);return highs.length?Math.max(...highs):null;}
 const tokenSearch=document.getElementById('tokenSearch'),tokenSearchBtn=document.getElementById('tokenSearchBtn');
+async function searchGeckoSolanaPairs(query){
+ const url='https://api.geckoterminal.com/api/v2/search/pools?network=solana&include=base_token,quote_token,dex&query='+encodeURIComponent(query);
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+ try{
+  const r=await fetch(url,{cache:'no-store',signal:controller.signal,headers:{Accept:'application/json;version=20230302'}});
+  if(!r.ok)throw new Error('GeckoTerminal search HTTP '+r.status);
+  const j=await r.json(),included=new Map((j.included||[]).map(x=>[x.id,x.attributes||{}]));
+  return (Array.isArray(j.data)?j.data:[]).map(pool=>{
+   const a=pool.attributes||{},rel=pool.relationships||{},baseId=rel.base_token?.data?.id,quoteId=rel.quote_token?.data?.id;
+   const base=included.get(baseId),quote=included.get(quoteId);
+   if(!base?.address||!quote?.address)return null;
+   const tx=a.transactions||{},vol=a.volume_usd||{},change=a.price_change_percentage||{};
+   return {chainId:'solana',dexId:rel.dex?.data?.id||'GeckoTerminal',pairAddress:a.address||pool.id?.replace(/^solana_/,''),
+    baseToken:{address:base.address,name:base.name||base.symbol||'TOKEN',symbol:base.symbol||'TOKEN'},
+    quoteToken:{address:quote.address,name:quote.name||quote.symbol||'TOKEN',symbol:quote.symbol||'TOKEN'},
+    priceUsd:a.base_token_price_usd,fdv:a.fdv_usd,marketCap:a.market_cap_usd,
+    liquidity:{usd:Number(a.reserve_in_usd)||0},volume:{m5:Number(vol.m5)||0,h1:Number(vol.h1)||0,h24:Number(vol.h24)||0},
+    priceChange:{h24:Number(change.h24)||0},txns:{h24:tx.h24||{},m5:tx.m5||{},h1:tx.h1||{}},pairCreatedAt:a.pool_created_at?Date.parse(a.pool_created_at):null};
+  }).filter(p=>p?.pairAddress&&p.baseToken?.address);
+ }finally{clearTimeout(timer);}
+}
 async function loadLiveToken(query,remember=true){
  const q=String(query||'').trim();if(!q)return;
+ const searchTerm=q.replace(/^\$/,'').replace(/\\s*\\/\\s*(SOL|USDC|USDT)$/i,'').trim();
  const generation=++tokenSelectionGeneration;
  if(tokenSearchBtn){tokenSearchBtn.disabled=true;tokenSearchBtn.textContent='Searching…';}
  try{
-  let pairs=[];
-  if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q)){
-   const r=await fetch(DEX_TOKEN_API+encodeURIComponent(q),{cache:'no-store'});if(!r.ok)throw new Error('DexScreener token HTTP '+r.status);const j=await r.json();pairs=Array.isArray(j?.pairs)?j.pairs:[];
-  }else{
-   const r=await fetch(DEX_API+encodeURIComponent(q),{cache:'no-store'});if(!r.ok)throw new Error('DexScreener search HTTP '+r.status);const j=await r.json();pairs=Array.isArray(j?.pairs)?j.pairs:[];
-  }
+  let pairs=[],dexError=null;
+  const isMint=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(searchTerm);
+  try{
+   const url=(isMint?DEX_TOKEN_API:DEX_API)+encodeURIComponent(searchTerm);
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+   try{const r=await fetch(url,{cache:'no-store',signal:controller.signal});if(!r.ok)throw new Error('DexScreener HTTP '+r.status);const j=await r.json();pairs=Array.isArray(j?.pairs)?j.pairs:[];}
+   finally{clearTimeout(timer);}
+  }catch(e){dexError=e;console.warn('KEXIUM DexScreener search unavailable; trying GeckoTerminal:',e);}
   if(generation!==tokenSelectionGeneration)return;
-  const pair=selectSolanaPair(pairs);if(!pair)throw new Error('No Solana pair found for "'+q+'". Try its mint address.');
+  let pair=selectSolanaPair(pairs);
+  if(!pair){
+   let geckoPairs=[];
+   try{geckoPairs=await searchGeckoSolanaPairs(searchTerm);}catch(e){console.warn('KEXIUM GeckoTerminal token search failed:',e);if(dexError)throw new Error('Both live token search sources failed. DexScreener: '+dexError.message+'; GeckoTerminal: '+e.message);throw new Error('No matching Solana market found. Search by token name, ticker, or mint address. ('+e.message+')');}
+   if(generation!==tokenSelectionGeneration)return;
+   pair=selectSolanaPair(geckoPairs);
+  }
+  if(!pair)throw new Error('No live Solana trading pool found for "'+q+'". Check the token name, ticker, or mint address.');
   quoteRequestGeneration++;resetQuote();LIVE_TOKEN=pair;lastHolderCount=null;lastTop10Share=null;lastObservedAth=null;stopShortTf();
   if(remember)saveSelectedToken(pair);
-  applyTokenUI(pair);await loadLiveChart(pair);
+  applyTokenUI(pair);
+  // Token discovery and market data must remain usable even when historical chart candles are temporarily unavailable.
+  try{await loadLiveChart(pair);}catch(chartError){console.warn('KEXIUM token loaded; chart history is temporarily unavailable:',chartError);}
   if(generation!==tokenSelectionGeneration)return;
   const rows=window.KEXIUM_LIVE_CHART?.rows||[];const ath=observedAth(rows);applyTokenUI(pair,lastHolderCount,ath);
   setText('hBundlers','Needs indexed data');setText('hInsiders','Needs indexed data');setText('hSnipers','Needs indexed data');
   startMarketRefresh();
-  console.log('KEXIUM selected Solana token:',pair);
-  // Holder/RPC estimates are deliberately not polled with each one-second market refresh; doing so can trigger RPC rate limits.
+  console.log('KEXIUM selected live Solana token:',pair);
   (async()=>{let security=null;try{security=await fetchMintSecurity(pair.baseToken.address);}catch(e){console.warn('KEXIUM mint security check failed',e);}if(generation!==tokenSelectionGeneration)return;applySecurityUI(security);const programId=security?.program==='TOKEN-2022'?TOKEN_PROGRAMS.token2022:security?.program==='STANDARD SPL'?TOKEN_PROGRAMS.spl:null;let holders=null;if(programId){try{holders=await fetchHolderEstimate(pair.baseToken.address,programId);}catch(e){}}if(generation!==tokenSelectionGeneration)return;if(holders!=null){lastHolderCount=holders;setText('mHolders',num(holders));setText('iHolders',num(holders));setText('hTotal',num(holders));}else{setText('mHolders','RPC unavailable');setText('iHolders','RPC unavailable');setText('hTotal','RPC unavailable');}try{lastTop10Share=await fetchTop10Share(pair.baseToken.address);}catch(e){lastTop10Share=null;}if(generation!==tokenSelectionGeneration)return;setText('hTop10',lastTop10Share||'RPC unavailable');})();
- }catch(e){if(generation===tokenSelectionGeneration){console.error('KEXIUM live token data failed:',e);alert('KEXIUM could not load live Solana token data.\n\n'+e.message);}}
+ }catch(e){if(generation===tokenSelectionGeneration){console.error('KEXIUM live token search failed:',e);alert('KEXIUM could not find a live Solana token.\\n\\n'+e.message);}}
  finally{if(generation===tokenSelectionGeneration&&tokenSearchBtn){tokenSearchBtn.disabled=false;tokenSearchBtn.textContent='Search';}}
 }
 async function submitTokenSearch(){const q=tokenSearch?.value?.trim();if(q)await loadLiveToken(q,true);}
