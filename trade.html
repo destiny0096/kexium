@@ -452,9 +452,9 @@ const KEXIUM_TIMEFRAME_STORAGE='kexium_chart_timeframe_v1';
 const KEXIUM_VALID_TIMEFRAMES=['1m','5m','15m','1h','4h','1D'];
 function getSavedTimeframe(){try{const tf=localStorage.getItem(KEXIUM_TIMEFRAME_STORAGE);return KEXIUM_VALID_TIMEFRAMES.includes(tf)?tf:'1m';}catch(e){return '1m';}}
 function saveTimeframe(tf){if(!KEXIUM_VALID_TIMEFRAMES.includes(tf))return;try{localStorage.setItem(KEXIUM_TIMEFRAME_STORAGE,tf);}catch(e){}}
-function restoreTimeframeButton(){const tf=getSavedTimeframe();$('.time').forEach(b=>b.classList.toggle('active',b.textContent.trim()===tf));}
+function restoreTimeframeButton(){const tf=getSavedTimeframe();$$('.time').forEach(b=>b.classList.toggle('active',b.textContent.trim()===tf));}
 restoreTimeframeButton();
-$('.time').forEach(b=>b.addEventListener('click',async()=>{const tf=b.textContent.trim();if(!KEXIUM_VALID_TIMEFRAMES.includes(tf))return;saveTimeframe(tf);$('.time').forEach(x=>x.classList.toggle('active',x===b));if(LIVE_TOKEN)await loadLiveChart(LIVE_TOKEN);else applyTf(tf);}));
+$$('.time').forEach(b=>b.addEventListener('click',async()=>{const tf=b.textContent.trim();if(!KEXIUM_VALID_TIMEFRAMES.includes(tf))return;saveTimeframe(tf);$$('.time').forEach(x=>x.classList.toggle('active',x===b));if(LIVE_TOKEN)await loadLiveChart(LIVE_TOKEN);else applyTf(tf);}));
 $('#fitBtn')?.addEventListener('click',()=>chart?.timeScale().fitContent());$('#resetBtn')?.addEventListener('click',()=>chart?.priceScale('right').applyOptions({autoScale:true}));$('#zoomIn')?.addEventListener('click',()=>chart?.timeScale().applyOptions({barSpacing:12}));$('#zoomOut')?.addEventListener('click',()=>chart?.timeScale().applyOptions({barSpacing:5}));$('#fullBtn')?.addEventListener('click',()=>document.querySelector('.chartShell')?.requestFullscreen?.());$('#priceScale')?.addEventListener('click',()=>chart?.priceScale('right').applyOptions({autoScale:true}));$('#percentScale')?.addEventListener('click',()=>chart?.applyOptions({rightPriceScale:{mode:1}}));
 const PHANTOM_WALLET_STORAGE='kexium_phantom_wallet_v1';
 function saveWalletState(publicKey){
