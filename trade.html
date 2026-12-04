@@ -151,6 +151,7 @@ async function processPairStreamSignature(signature,address){
   catch(e){lastError=e;}
  }
  if(!tx){if(lastError)console.warn('KEXIUM swap transaction lookup failed:',lastError);return;}
+ if(tx.meta?.err)return;
  const pair=LIVE_TOKEN,mint=pair?.baseToken?.address,quoteMint=pair?.quoteToken?.address;
  const keys=tx?.transaction?.message?.accountKeys||[];
  const feePayer=typeof keys[0]==='string'?keys[0]:(keys[0]?.pubkey||'');
@@ -167,8 +168,8 @@ async function processPairStreamSignature(signature,address){
  const tradeTime=Number(tx.blockTime)||Math.floor(Date.now()/1000);
  const volumeUsd=Math.abs(quoteDelta)*quoteUsd;
  applyOnChainSwapToChart({signature,side:ownerBought?'BUY':'SELL',price,volumeUsd,time:tradeTime});
- // Keep DexScreener as the authoritative source for liquidity, FDV and broad market metrics.
- schedulePairStreamMarketRefresh();
+ // Broader liquidity/FDV metrics continue on the existing 2-second market refresh.
+ // Do not immediately overwrite this transaction-derived candle with a potentially stale snapshot.
 }
 function applyOnChainSwapToChart(trade){
  const tf=document.querySelector('.time.active')?.textContent?.trim()||'1m';
@@ -187,11 +188,6 @@ function applyOnChainSwapToChart(trade){
  else{baseData=rows.filter((x,i,a)=>i===0||x.time>a[i-1].time).slice(-600);data=baseData.slice();if(renderedLastTime!==null&&bucket<renderedLastTime)return;updateChartBars(baseData);}
  const pair=LIVE_TOKEN;paintChartReadout(trade.price,bar,pair);
  window.KEXIUM_LIVE_CHART={pairAddress:pair?.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:(shortTfSeconds(tf)?shortTfBars:baseData).slice(),source:'Solana confirmed swap transactions',lastTrade:{side:trade.side,price:trade.price,volumeUsd:trade.volumeUsd,signature:trade.signature}};
-}
-let pairStreamMarketRefreshTimer=null;
-function schedulePairStreamMarketRefresh(){
- if(pairStreamMarketRefreshTimer)clearTimeout(pairStreamMarketRefreshTimer);
- pairStreamMarketRefreshTimer=setTimeout(()=>{pairStreamMarketRefreshTimer=null;if(LIVE_TOKEN)refreshLiveMarket();},900);
 }
 function stopPairStream(){
  if(pairStreamRetryTimer){clearTimeout(pairStreamRetryTimer);pairStreamRetryTimer=null;}
