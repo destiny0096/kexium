@@ -312,7 +312,7 @@ async function searchGeckoSolanaPairs(query){
 }
 async function loadLiveToken(query,remember=true){
  const q=String(query||'').trim();if(!q)return;
- const searchTerm=q.replace(/^\$/,'').replace(/\\s*\\/\\s*(SOL|USDC|USDT)$/i,'').trim();
+ const searchTerm=q.replace(/^\$/,'').replace(/\s*\/\s*(SOL|USDC|USDT)$/i,'').trim();
  const generation=++tokenSelectionGeneration;
  if(tokenSearchBtn){tokenSearchBtn.disabled=true;tokenSearchBtn.textContent='Searching…';}
  try{
