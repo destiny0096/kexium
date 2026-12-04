@@ -135,7 +135,7 @@ async function fetchTop10Share(address){const endpoints=['https://api.mainnet-be
 function applySecurityUI(data){const values={secMint:data?.mint||'UNAVAILABLE',secFreeze:data?.freeze||'UNAVAILABLE',secProgram:data?.program||'UNAVAILABLE',secDelegate:data?.delegate||'UNAVAILABLE',secNonTransfer:data?.nonTransfer||'UNAVAILABLE',secTransferFee:data?.transferFee||'UNAVAILABLE',secLp:'UNVERIFIED'};for(const [id,value] of Object.entries(values))setText(id,value);}
 function applyTokenUI(pair,holders=null,ath=null){
  const base=pair.baseToken||{},sym=base.symbol||base.name||'TOKEN',quote=pair.quoteToken?.symbol||'SOL';
- const price=Number(pair.priceUsd),change=Number(pair.priceChange?.h24),liq=Number(pair.liquidity?.usd),vol=Number(pair.volume?.h24),mc=Number(pair.marketCap),fdv=Number(pair.fdv),tx=pair.txns?.h24||{},buys=Number(tx.buys),sells=Number(tx.sells);
+ const price=Number(pair.priceUsd),change=Number(pair.priceChange?.h24),liq=Number(pair.liquidity?.usd),vol=Number(pair.volume?.h24),mc=Number(pair.marketCap??pair.fdv),fdv=Number(pair.fdv??pair.marketCap),tx=pair.txns?.h24||{},buys=Number(tx.buys),sells=Number(tx.sells);
  setText('tokenName',base.name||sym);setText('tokenPair',sym+'　/　'+quote+'　↗　▣');setText('chartTokenName',base.name||sym);setText('chartHudSymbol',sym+'/'+quote);
  setText('mPrice',Number.isFinite(price)&&price>0?money(price):'—');setChange('mChange',change);setText('mMcap',Number.isFinite(mc)&&mc>0?money(mc):'Unavailable');setText('mLiquidity',money(liq));setText('mVolume',money(vol));
  if(holders!=null)lastHolderCount=holders;if(ath!=null&&Number.isFinite(Number(ath)))lastObservedAth=Number(ath);
@@ -193,8 +193,8 @@ const LIVE_CHART_API='https://api.geckoterminal.com/api/v2/networks/solana/pools
 function chartRequest(tf){if(tf==='1m')return{interval:'minute',aggregate:1};if(tf==='5m')return{interval:'minute',aggregate:5};if(tf==='15m')return{interval:'minute',aggregate:15};if(tf==='1h')return{interval:'hour',aggregate:1};if(tf==='4h')return{interval:'hour',aggregate:4};return{interval:'day',aggregate:1};}
 async function fetchLiveOHLCV(pair,tf){const pool=pair?.pairAddress;if(!pool)throw new Error('This token pair has no pool address for chart data.');const cfg=chartRequest(tf),url=LIVE_CHART_API+encodeURIComponent(pool)+'/ohlcv/'+cfg.interval+'?aggregate='+cfg.aggregate+'&limit=500&currency=usd';const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw new Error('Live chart HTTP '+r.status);const j=await r.json(),rows=j?.data?.attributes?.ohlcv_list;if(!Array.isArray(rows)||!rows.length)throw new Error('No live candle history returned for this pool.');return rows.map(x=>({time:Number(x[0]),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])})).filter(x=>[x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)).sort((a,b)=>a.time-b.time);}
 function paintChartReadout(price,bar,pair){
- const mc=Number(pair?.marketCap);setChartPricePrecision(price,mc);setText('chartLivePrice',Number.isFinite(price)&&price>0?money(price):'—');setText('chartHigh',bar?'H '+money(bar.high):'H —');setText('chartLow',bar?'L '+money(bar.low):'L —');setText('chartClose',bar?'C '+money(bar.close):'C —');setText('chartMcap',money(mc));setText('liveCandleBadge','Live price: '+(Number.isFinite(price)&&price>0?money(price):'—')+' · MC: '+money(mc));
- if(bar){const change=bar.open>0?((bar.close-bar.open)/bar.open)*100:0;setText('chartChange',(bar.close>=bar.open?'+':'')+money(bar.close-bar.open)+' ('+(change>=0?'+':'')+change.toFixed(2)+'%)');setText('chartVolume',Number(bar.volume)>0?money(bar.volume):'—');}
+ const mc=Number(pair?.marketCap??pair?.fdv);setChartPricePrecision(price,mc);setText('chartLivePrice',Number.isFinite(price)&&price>0?money(price):'—');setText('chartHigh',bar?'H '+money(bar.high):'H —');setText('chartLow',bar?'L '+money(bar.low):'L —');setText('chartClose',bar?'C '+money(bar.close):'C —');setText('chartMcap',money(mc));setText('liveCandleBadge','Live price: '+(Number.isFinite(price)&&price>0?money(price):'—')+' · MC: '+money(mc));
+ if(bar){const change=bar.open>0?((bar.close-bar.open)/bar.open)*100:0;setText('chartChange',(bar.close>=bar.open?'+':'')+money(bar.close-bar.open)+' ('+(change>=0?'+':'')+change.toFixed(2)+'%)');}
 }
 function chartBarVolume(pair,tf){const v=Number(pair?.volume?.m5);return Number.isFinite(v)&&v>0&&shortTfSeconds(tf)===0?v:0;}
 function seedShortTf(pair,tf){
@@ -229,7 +229,16 @@ async function refreshLiveMarket(){
   const p=await fetchPairByAddress(requestedAddress);if(!LIVE_TOKEN||LIVE_TOKEN.baseToken.address!==requestedAddress)return;
   LIVE_TOKEN=p;applyTokenUI(p,lastHolderCount,lastObservedAth);
   const tf=document.querySelector('.time.active')?.textContent?.trim()||'15m',step=shortTfSeconds(tf),price=Number(p.priceUsd);if(!Number.isFinite(price)||price<=0)return;
-  if(step){
+  if(tf==='1m'&&candles){
+   try{
+    const trades=await fetchShortTfTrades(p),bucket=Math.floor(Date.now()/60)*60,current=trades.filter(t=>Math.floor(t.time/60)*60===bucket);
+    if(current.length){let bar=baseData.find(x=>x.time===bucket);if(!bar){const prev=baseData[baseData.length-1];const first=current[0].price;bar={time:bucket,open:prev?.close||first,high:first,low:first,close:first,volume:0};baseData.push(bar);}
+     for(const t of current){bar.high=Math.max(bar.high,t.price);bar.low=Math.min(bar.low,t.price);bar.close=t.price;bar.volume+=t.volume;}
+     baseData=baseData.filter((x,i,a)=>i===0||x.time>a[i-1].time).slice(-600);data=baseData.slice();candles.update(chartCandle(bar));volume.update(chartVolume(bar));renderedLastTime=Math.max(renderedLastTime||0,bar.time);paintChartReadout(bar.close,bar,p);
+     window.KEXIUM_LIVE_CHART={pairAddress:p.pairAddress,timeframe:tf,updatedAt:Date.now(),rows:baseData.slice(),source:'GeckoTerminal recent swaps'};
+    }
+   }catch(tradeError){console.warn('KEXIUM 1m swap refresh unavailable; retaining last confirmed candle',tradeError);}
+  }else if(step){
    const now=Math.floor(Date.now()/1000),bucket=Math.floor(now/step)*step;let bar=shortTfBars[shortTfBars.length-1];
    if(!bar||bar.time<bucket){bar={time:bucket,open:price,high:price,low:price,close:price,volume:0};shortTfBars.push(bar);}
    else{bar.high=Math.max(bar.high,price);bar.low=Math.min(bar.low,price);bar.close=price;}
