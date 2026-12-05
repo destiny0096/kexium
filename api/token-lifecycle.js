@@ -153,17 +153,47 @@ async function fetchMetadataImage(uri) {
   } catch { return null; }
 }
 
-async function fetchPumpFunImage(mint) {
-  if (!mint) return null;
+async function fetchHeliusAsset(mint) {
+  const rpcUrl = process.env.HELIUS_RPC_URL;
+  if (!rpcUrl || !mint) return null;
   try {
-    const response = await fetch("https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint), { headers: { accept: "application/json", referer: "https://pump.fun/" }, signal: AbortSignal.timeout(2500) });
+    const response = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: "kexium-token-metadata", method: "getAsset", params: { id: mint } }),
+      signal: AbortSignal.timeout(3500)
+    });
     if (!response.ok) return null;
-    const coin = await response.json();
-    return normalizeImageUrl(coin?.image_uri || coin?.imageUri || coin?.image || null);
+    const payload = await response.json();
+    const asset = payload?.result;
+    if (!asset) return null;
+    const content = asset.content || {};
+    const metadata = content.metadata || {};
+    const links = content.links || {};
+    return {
+      name: metadata.name || asset.token_info?.symbol || null,
+      symbol: metadata.symbol || asset.token_info?.symbol || null,
+      description: metadata.description || null,
+      image_url: normalizeImageUrl(links.image || content.files?.find(file => file?.mime?.startsWith("image/"))?.uri || metadata.image || null),
+      metadata_uri: content.json_uri || asset.metadata?.uri || null,
+      market_cap_usd: null,
+      price_usd: asset.token_info?.price_info?.price_per_token ?? null,
+      complete: null
+    };
   } catch { return null; }
 }
-
-
+async function fetchPumpFunImage(mint) {
+  const asset = await fetchHeliusAsset(mint);
+  if (asset?.image_url) return asset.image_url;
+  if (asset?.metadata_uri) return await fetchMetadataImage(asset.metadata_uri);
+  return null;
+}
+async function fetchPumpFunCoin(mint) {
+  const asset = await fetchHeliusAsset(mint);
+  if (!asset) return null;
+  if (!asset.image_url && asset.metadata_uri) asset.image_url = await fetchMetadataImage(asset.metadata_uri);
+  return asset;
+}
 async function fetchPumpDataPrices(mints) {
   if (!mints.length) return {};
   try {
@@ -221,8 +251,8 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
   const graduatedAt = asTimestamp(row.graduated_at || row.migrated_at || row.completed_at);
   return {
     mint,
-    name: market.name || row.name || details.name || row.symbol || "Unknown token",
-    symbol: market.symbol || row.symbol || details.symbol || "TOKEN",
+    name: market.name || details.name || (row.name && row.name !== "Unknown token" ? row.name : null) || row.symbol || "Unknown token",
+    symbol: market.symbol || (row.symbol && row.symbol !== "TOKEN" ? row.symbol : null) || details.symbol || "TOKEN",
     description: row.description || details.description || null,
     image_url: market.image_url || metadataImages[mint] || details.image_url || normalizeImageUrl(row.image_url || row.image_uri || row.image),
     created_at: created,
@@ -258,7 +288,7 @@ export default async function handler(req, res) {
     const metrics = await fetchPumpDataPrices(selected.map(row => row.mint || row.token_mint).filter(Boolean));
     const metadataImages = {};
     const tokenDetails = {};
-    const enrichRows = selected.slice(0, 20);
+    const enrichRows = selected;
     await Promise.all(enrichRows.map(async row => {
       const mint = row.mint || row.token_mint;
       if (!mint) return;
