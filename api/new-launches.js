@@ -150,7 +150,7 @@ function extractTransactions(body) {
 
 export default async function handler(req, res) {
   if (req.method === "GET") {
-    res.setHeader("Cache-Control", "public, max-age=2, s-maxage=5, stale-while-revalidate=10");
+    res.setHeader("Cache-Control", "public, max-age=1, s-maxage=2, stale-while-revalidate=4");
     try {
       const limit = Math.min(100, Math.max(1, Number.parseInt(req.query?.limit || "50", 10) || 50));
       const requestedMint = String(req.query?.mint || "").trim();
