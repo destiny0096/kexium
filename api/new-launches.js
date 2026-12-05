@@ -111,7 +111,7 @@ export default async function handler(req, res) {
       const rows = await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches ORDER BY created_at DESC NULLS LAST, discovered_at DESC LIMIT ${limit}`;
       for (const row of rows) {
         const checkedAt = row.metadata_checked_at ? new Date(row.metadata_checked_at).getTime() : 0;
-        if (!row.image_url && row.metadata_uri && Date.now() - checkedAt > 6 * 60 * 60 * 1000) {
+        if (!row.image_url && row.metadata_uri && Date.now() - checkedAt > 10 * 60 * 1000) {
           const imageUrl = await fetchMetadataImage(row.metadata_uri);
           await db`UPDATE pump_launches SET image_url = ${imageUrl}, metadata_checked_at = NOW() WHERE mint = ${row.mint}`;
           row.image_url = imageUrl;
@@ -147,7 +147,7 @@ export default async function handler(req, res) {
           console.warn("KEXIUM launch market enrichment failed:", error?.message || error);
         }
       }
-      const items = rows.map(row => ({ ...row, ...(metrics[row.mint] || {}) }));
+      const items = rows.map(row => { const market = metrics[row.mint] || {}; return { ...row, ...market, image_url: market.image_url || row.image_url || null }; });
       return res.status(200).json({ success: true, source: "pumpfun", items });
     } catch (error) {
       console.error("KEXIUM new launches read failed:", error);
