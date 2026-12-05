@@ -217,3 +217,12 @@ Suggested implementation order:
 - A real 0.00%-placeholder record (`4EJeNctzK9mj9D7GVSZZ1EBvV7dNUbiRZzKWYpCipump`) has a stored pair address but no reported 24h change or market metrics. Trade now checks the same Solana-scoped DexScreener v1 token feed used by Discovery before GeckoTerminal, then presents the pre-market waiting state rather than the previous generic alert if no pair can be loaded.
 - Production Trade HTML contains both the pre-market waiting screen and the DexScreener v1 fallback. Strict-mode syntax checks passed for the API module and all Trade inline scripts.
 - No schema migration, webhook secret change, filter change, Trending/New Pairs feed change, or swap execution change was made.
+
+
+### 2026-12-05 — New Launches feed freshness and age display
+- Increased the New Launches query from the latest 50 to the latest 100 rows so busy launch periods do not make the visible list span only a few minutes.
+- New Launches age labels now update locally every second (1s, 2s, 3s...) without making an API request each second. Feed polling remains every five seconds to avoid multiplying Vercel function invocations.
+- Reduced New Launches CDN cache lifetime from five seconds to two seconds while retaining the five-second client polling cadence.
+- Database investigation found 1,436 launch records overall, but the newest stored launch timestamp was 2026-12-05 10:27:06 UTC; no rows were stored in the most recent ten minutes at the time of inspection. Vercel runtime logs showed recent Helius POST deliveries only through approximately 10:23 UTC. This indicates a separate interruption/stall in incoming Helius webhook delivery, not a 10-minute filter in the UI. The code changes above cannot create launches while Helius is not delivering them; webhook delivery must be checked before claiming end-to-end real-time capture is restored.
+- Latest 100 database records: 44 had image URLs, with IPFS metadata accounting for most missing images. Metadata resolution and Pump.fun API fallback remain enabled; no image is fabricated when the launch metadata/provider has no usable picture.
+- Verification: homepage/API script syntax and production deployment pending.
