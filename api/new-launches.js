@@ -76,6 +76,23 @@ function decodeCpiCreateEvent(encoded) {
     return decodeCreateEventData(data, 8);
   } catch { return null; }
 }
+async function fetchPumpFunImage(mint) {
+  if (!mint) return null;
+  try {
+    const response = await fetch("https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint), {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(4000)
+    });
+    if (!response.ok) return null;
+    const coin = await response.json();
+    let image = coin?.image_uri || coin?.imageUri || coin?.image || null;
+    if (typeof image !== "string") return null;
+    if (image.startsWith("ipfs://")) image = "https://ipfs.io/ipfs/" + image.slice(7).replace(/^ipfs\//, "");
+    if (!image.startsWith("https://")) return null;
+    return image;
+  } catch { return null; }
+}
+
 async function fetchMetadataImage(uri) {
   if (!uri) return null;
   let url = String(uri);
@@ -83,7 +100,7 @@ async function fetchMetadataImage(uri) {
   let parsed;
   try { parsed = new URL(url); } catch { return null; }
   const host = parsed.hostname.toLowerCase();
-  const allowed = host === "ipfs.io" || host === "arweave.net" || host === "gateway.pinata.cloud" || host === "nftstorage.link" || host === "w3s.link" || host.endsWith(".myfilebase.com");
+  const allowed = host === "ipfs.io" || host === "arweave.net" || host === "gateway.pinata.cloud" || host === "nftstorage.link" || host === "w3s.link" || host === "j7m.io" || (host === "storage.googleapis.com" && parsed.pathname.startsWith("/pump-fun-metadata/metadata/")) || host.endsWith(".myfilebase.com");
   if (parsed.protocol !== "https:" || !allowed) return null;
   try {
     const response = await fetch(parsed.toString(), { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4000) });
@@ -109,15 +126,16 @@ export default async function handler(req, res) {
       const limit = Math.min(100, Math.max(1, Number.parseInt(req.query?.limit || "50", 10) || 50));
       const db = sql();
       const rows = await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches ORDER BY created_at DESC NULLS LAST, discovered_at DESC LIMIT ${limit}`;
-      for (const row of rows) {
+      const imageRetryCandidates = rows.filter(row => {
         const checkedAt = row.metadata_checked_at ? new Date(row.metadata_checked_at).getTime() : 0;
-        if (!row.image_url && row.metadata_uri && Date.now() - checkedAt > 10 * 60 * 1000) {
-          const imageUrl = await fetchMetadataImage(row.metadata_uri);
-          await db`UPDATE pump_launches SET image_url = ${imageUrl}, metadata_checked_at = NOW() WHERE mint = ${row.mint}`;
-          row.image_url = imageUrl;
-          row.metadata_checked_at = new Date().toISOString();
-        }
-      }
+        return !row.image_url && row.metadata_uri && Date.now() - checkedAt > 60 * 1000;
+      }).slice(0, 10);
+      await Promise.all(imageRetryCandidates.map(async row => {
+        const imageUrl = await fetchPumpFunImage(row.mint) || await fetchMetadataImage(row.metadata_uri);
+        await db`UPDATE pump_launches SET image_url = ${imageUrl}, metadata_checked_at = NOW() WHERE mint = ${row.mint}`;
+        row.image_url = imageUrl;
+        row.metadata_checked_at = new Date().toISOString();
+      }));
       const addresses = rows.map(row => row.mint).filter(Boolean);
       const metrics = {};
       for (let i = 0; i < addresses.length; i += 30) {
@@ -185,7 +203,7 @@ export default async function handler(req, res) {
         for (const launch of foundLaunches.values()) {
           const timestamp = launch.timestamp || (blockTime ? Number(blockTime) : null);
           const createdAt = timestamp ? new Date(timestamp * 1000) : new Date();
-          const imageUrl = await fetchMetadataImage(launch.uri);
+          const imageUrl = await fetchPumpFunImage(launch.mint) || await fetchMetadataImage(launch.uri);
           await db`INSERT INTO pump_launches (mint, name, symbol, metadata_uri, creator, signature, created_at, image_url, metadata_checked_at, source, updated_at)
             VALUES (${launch.mint}, ${launch.name}, ${launch.symbol}, ${launch.uri}, ${launch.creator}, ${signature}, ${createdAt.toISOString()}, ${imageUrl}, NOW(), 'pumpfun', NOW())
             ON CONFLICT (mint) DO UPDATE SET
