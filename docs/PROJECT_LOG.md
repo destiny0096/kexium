@@ -202,3 +202,8 @@ Suggested implementation order:
 
 - Post-deployment validation found and corrected a duplicate top-level Pump.fun image helper declaration in the API ES module (the duplicate was tolerated by a sloppy-mode syntax check but prevented module initialization in Vercel's strict ES-module runtime). The pre-market fallback also now appears if GeckoTerminal itself errors while searching a mint, not only when it returns an empty list.
 - Final verification: API and all three Trade page inline scripts pass syntax checks; production deployment and API smoke tests pending.
+
+
+- Additional live metadata hosts found in the latest 100 launch records were added to the strict allowlist: `goshtek-metadata.bigfatmanwithhair.workers.dev`, `cdn.tokencdn.xyz`, `gg.sc`, and `api.vortexdeployer.com`. Image metadata retries are now spaced at five minutes after a failed lookup to avoid repeatedly spending function time on permanently unavailable metadata.
+- Trade token selection now also checks DexScreener's `/tokens/v1/solana/{mint}` feed before falling back to GeckoTerminal. This matches the discovery API's feed and handles new tokens that have a pool in the v1 feed but are not yet returned by DexScreener's `/latest/dex/tokens/{mint}` route. The same fallback is used for live market refresh.
+- Verification: strict-mode API syntax and all Trade page inline script syntax passed. Production smoke tests of the New Launches feed and mint-specific API returned HTTP 200; Trade page served the pre-market UI code. New fallback deployment pending.
