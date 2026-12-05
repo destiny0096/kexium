@@ -186,7 +186,7 @@ export default async function handler(req, res) {
           const timestamp = launch.timestamp || (blockTime ? Number(blockTime) : null);
           const createdAt = timestamp ? new Date(timestamp * 1000) : new Date();
           const imageUrl = await fetchMetadataImage(launch.uri);
-          await db`INSERT INTO pump_launches (mint, name, symbol, metadata_uri, creator, signature, created_at, image_url, source, updated_at)
+          await db`INSERT INTO pump_launches (mint, name, symbol, metadata_uri, creator, signature, created_at, image_url, metadata_checked_at, source, updated_at)
             VALUES (${launch.mint}, ${launch.name}, ${launch.symbol}, ${launch.uri}, ${launch.creator}, ${signature}, ${createdAt.toISOString()}, ${imageUrl}, NOW(), 'pumpfun', NOW())
             ON CONFLICT (mint) DO UPDATE SET
               name = COALESCE(NULLIF(EXCLUDED.name, ''), pump_launches.name),
@@ -195,6 +195,7 @@ export default async function handler(req, res) {
               creator = COALESCE(EXCLUDED.creator, pump_launches.creator),
               signature = COALESCE(EXCLUDED.signature, pump_launches.signature),
               image_url = COALESCE(EXCLUDED.image_url, pump_launches.image_url),
+              metadata_checked_at = NOW(),
               updated_at = NOW()`;
           processed++;
         }
