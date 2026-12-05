@@ -129,7 +129,7 @@ async function fetchPairByAddress(address){
   catch(e){console.warn('KEXIUM DexScreener refresh unavailable; trying alternate token feed:',e);}
   try{
    const alt=await fetch('https://api.dexscreener.com/tokens/v1/solana/'+encodeURIComponent(address),{cache:'no-store'});
-   if(alt.ok){const rows=await alt.json(),pair=selectSolanaPair(Array.isArray(rows)?rows:[],LIVE_TOKEN?.pairAddress||null);if(pair)return pair;}
+   if(alt.ok){const rows=await alt.json(),pair=selectSolanaPair(Array.isArray(rows)?rows.map(row=>({...row,chainId:row.chainId||"solana"})):[],LIVE_TOKEN?.pairAddress||null);if(pair)return pair;}
   }catch(e){console.warn('KEXIUM DexScreener v1 refresh unavailable; trying GeckoTerminal:',e);}
   const fallback=await searchGeckoSolanaPairs(address),pair=selectSolanaPair(fallback,LIVE_TOKEN?.pairAddress||null);
   if(!pair)throw new Error('No live Solana market pair returned for this token.');
@@ -368,7 +368,7 @@ async function loadLiveToken(query,remember=true,automaticRetry=false){
   if(!pair&&isMint){
    try{
     const alternate=await fetch('https://api.dexscreener.com/tokens/v1/solana/'+encodeURIComponent(searchTerm),{cache:'no-store'});
-    if(alternate.ok){const rows=await alternate.json();pair=selectSolanaPair(Array.isArray(rows)?rows:[]);}
+    if(alternate.ok){const rows=await alternate.json();pair=selectSolanaPair(Array.isArray(rows)?rows.map(row=>({...row,chainId:row.chainId||"solana"})):[]);}
    }catch(e){console.warn('KEXIUM DexScreener v1 token lookup failed; trying GeckoTerminal:',e);}
   }
   if(!pair){
