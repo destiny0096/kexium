@@ -163,6 +163,33 @@ async function fetchMetadataNarrative(uri) {
   return results.find(Boolean) || null;
 }
 
+function rowsFromLaunchPayload(payload) {
+  for (const key of ["launches", "events", "items", "rows", "data"]) {
+    if (Array.isArray(payload?.[key])) { const values = payload[key]; if (Array.isArray(payload.columns) && values.length && Array.isArray(values[0])) return values.map(row => Object.fromEntries(payload.columns.map((column, index) => [column, row[index]]))); return values; }
+  } return [];
+}
+function normalizeLaunchTimestamp(value) {
+  if (value == null || value === "") return null;
+  const numeric = typeof value === "number" || /^\\d+(\\.\\d+)?$/.test(String(value)) ? Number(value) : NaN;
+  const date = Number.isFinite(numeric) ? new Date(numeric < 1e12 ? numeric * 1000 : numeric) : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+async function fetchPumpDataLaunches() {
+  const since = Math.floor(Date.now() / 1000) - 86400;
+  const response = await fetch("https://pumpdata.fun/launches/since.json?t=" + since, { headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(4500) });
+  if (!response.ok) throw new Error("PumpData launch backup returned HTTP " + response.status);
+  const payload = await response.json();
+  return rowsFromLaunchPayload(payload).filter(row => row && (row.mint || row.token_mint)).map(row => ({
+    mint: row.mint || row.token_mint, name: row.name || row.token_name || row.symbol || "Unknown token", symbol: row.symbol || row.ticker || "TOKEN",
+    metadata_uri: row.metadata_uri || row.metadataUri || row.token_uri || row.uri || null, creator: row.creator || row.creator_address || null,
+    signature: row.signature || row.tx_signature || null, created_at: normalizeLaunchTimestamp(row.created || row.created_at || row.launch_time || row.timestamp),
+    image_url: normalizeImageUri(row.image_url || row.image_uri || row.image || null), metadata_checked_at: null,
+    narrative: row.description || row.narrative || null, narrative_checked_at: null,
+    market_cap_usd: row.market_cap_usd ?? row.market_cap ?? row.mc ?? null, fdv_usd: row.fdv_usd ?? row.fdv ?? null,
+    liquidity_usd: row.liquidity_usd ?? row.liquidity ?? null, volume_24h_usd: row.volume_24h_usd ?? row.volume_24h ?? row.volume ?? null,
+    price_usd: row.price_usd ?? row.price ?? null, source: "pumpdata-backup"
+  })).filter(row => row.created_at).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+}
 async function fetchPumpFunImage(mint) {
   if (!mint) return null;
   try {
@@ -192,9 +219,17 @@ export default async function handler(req, res) {
         return res.status(400).json({ success: false, error: "Invalid Solana mint" });
       }
       const db = sql();
-      const rows = requestedMint
+      let rows = requestedMint
         ? await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, narrative, narrative_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches WHERE mint = ${requestedMint} LIMIT 1`
         : await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, narrative, narrative_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches ORDER BY created_at DESC NULLS LAST, discovered_at DESC LIMIT ${limit}`;
+      if (!requestedMint) {
+        try {
+          const backupRows = await fetchPumpDataLaunches();
+          const merged = new Map(backupRows.map(row => [row.mint, row]));
+          for (const row of rows) merged.set(row.mint, { ...merged.get(row.mint), ...row });
+          rows = [...merged.values()].sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0)).slice(0, limit);
+        } catch (backupError) { console.warn("KEXIUM PumpData launch backup unavailable:", backupError?.message || backupError); }
+      }
       const imageRetryCandidates = rows.filter(row => {
         const checkedAt = row.metadata_checked_at ? new Date(row.metadata_checked_at).getTime() : 0;
         return !row.image_url && row.metadata_uri && Date.now() - checkedAt > 5 * 60 * 1000;
@@ -202,9 +237,9 @@ export default async function handler(req, res) {
         const aChecked = a.metadata_checked_at ? new Date(a.metadata_checked_at).getTime() : 0;
         const bChecked = b.metadata_checked_at ? new Date(b.metadata_checked_at).getTime() : 0;
         return aChecked - bChecked;
-      }).slice(0, requestedMint ? 1 : 3);
+      }).slice(0, requestedMint ? 1 : 12);
       const imageRetryWork = Promise.all(imageRetryCandidates.map(async row => {
-        const imageUrl = await fetchMetadataImage(row.metadata_uri) || await fetchPumpFunImage(row.mint);
+        const imageUrl = row.image_url || await fetchMetadataImage(row.metadata_uri) || await fetchPumpFunImage(row.mint);
         await db`UPDATE pump_launches SET image_url = ${imageUrl}, metadata_checked_at = NOW() WHERE mint = ${row.mint}`;
         row.image_url = imageUrl;
         row.metadata_checked_at = new Date().toISOString();
