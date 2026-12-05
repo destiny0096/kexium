@@ -222,27 +222,6 @@ async function fetchPumpDataPrices(mints) {
     return result;
   } catch { return {}; }
 }
-async function fetchPumpFunCoin(mint) {
-  if (!mint) return null;
-  try {
-    const response = await fetch("https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint), {
-      headers: { accept: "application/json", referer: "https://pump.fun/" },
-      signal: AbortSignal.timeout(2200)
-    });
-    if (!response.ok) return null;
-    const coin = await response.json();
-    return {
-      name: coin?.name || null,
-      symbol: coin?.symbol || null,
-      description: coin?.description || null,
-      image_url: normalizeImageUrl(coin?.image_uri || coin?.imageUri || coin?.image || null),
-      metadata_uri: coin?.metadata_uri || coin?.metadataUri || coin?.uri || null,
-      market_cap_usd: coin?.usd_market_cap ?? coin?.market_cap_usd ?? null,
-      price_usd: coin?.price_usd ?? null,
-      complete: coin?.complete === true
-    };
-  } catch { return null; }
-}
 function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails = {}) {
   const mint = row.mint || row.token_mint;
   const market = metrics[mint] || {};
