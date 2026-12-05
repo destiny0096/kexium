@@ -329,7 +329,20 @@ export default async function handler(req, res) {
     const feeds = await fetchLifecycleFeeds(category);
     const sourceRows = category === "graduated" ? feeds.graduated : feeds.lastChance;
     const selected = sourceRows.slice(0, limit);
-    const metrics = await fetchPumpDataPrices(selected.map(row => row.mint || row.token_mint).filter(Boolean));
+    const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
+    // Graduated tokens are already migrated to PumpSwap, so enrich them with
+    // real pair data (price, MC, FDV, liquidity, volume and image) as well as
+    // PumpData's lifecycle price/MC fallback.
+    const [dexResult, pumpResult] = await Promise.allSettled([
+      fetchDexMetrics(mints),
+      fetchPumpDataPrices(mints)
+    ]);
+    const dexMetrics = dexResult.status === "fulfilled" ? dexResult.value : {};
+    const pumpMetrics = pumpResult.status === "fulfilled" ? pumpResult.value : {};
+    const metrics = {};
+    for (const mint of mints) {
+      metrics[mint] = { ...(pumpMetrics[mint] || {}), ...(dexMetrics[mint] || {}) };
+    }
     const metadataImages = {};
     const tokenDetails = {};
     const enrichRows = selected;
