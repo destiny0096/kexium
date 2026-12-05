@@ -76,22 +76,6 @@ function decodeCpiCreateEvent(encoded) {
     return decodeCreateEventData(data, 8);
   } catch { return null; }
 }
-async function fetchPumpFunImage(mint) {
-  if (!mint) return null;
-  try {
-    const response = await fetch("https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint), {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(4000)
-    });
-    if (!response.ok) return null;
-    const coin = await response.json();
-    let image = coin?.image_uri || coin?.imageUri || coin?.image || null;
-    if (typeof image !== "string") return null;
-    if (image.startsWith("ipfs://")) image = "https://ipfs.io/ipfs/" + image.slice(7).replace(/^ipfs\//, "");
-    if (!image.startsWith("https://")) return null;
-    return image;
-  } catch { return null; }
-}
 
 function normalizeImageUri(value) {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -172,7 +156,6 @@ export default async function handler(req, res) {
         return res.status(400).json({ success: false, error: "Invalid Solana mint" });
       }
       const db = sql();
-      const selectColumns = "mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address";
       const rows = requestedMint
         ? await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches WHERE mint = ${requestedMint} LIMIT 1`
         : await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches ORDER BY created_at DESC NULLS LAST, discovered_at DESC LIMIT ${limit}`;
