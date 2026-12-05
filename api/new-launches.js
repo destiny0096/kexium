@@ -221,7 +221,8 @@ function normalizeHeliusAsset(asset) {
 async function fetchHeliusAssets(mints) {
   const rpcUrl = process.env.HELIUS_RPC_URL;
   const unique = [...new Set(mints.filter(Boolean))];
-  if (!rpcUrl || !unique.length) return {};
+  if (!unique.length) return {};
+  if (!rpcUrl) { console.warn("KEXIUM Helius metadata: HELIUS_RPC_URL is missing"); return {}; }
   try {
     const response = await fetch(rpcUrl, {
       method: "POST",
@@ -233,6 +234,7 @@ async function fetchHeliusAssets(mints) {
       const payload = await response.json();
       const assets = Array.isArray(payload?.result) ? payload.result : Array.isArray(payload?.result?.items) ? payload.result.items : [];
       if (assets.length) {
+        console.info("KEXIUM Helius metadata batch", { requested: unique.length, returned: assets.length, withImages: assets.filter(asset => asset?.content?.links?.image || asset?.content?.metadata?.image).length });
         const mapped = {};
         assets.forEach((asset, index) => {
           const mint = asset?.id || unique[index];
@@ -241,8 +243,11 @@ async function fetchHeliusAssets(mints) {
         });
         return mapped;
       }
+      console.warn("KEXIUM Helius metadata batch returned no assets", { requested: unique.length, error: payload?.error?.message || null, resultType: typeof payload?.result });
+    } else {
+      console.warn("KEXIUM Helius metadata batch HTTP", response.status);
     }
-  } catch {}
+  } catch (error) { console.warn("KEXIUM Helius metadata batch failed", error?.message || error); }
   const mapped = {};
   for (let i = 0; i < unique.length; i += 5) {
     await Promise.all(unique.slice(i, i + 5).map(async mint => {
@@ -253,8 +258,9 @@ async function fetchHeliusAssets(mints) {
           body: JSON.stringify({ jsonrpc: "2.0", id: "kexium-token-metadata", method: "getAsset", params: { id: mint } }),
           signal: AbortSignal.timeout(3500)
         });
-        if (!response.ok) return;
+        if (!response.ok) { console.warn("KEXIUM Helius getAsset HTTP", response.status); return; }
         const payload = await response.json();
+        if (payload?.error) { console.warn("KEXIUM Helius getAsset RPC error", payload.error.message || payload.error.code); return; }
         const normalized = normalizeHeliusAsset(payload?.result);
         if (normalized) mapped[mint] = normalized;
       } catch {}
