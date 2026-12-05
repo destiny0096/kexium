@@ -35,11 +35,14 @@ async function scanLifecycleCandidates(db) {
     WHERE lifecycle_checked_at IS NULL OR lifecycle_checked_at < NOW() - INTERVAL '10 minutes'
     ORDER BY created_at DESC NULLS LAST, discovered_at DESC
     LIMIT 300`;
-  const batch = candidates.slice(0, 6);
+  const batch = candidates.slice(0, 12);
   await Promise.all(batch.map(async row => {
     try {
       const result = await fetchLifecycleInfo(row.mint);
-      if (result.retry) return;
+      if (result.retry) {
+        await db`UPDATE pump_launches SET lifecycle_status = 'unverified', lifecycle_checked_at = NOW() WHERE mint = ${row.mint}`;
+        return;
+      }
       await db`UPDATE pump_launches
         SET lifecycle_status = ${result.status},
             graduation_progress = ${result.progress ?? null},
@@ -49,6 +52,13 @@ async function scanLifecycleCandidates(db) {
       console.warn("KEXIUM lifecycle verification retry:", error?.message || error);
     }
   }));
+  const remainingRows = await db`SELECT COUNT(*)::int AS remaining FROM (
+    SELECT lifecycle_checked_at FROM pump_launches
+    ORDER BY created_at DESC NULLS LAST, discovered_at DESC
+    LIMIT 300
+  ) recent
+  WHERE lifecycle_checked_at IS NULL OR lifecycle_checked_at < NOW() - INTERVAL '10 minutes'`;
+  return Number(remainingRows[0]?.remaining || 0) > 0;
 }
 
 async function fetchDexMetrics(mints) {
@@ -98,7 +108,7 @@ export default async function handler(req, res) {
   res.setHeader("Cache-Control", "public, max-age=3, s-maxage=5, stale-while-revalidate=10");
   try {
     const db = sql();
-    await scanLifecycleCandidates(db);
+    const scanning = await scanLifecycleCandidates(db);
     const rows = category === "graduated"
       ? await db`SELECT mint, name, symbol, created_at, image_url, narrative, lifecycle_status, graduation_progress
           FROM pump_launches
@@ -132,7 +142,7 @@ export default async function handler(req, res) {
         pair_address: market.pair_address || null
       };
     });
-    return res.status(200).json({ success: true, category, source: "geckoterminal-launchpad-details", items });
+    return res.status(200).json({ success: true, category, source: "geckoterminal-launchpad-details", scanning, items });
   } catch (error) {
     console.error("KEXIUM lifecycle feed failed:", error);
     return res.status(502).json({ success: false, error: "Verified lifecycle data temporarily unavailable" });
