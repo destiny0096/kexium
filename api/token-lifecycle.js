@@ -1,7 +1,7 @@
 const PUMPDATA = "https://pumpdata.fun";
-let feedCache = null;
-let feedCacheAt = 0;
-let feedInFlight = null;
+const feedCache = new Map();
+const feedCacheAt = new Map();
+const feedInFlight = new Map();
 
 async function fetchJson(url, timeout = 5000) {
   const response = await fetch(url, {
@@ -54,36 +54,39 @@ function asTimestamp(value) {
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
-async function fetchLifecycleFeeds() {
-  if (feedCache && Date.now() - feedCacheAt < 15000) return feedCache;
-  if (feedInFlight) return feedInFlight;
-  feedInFlight = (async () => {
+async function fetchLifecycleFeeds(category) {
+  const cached = feedCache.get(category);
+  if (cached && Date.now() - (feedCacheAt.get(category) || 0) < 15000) return cached;
+  if (feedInFlight.has(category)) return feedInFlight.get(category);
+  const request = (async () => {
     const now = Math.floor(Date.now() / 1000);
-    const [graduatedPayload, launchesPayload] = await Promise.all([
-      fetchJson(PUMPDATA + "/graduations/since.json?since=" + (now - 3600)),
-      fetchJson(PUMPDATA + "/launches/since.json?t=" + (now - 86400))
-    ]);
-    const graduated = rowsFrom(graduatedPayload, ["graduations", "events", "items"])
-      .filter(row => row && (row.mint || row.token_mint))
-      .sort((a, b) => timestampValue(b.graduated_at || b.migrated_at || b.created || b.created_at) - timestampValue(a.graduated_at || a.migrated_at || a.created || a.created_at));
-    const launches = rowsFrom(launchesPayload, ["launches", "events", "items"])
+    if (category === "graduated") {
+      const payload = await fetchJson(PUMPDATA + "/graduations/since.json?since=" + (now - 3600));
+      const graduated = rowsFrom(payload, ["graduations", "events", "items"])
+        .filter(row => row && (row.mint || row.token_mint))
+        .sort((a, b) => timestampValue(b.graduated_at || b.migrated_at || b.created || b.created_at) - timestampValue(a.graduated_at || a.migrated_at || a.created || a.created_at));
+      const result = { graduated, lastChance: [] };
+      feedCache.set(category, result);
+      feedCacheAt.set(category, Date.now());
+      return result;
+    }
+    const payload = await fetchJson(PUMPDATA + "/launches/since.json?t=" + (now - 86400));
+    const launches = rowsFrom(payload, ["launches", "events", "items"])
       .filter(row => row && (row.mint || row.token_mint));
-    const recent = launches
+    const lastChance = launches
       .filter(row => row.migrated_at == null && row.curve != null && Number.isFinite(Number(row.curve)) && Number(row.curve) >= 0 && Number(row.curve) < 1)
-      .sort((a, b) => timestampValue(b.created || b.created_at || b.launch_time) - timestampValue(a.created || a.created_at || a.launch_time))
-      .slice(0, 500);
-    const lastChance = recent
+      .sort((a, b) => Number(b.curve) - Number(a.curve) ||
+        timestampValue(b.created || b.created_at || b.launch_time) - timestampValue(a.created || a.created_at || a.launch_time))
+      .slice(0, 500)
       .map(row => ({ ...row, _progress: Number(row.curve) * 100 }));
-    const result = { graduated, lastChance };
-    feedCache = result;
-    feedCacheAt = Date.now();
+    const result = { graduated: [], lastChance };
+    feedCache.set(category, result);
+    feedCacheAt.set(category, Date.now());
     return result;
   })();
-  try {
-    return await feedInFlight;
-  } finally {
-    feedInFlight = null;
-  }
+  feedInFlight.set(category, request);
+  try { return await request; }
+  finally { feedInFlight.delete(category); }
 }
 
 async function fetchDexMetrics(mints) {
@@ -197,7 +200,7 @@ export default async function handler(req, res) {
   const limit = Math.min(30, Math.max(1, Number.parseInt(req.query?.limit || "30", 10) || 30));
   res.setHeader("Cache-Control", "public, max-age=5, s-maxage=10, stale-while-revalidate=15");
   try {
-    const feeds = await fetchLifecycleFeeds();
+    const feeds = await fetchLifecycleFeeds(category);
     const sourceRows = category === "graduated" ? feeds.graduated : feeds.lastChance;
     const selected = sourceRows.slice(0, limit);
     const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
@@ -212,7 +215,8 @@ export default async function handler(req, res) {
     await Promise.all(imageRows.map(async row => {
       const mint = row.mint || row.token_mint;
       const uri = row.uri || row.metadata_uri || row.metadataUri || row.token_uri;
-      const image = await fetchMetadataImage(uri) || await fetchPumpFunImage(mint);
+      const [metadataImage, pumpFunImage] = await Promise.all([fetchMetadataImage(uri), fetchPumpFunImage(mint)]);
+      const image = metadataImage || pumpFunImage;
       if (image) metadataImages[mint] = image;
     }));
     const items = selected.map(row => normalizeItem(row, category, metrics, metadataImages));
