@@ -29,7 +29,13 @@ function rowsFrom(payload, preferredKeys = []) {
     }
     return payload.rows;
   }
-  if (Array.isArray(payload?.data)) return payload.data;
+  if (Array.isArray(payload?.data)) {
+    const values = payload.data;
+    if (Array.isArray(payload.columns) && values.length && Array.isArray(values[0])) {
+      return values.map(row => Object.fromEntries(payload.columns.map((column, index) => [column, row[index]])));
+    }
+    return values;
+  }
   return [];
 }
 
@@ -55,7 +61,7 @@ async function fetchLifecycleFeeds() {
     const now = Math.floor(Date.now() / 1000);
     const [graduatedPayload, launchesPayload] = await Promise.all([
       fetchJson(PUMPDATA + "/graduations/since.json?since=" + (now - 3600)),
-      fetchJson(PUMPDATA + "/launches/since.json?t=" + (now - 600))
+      fetchJson(PUMPDATA + "/launches/since.json?t=" + (now - 86400))
     ]);
     const graduated = rowsFrom(graduatedPayload, ["graduations", "events", "items"])
       .filter(row => row && (row.mint || row.token_mint))
@@ -63,12 +69,11 @@ async function fetchLifecycleFeeds() {
     const launches = rowsFrom(launchesPayload, ["launches", "events", "items"])
       .filter(row => row && (row.mint || row.token_mint));
     const recent = launches
-      .filter(row => row.migrated_at == null && row.curve != null && Number.isFinite(Number(row.curve)))
+      .filter(row => row.migrated_at == null && row.curve != null && Number.isFinite(Number(row.curve)) && Number(row.curve) >= 0 && Number(row.curve) < 1)
       .sort((a, b) => timestampValue(b.created || b.created_at || b.launch_time) - timestampValue(a.created || a.created_at || a.launch_time))
-      .slice(0, 60);
+      .slice(0, 500);
     const lastChance = recent
-      .map(row => ({ ...row, _progress: Number(row.curve) * 100 }))
-      .filter(row => row._progress >= 80 && row._progress < 100);
+      .map(row => ({ ...row, _progress: Number(row.curve) * 100 }));
     const result = { graduated, lastChance };
     feedCache = result;
     feedCacheAt = Date.now();
@@ -123,17 +128,17 @@ function normalizeItem(row, category, metrics) {
     name: market.name || row.name || row.symbol || "Unknown token",
     symbol: market.symbol || row.symbol || "TOKEN",
     description: row.description || null,
-    image_url: market.image_url || row.image_url || null,
+    image_url: market.image_url || row.image_url || row.image_uri || row.image || null,
     created_at: created,
     graduated_at: graduatedAt,
     complete: category === "graduated",
     graduation_progress: category === "graduated" ? 100 : Number(row._progress),
-    market_cap_usd: market.market_cap_usd ?? null,
-    fdv_usd: market.fdv_usd ?? null,
-    liquidity_usd: market.liquidity_usd ?? null,
-    volume_24h_usd: market.volume_24h_usd ?? null,
-    price_usd: market.price_usd ?? null,
-    price_change_24h: market.price_change_24h ?? null,
+    market_cap_usd: market.market_cap_usd ?? row.market_cap_usd ?? row.market_cap ?? row.mc ?? null,
+    fdv_usd: market.fdv_usd ?? row.fdv_usd ?? row.fdv ?? null,
+    liquidity_usd: market.liquidity_usd ?? row.liquidity_usd ?? row.liquidity ?? null,
+    volume_24h_usd: market.volume_24h_usd ?? row.volume_24h_usd ?? row.volume_24h ?? row.volume ?? null,
+    price_usd: market.price_usd ?? row.price_usd ?? row.price ?? null,
+    price_change_24h: market.price_change_24h ?? row.price_change_24h ?? row.price_change ?? null,
     dex_id: market.dex_id || (category === "graduated" ? "pumpswap" : "pump.fun"),
     pair_address: market.pair_address || null
   };
