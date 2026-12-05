@@ -32,10 +32,14 @@ async function fetchLifecycleInfo(mint) {
 
 async function scanLifecycleCandidates(db) {
   const candidates = await db`SELECT mint FROM pump_launches
-    WHERE lifecycle_checked_at IS NULL OR lifecycle_checked_at < NOW() - INTERVAL '10 minutes'
+    WHERE lifecycle_checked_at IS NULL
     ORDER BY created_at DESC NULLS LAST, discovered_at DESC
     LIMIT 300`;
-  const batch = candidates.slice(0, 12);
+  const refreshCandidates = candidates.length ? [] : await db`SELECT mint FROM pump_launches
+    WHERE lifecycle_checked_at < NOW() - INTERVAL '5 minutes'
+    ORDER BY lifecycle_checked_at ASC
+    LIMIT 12`;
+  const batch = (candidates.length ? candidates : refreshCandidates).slice(0, 12);
   await Promise.all(batch.map(async row => {
     try {
       const result = await fetchLifecycleInfo(row.mint);
@@ -57,7 +61,7 @@ async function scanLifecycleCandidates(db) {
     ORDER BY created_at DESC NULLS LAST, discovered_at DESC
     LIMIT 300
   ) recent
-  WHERE lifecycle_checked_at IS NULL OR lifecycle_checked_at < NOW() - INTERVAL '10 minutes'`;
+  WHERE lifecycle_checked_at IS NULL`;
   return Number(remainingRows[0]?.remaining || 0) > 0;
 }
 
