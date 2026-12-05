@@ -204,7 +204,7 @@ export default async function handler(req, res) {
         const bChecked = b.metadata_checked_at ? new Date(b.metadata_checked_at).getTime() : 0;
         return aChecked - bChecked;
       }).slice(0, requestedMint ? 1 : 10);
-      await Promise.all(imageRetryCandidates.map(async row => {
+      const imageRetryWork = Promise.all(imageRetryCandidates.map(async row => {
         const imageUrl = await fetchMetadataImage(row.metadata_uri) || await fetchPumpFunImage(row.mint);
         await db`UPDATE pump_launches SET image_url = ${imageUrl}, metadata_checked_at = NOW() WHERE mint = ${row.mint}`;
         row.image_url = imageUrl;
@@ -218,12 +218,13 @@ export default async function handler(req, res) {
         const bChecked = b.narrative_checked_at ? new Date(b.narrative_checked_at).getTime() : 0;
         return aChecked - bChecked;
       }).slice(0, requestedMint ? 1 : 10);
-      await Promise.all(narrativeRetryCandidates.map(async row => {
+      const narrativeRetryWork = Promise.all(narrativeRetryCandidates.map(async row => {
         const narrative = await fetchMetadataNarrative(row.metadata_uri);
         await db`UPDATE pump_launches SET narrative = ${narrative}, narrative_checked_at = NOW() WHERE mint = ${row.mint}`;
         row.narrative = narrative;
         row.narrative_checked_at = new Date().toISOString();
       }));
+      await Promise.all([imageRetryWork, narrativeRetryWork]);
       const addresses = rows.map(row => row.mint).filter(Boolean);
       const metrics = {};
       for (let i = 0; i < addresses.length; i += 30) {
