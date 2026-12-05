@@ -131,3 +131,15 @@ Suggested implementation order:
 - Added market metrics and a BUY NOW panel. Swap execution remains intentionally disconnected.
 - Fixed tiny price formatting and show MC and FDV as separate values.
 - Verified the production UI and API during implementation; user confirmed the discovery experience and New Launches were working.
+
+
+### 2026-12-05 — Custom discovery filters and faster New Launches refresh
+- Added an expandable filter panel above Token Discovery.
+- Users can enter their own numeric minimum and maximum values; no preset thresholds or artificial upper/lower limits are imposed by the UI.
+- Added filters for token search, MC, FDV, liquidity, 24-hour volume, token age in minutes, and 24-hour percentage change.
+- Added custom sorting by newest, MC, liquidity, volume, and 24-hour change, while preserving each tab's default ordering when no custom sort is selected.
+- Filter settings are stored locally in the user's browser and applied to the currently loaded data; filters do not change shared feeds or provider requests.
+- If a user sets a numeric filter for a metric that is missing on a token, that token is excluded for that filter because it cannot be verified against the requested condition.
+- New Launches homepage polling changed from approximately 15 seconds to approximately 5 seconds while that tab is visible. Helius webhook ingestion remains event-driven; the faster poll only reduces the wait to display records already stored by the backend.
+- Verification: all inline homepage JavaScript passed syntax compilation after the change. Production deployment and live browser behavior still require verification.
+- Stability: no API routes or trade.html changes were made.
