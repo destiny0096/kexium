@@ -272,6 +272,33 @@ async function fetchHeliusAsset(mint) {
   const assets = await fetchHeliusAssets([mint]);
   return assets[mint] || null;
 }
+async function fetchPumpFunPageCoin(mint) {
+  if (!mint) return null;
+  try {
+    const response = await fetch("https://pump.fun/coin/" + encodeURIComponent(mint), {
+      headers: { accept: "text/html", "user-agent": "Mozilla/5.0 KEXIUM/1.0" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!response.ok) return null;
+    const html = await response.text();
+    const readUrl = key => {
+      const keyIndex = html.indexOf(key);
+      if (keyIndex < 0) return null;
+      const urlIndex = html.indexOf("https://", keyIndex);
+      if (urlIndex < 0 || urlIndex - keyIndex > 160) return null;
+      const endings = [html.indexOf("\\", urlIndex), html.indexOf('"', urlIndex), html.indexOf("'", urlIndex)].filter(index => index > urlIndex);
+      const end = endings.length ? Math.min(...endings) : Math.min(html.length, urlIndex + 1000);
+      return html.slice(urlIndex, end).replace(/\\+$/g, "");
+    };
+    const image = readUrl("image_uri");
+    const metadata = readUrl("metadata_uri");
+    return {
+      image_url: normalizeImageUri(image),
+      metadata_uri: metadata || null
+    };
+  } catch { return null; }
+}
 async function fetchPumpFunImage(mint) {
   const asset = await fetchHeliusAsset(mint);
   if (asset?.image_url) return asset.image_url;
@@ -359,6 +386,13 @@ export default async function handler(req, res) {
         if (!row.image_url) row.image_url = coin.image_url;
         if (!row.metadata_uri) row.metadata_uri = coin.metadata_uri;
         if (!row.narrative) row.narrative = coin.narrative;
+      }));
+      const pageCandidates = enrichCandidates.filter(row => !row.image_url && !row.metadata_uri).slice(0, 20);
+      await Promise.all(pageCandidates.map(async row => {
+        const coin = await fetchPumpFunPageCoin(row.mint);
+        if (!coin) return;
+        row.image_url = row.image_url || coin.image_url;
+        row.metadata_uri = row.metadata_uri || coin.metadata_uri;
       }));
       for (const row of rows) {
         const price = pumpPrices[row.mint];
