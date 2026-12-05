@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="theme-color" content="#070910">
+<title>KEXIUM Diagnostics</title>
+<style>
+:root{color-scheme:dark;--bg:#070910;--panel:#101625;--line:#263149;--text:#f4f6ff;--muted:#95a0b8;--purple:#a78aff;--green:#24d99a;--red:#ff7185;--amber:#ffc36a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,sans-serif}.wrap{max-width:1180px;margin:auto;padding:24px 16px 60px}.top{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}.brand{font-weight:900;letter-spacing:2px;font-size:22px}.brand span{color:var(--purple)}.sub{color:var(--muted);margin-top:4px}.actions{display:flex;gap:8px;flex-wrap:wrap}button{border:1px solid var(--line);background:#171f31;color:var(--text);border-radius:9px;padding:10px 14px;font-weight:750;cursor:pointer}button.primary{background:#7754d8;border-color:#7754d8}.tabs{display:flex;gap:8px;margin:24px 0 16px}.tab.active{background:#7754d8;border-color:#7754d8}.status{border:1px solid var(--line);background:var(--panel);padding:12px 14px;border-radius:12px;color:var(--muted);margin-bottom:14px}.status.good{border-color:#1b7255;color:#8cebc7}.status.bad{border-color:#8a3547;color:#ff9cac}.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:14px 0}.stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px}.stat b{display:block;font-size:22px;margin-top:3px}.stat small,.label{color:var(--muted)}.list{display:grid;gap:10px}.token{display:grid;grid-template-columns:minmax(190px,1.5fr) repeat(6,minmax(80px,1fr));gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:12px}.identity{display:flex;align-items:center;gap:10px;min-width:0}.avatar{width:42px;height:42px;border-radius:50%;background:#202a40;display:grid;place-items:center;overflow:hidden;flex:none;color:var(--purple);font-weight:900}.avatar img{width:100%;height:100%;object-fit:cover}.name{font-weight:800;overflow-wrap:anywhere}.mint{font-size:10px;color:var(--muted);overflow-wrap:anywhere}.field b{display:block;font-size:12px;overflow-wrap:anywhere}.missing{color:var(--red)!important}.present{color:var(--green)!important}.tokenfoot{grid-column:1/-1;border-top:1px solid var(--line);padding-top:8px;color:var(--muted);font-size:11px;display:flex;gap:12px;flex-wrap:wrap}.empty{padding:30px;text-align:center;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:12px}.note{margin-top:18px;color:var(--muted);font-size:12px}.hidden{display:none!important}@media(max-width:850px){.grid{grid-template-columns:repeat(3,1fr)}.token{grid-template-columns:1fr 1fr 1fr}.identity{grid-column:1/-1}.tokenfoot{grid-column:1/-1}}@media(max-width:420px){.token{grid-template-columns:1fr 1fr}.grid{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header class="top">
+ <div><div class="brand"><span>K</span>EXIUM / DIAGNOSTICS</div><div class="sub">Read-only live feed inspection · token metadata and market fields</div></div>
+ <div class="actions"><button id="refresh" class="primary">↻ Refresh feeds</button><button id="home">Open KEXIUM ↗</button></div>
+</header>
+<nav class="tabs" aria-label="Feed category">
+ <button class="tab active" data-feed="launches">New Launches</button>
+ <button class="tab" data-feed="graduated">Graduated</button>
+</nav>
+<div id="status" class="status">Ready to inspect live data.</div>
+<section class="grid" id="stats">
+ <div class="stat"><small>Tokens returned</small><b id="total">—</b></div>
+ <div class="stat"><small>With pictures</small><b id="images">—</b></div>
+ <div class="stat"><small>With name + symbol</small><b id="names">—</b></div>
+ <div class="stat"><small>With price</small><b id="prices">—</b></div>
+ <div class="stat"><small>With market cap</small><b id="mcs">—</b></div>
+ <div class="stat"><small>Missing any key data</small><b id="missing">—</b></div>
+</section>
+<div id="list" class="list"><div class="empty">Choose a feed and press Refresh feeds.</div></div>
+<p class="note">This page only reads the same public feed endpoints used by the live homepage. It does not edit tokens, change settings, or write to the database. Auto-refreshes every 30 seconds while open. This unlisted page is not password-protected; do not share its address publicly.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let activeFeed='launches',busy=false,lastData=[];
+const fields=[['Image','image_url'],['Price','price_usd'],['Market cap','market_cap_usd'],['FDV','fdv_usd'],['Liquidity','liquidity_usd'],['24h volume','volume_24h_usd']];
+const has=v=>v!==null&&v!==undefined&&v!==''&&v!=='—';
+const money=v=>{if(!has(v))return '—';const n=Number(v);if(!Number.isFinite(n))return String(v);if(n>=1e9)return '$'+(n/1e9).toFixed(2)+'B';if(n>=1e6)return '$'+(n/1e6).toFixed(2)+'M';if(n>=1e3)return '$'+(n/1e3).toFixed(2)+'K';return '$'+n.toPrecision(4)};
+function setStatus(text,type=''){ $('status').className='status '+type;$('status').textContent=text }
+function count(id,n){$(id).textContent=String(n)}
+function safe(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function render(items){
+ lastData=items;const total=items.length,images=items.filter(x=>has(x.image_url)).length,names=items.filter(x=>has(x.name)&&has(x.symbol)).length,prices=items.filter(x=>has(x.price_usd)).length,mcs=items.filter(x=>has(x.market_cap_usd)).length,missing=items.filter(x=>!has(x.image_url)||!has(x.name)||!has(x.symbol)||!has(x.price_usd)||!has(x.market_cap_usd)).length;
+ count('total',total);count('images',images+'/'+total);count('names',names+'/'+total);count('prices',prices+'/'+total);count('mcs',mcs+'/'+total);count('missing',missing);
+ if(!items.length){$('list').innerHTML='<div class="empty">The endpoint returned zero tokens. This is a feed result, not a rendering failure.</div>';return}
+ $('list').innerHTML=items.map((x,i)=>{const img=has(x.image_url)?'<img src="'+safe(x.image_url)+'" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.textContent=\'!\';this.parentElement.dataset.failed=\'1\'">':safe((x.symbol||x.name||'?').slice(0,2).toUpperCase());const rows=fields.map(([label,key])=>{const value=key==='image_url'?(has(x[key])?'URL present':'Missing'):money(x[key]);return '<div class="field"><small class="label">'+label+'</small><b class="'+(has(x[key])?'present':'missing')+'">'+safe(value)+'</b></div>'}).join('');return '<article class="token"><div class="identity"><div class="avatar">'+img+'</div><div style="min-width:0"><div class="name">'+safe(x.name||'Unknown token')+' <span class="label">'+safe(x.symbol||'')+'</span></div><div class="mint">'+safe(x.mint||'No mint returned')+'</div></div></div>'+rows+'<div class="tokenfoot"><span>Token '+(i+1)+'</span><span>Image: '+(has(x.image_url)?'URL returned':'not returned')+'</span><span>Name: '+(has(x.name)?'yes':'missing')+'</span><span>Symbol: '+(has(x.symbol)?'yes':'missing')+'</span><button type="button" data-copy="'+safe(x.mint||'')+'">Copy mint</button></div></article>'}).join('');
+}
+async function load(){
+ if(busy)return;busy=true;$('refresh').disabled=true;setStatus('Checking '+(activeFeed==='launches'?'New Launches':'Graduated')+' live endpoint…');
+ const url=activeFeed==='launches'?'/api/new-launches?limit=100':'/api/token-lifecycle?category=graduated&limit=30';
+ const started=Date.now();
+ try{const response=await fetch(url,{headers:{accept:'application/json'},cache:'no-store'});const body=await response.json();if(!response.ok||body.success===false)throw new Error(body.error||('HTTP '+response.status));const items=Array.isArray(body.items)?body.items:Array.isArray(body.data)?body.data:[];render(items);setStatus('Live endpoint OK · '+items.length+' tokens · '+(Date.now()-started)+' ms · '+new Date().toLocaleTimeString(),'good')}
+ catch(error){$('list').innerHTML='<div class="empty">Could not read feed: '+safe(error.message)+'</div>';setStatus('Feed request failed: '+error.message,'bad')}
+ finally{busy=false;$('refresh').disabled=false}
+}
+document.querySelectorAll('[data-feed]').forEach(b=>b.addEventListener('click',()=>{activeFeed=b.dataset.feed;document.querySelectorAll('[data-feed]').forEach(x=>x.classList.toggle('active',x===b));load()}));
+$('refresh').addEventListener('click',load);$('home').addEventListener('click',()=>location.href='/');
+$('list').addEventListener('click',async e=>{const b=e.target.closest('[data-copy]');if(!b||!b.dataset.copy)return;try{await navigator.clipboard.writeText(b.dataset.copy);b.textContent='Copied ✓'}catch{b.textContent='Copy unavailable'}});
+load();setInterval(()=>{if(document.visibilityState==='visible')load()},30000);
+</script>
+</body></html>
