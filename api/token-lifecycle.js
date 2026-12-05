@@ -127,7 +127,30 @@ function normalizeImageUrl(value) {
   return null;
 }
 
-function normalizeItem(row, category, metrics) {
+async function fetchMetadataImage(uri) {
+  if (typeof uri !== "string" || !uri.trim()) return null;
+  let url = uri.trim();
+  if (url.startsWith("ipfs://")) url = "https://ipfs.io/ipfs/" + url.slice(7).replace("ipfs/", "");
+  else if (url.startsWith("ar://")) url = "https://arweave.net/" + url.slice(5);
+  let parsed;
+  try { parsed = new URL(url); } catch { return null; }
+  const host = parsed.hostname.toLowerCase();
+  const allowed = host === "ipfs.io" || host === "arweave.net" ||
+    host === "gateway.pinata.cloud" || host === "nftstorage.link" ||
+    host === "w3s.link" || host === "dweb.link" ||
+    host === "ipfs.filebase.io" || host.endsWith(".myfilebase.com") ||
+    (host === "storage.googleapis.com" && parsed.pathname.startsWith("/pump-fun-metadata/metadata/"));
+  if (parsed.protocol !== "https:" || !allowed) return null;
+  try {
+    const response = await fetch(parsed.toString(), { headers: { accept: "application/json" }, signal: AbortSignal.timeout(2500) });
+    if (!response.ok) return null;
+    const metadata = await response.json();
+    return normalizeImageUrl(metadata?.image || metadata?.image_url || metadata?.image_uri ||
+      metadata?.imageUri || metadata?.properties?.image || metadata?.extensions?.image);
+  } catch { return null; }
+}
+
+function normalizeItem(row, category, metrics, metadataImages = {}) {
   const mint = row.mint || row.token_mint;
   const market = metrics[mint] || {};
   const created = asTimestamp(row.created || row.created_at || row.launch_time);
@@ -137,7 +160,7 @@ function normalizeItem(row, category, metrics) {
     name: market.name || row.name || row.symbol || "Unknown token",
     symbol: market.symbol || row.symbol || "TOKEN",
     description: row.description || null,
-    image_url: market.image_url || normalizeImageUrl(row.image_url || row.image_uri || row.image),
+    image_url: market.image_url || metadataImages[mint] || normalizeImageUrl(row.image_url || row.image_uri || row.image),
     created_at: created,
     graduated_at: graduatedAt,
     complete: category === "graduated",
@@ -172,7 +195,18 @@ export default async function handler(req, res) {
     let metrics = {};
     try { metrics = await fetchDexMetrics(mints); }
     catch (error) { console.warn("KEXIUM lifecycle market enrichment unavailable:", error?.message || error); }
-    const items = selected.map(row => normalizeItem(row, category, metrics));
+    const metadataImages = {};
+    const imageRows = selected.filter(row => {
+      const mint = row.mint || row.token_mint;
+      return mint && !metrics[mint]?.image_url && !normalizeImageUrl(row.image_url || row.image_uri || row.image);
+    });
+    await Promise.all(imageRows.map(async row => {
+      const mint = row.mint || row.token_mint;
+      const uri = row.uri || row.metadata_uri || row.metadataUri || row.token_uri;
+      const image = await fetchMetadataImage(uri);
+      if (image) metadataImages[mint] = image;
+    }));
+    const items = selected.map(row => normalizeItem(row, category, metrics, metadataImages));
     return res.status(200).json({
       success: true,
       category,
