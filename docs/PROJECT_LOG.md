@@ -173,3 +173,5 @@ Suggested implementation order:
 - Validation: pending production deployment and live verification.
 
 - Follow-up validation: homepage inline JavaScript syntax passed after a small avatar fallback expression correction (commit `524da5626b7193ba17f163fa4af7b742900c58d1`). API route syntax check: passed. Trade page SHA: `40694261701be3bf4a44b01b108b0bd7264b8a67`.
+
+- Production verification: homepage commit `524da5626b7193ba17f163fa4af7b742900c58d1` reached Vercel `READY` and carries the `kexium-nine.vercel.app` production alias. Homepage inline JS and API route syntax checks passed. The preserved `trade.html` blob SHA is `40694261701be3bf4a44b01b108b0bd7264b8a67` (unchanged).
