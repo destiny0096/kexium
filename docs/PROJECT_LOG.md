@@ -209,3 +209,11 @@ Suggested implementation order:
 - Verification: strict-mode API syntax and all Trade page inline script syntax passed. Production smoke tests of the New Launches feed and mint-specific API returned HTTP 200; Trade page served the pre-market UI code. New fallback deployment pending.
 
 - Trade's DexScreener v1 fallback now explicitly normalizes the chain identifier to `solana` when that field is omitted by the response, since the endpoint itself is Solana-scoped. Commit: `f56140afa0e0395ef22d493f55d622c7f5ebf016`. Trade inline script strict-mode syntax: passed.
+
+
+### 2026-12-05 — Production verification of New Launches fixes
+- Latest production deployment for commit `8bab715d1f1a0bedfb470fb09532384bbe236513` reached `READY` and carries the `kexium-nine.vercel.app` alias.
+- Production `/api/new-launches?mint=...` smoke tests returned HTTP 200 and populated real image URLs for four launch records whose metadata used previously unsupported hosts: `cdn.tokencdn.xyz`, `api.vortexdeployer.com`, `gg.sc` (image hosted by replicate.delivery), and `goshtek-metadata.bigfatmanwithhair.workers.dev`.
+- A real 0.00%-placeholder record (`4EJeNctzK9mj9D7GVSZZ1EBvV7dNUbiRZzKWYpCipump`) has a stored pair address but no reported 24h change or market metrics. Trade now checks the same Solana-scoped DexScreener v1 token feed used by Discovery before GeckoTerminal, then presents the pre-market waiting state rather than the previous generic alert if no pair can be loaded.
+- Production Trade HTML contains both the pre-market waiting screen and the DexScreener v1 fallback. Strict-mode syntax checks passed for the API module and all Trade inline scripts.
+- No schema migration, webhook secret change, filter change, Trending/New Pairs feed change, or swap execution change was made.
