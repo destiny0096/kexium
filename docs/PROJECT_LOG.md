@@ -145,3 +145,12 @@ Suggested implementation order:
 - Stability: no API routes or trade.html changes were made.
 
 - Follow-up: the shared visible-tab discovery timer is now 5 seconds, so Trending and New Pairs also refresh on a 5-second timer; New Launches checks its backend every 5 seconds while selected. This is polling cadence, not a guarantee that upstream providers publish changed market data on every request.
+
+
+### 2026-12-05 — Independent filters per discovery category
+- Reworked Token Discovery filters so Trending, New Pairs, New Launches, Graduated, and Last Chance each maintain their own independent filter state.
+- Applying or resetting filters in one category no longer changes the filter values used by another category.
+- Each category's settings are saved separately in browser local storage and restored when the user returns to that tab. Existing legacy shared filter settings are migrated to Trending only.
+- Reorganised the filter panel into Token, Market Cap & FDV, Liquidity & Volume, and Age & Performance groups, with responsive mobile layout.
+- Reset action is explicitly scoped to the current tab.
+- Verification: homepage inline JavaScript passed syntax compilation; four filter groups present; production deployment for commit `8ae7a371179b0c8033f15d84ca0f1cbe3c91e6ac` reached READY. `trade.html` blob SHA remains unchanged from the preserved baseline.
