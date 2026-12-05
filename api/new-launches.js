@@ -115,7 +115,7 @@ async function fetchMetadataImage(uri) {
   const unique = [...new Set(candidates)];
   const results = await Promise.all(unique.map(async candidate => {
     try {
-      const response = await fetch(candidate, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4500) });
+      const response = await fetch(candidate, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(2500) });
       if (!response.ok) return null;
       const metadata = await response.json();
       const files = Array.isArray(metadata?.properties?.files) ? metadata.properties.files : [];
@@ -149,19 +149,18 @@ async function fetchMetadataNarrative(uri) {
   const candidates = [parsed.toString()];
   const ipfsMatch = parsed.pathname.match(/\/ipfs\/(.+)$/);
   if (ipfsMatch) candidates.push("https://ipfs.io/ipfs/" + ipfsMatch[1], "https://gateway.pinata.cloud/ipfs/" + ipfsMatch[1], "https://dweb.link/ipfs/" + ipfsMatch[1]);
-  for (const candidate of [...new Set(candidates)]) {
+  const results = await Promise.all([...new Set(candidates)].map(async candidate => {
     try {
-      const response = await fetch(candidate, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4500) });
-      if (!response.ok) continue;
+      const response = await fetch(candidate, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(2500) });
+      if (!response.ok) return null;
       const metadata = await response.json();
       const value = metadata?.description ?? metadata?.narrative ?? metadata?.properties?.description ?? metadata?.attributes?.description ?? null;
-      if (typeof value === "string") {
-        const clean = value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-        if (clean) return clean.slice(0, 4000);
-      }
-    } catch {}
-  }
-  return null;
+      if (typeof value !== "string") return null;
+      const clean = value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      return clean ? clean.slice(0, 4000) : null;
+    } catch { return null; }
+  }));
+  return results.find(Boolean) || null;
 }
 
 async function fetchPumpFunImage(mint) {
@@ -169,7 +168,7 @@ async function fetchPumpFunImage(mint) {
   try {
     const response = await fetch("https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint), {
       headers: { accept: "application/json", referer: "https://pump.fun/" },
-      signal: AbortSignal.timeout(4500)
+      signal: AbortSignal.timeout(2500)
     });
     if (!response.ok) return null;
     const coin = await response.json();
