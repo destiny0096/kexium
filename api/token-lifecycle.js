@@ -33,6 +33,11 @@ function rowsFrom(payload, preferredKeys = []) {
   return [];
 }
 
+function timestampValue(value) {
+  const normalized = asTimestamp(value);
+  return normalized ? Date.parse(normalized) : 0;
+}
+
 function asTimestamp(value) {
   if (value == null || value === "") return null;
   if (typeof value === "number" || /^\d+(\.\d+)?$/.test(String(value))) {
