@@ -1,0 +1,133 @@
+import { neon } from "@neondatabase/serverless";
+
+const PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
+const CREATE_EVENT_DISCRIMINATOR = Buffer.from("1b72a94ddeeb6376", "hex");
+const sql = () => {
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not configured");
+  return neon(process.env.DATABASE_URL);
+};
+
+function base58Encode(bytes) {
+  const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let zeros = 0;
+  while (zeros < bytes.length && bytes[zeros] === 0) zeros++;
+  let value = BigInt("0x" + Buffer.from(bytes).toString("hex"));
+  let encoded = "";
+  while (value > 0n) {
+    const remainder = Number(value % 58n);
+    value /= 58n;
+    encoded = alphabet[remainder] + encoded;
+  }
+  return "1".repeat(zeros) + encoded;
+}
+
+function decodeCreateEvent(encoded) {
+  let data;
+  try { data = Buffer.from(encoded, "base64"); } catch { return null; }
+  if (data.length < 8 + 4 || !data.subarray(0, 8).equals(CREATE_EVENT_DISCRIMINATOR)) return null;
+  let offset = 8;
+  const readString = () => {
+    if (offset + 4 > data.length) throw new Error("short string length");
+    const length = data.readUInt32LE(offset); offset += 4;
+    if (length > 4096 || offset + length > data.length) throw new Error("invalid string length");
+    const value = data.subarray(offset, offset + length).toString("utf8"); offset += length;
+    return value;
+  };
+  try {
+    const name = readString();
+    const symbol = readString();
+    const uri = readString();
+    if (offset + 32 > data.length) return null;
+    const mint = base58Encode(data.subarray(offset, offset + 32));
+    return { name, symbol, uri, mint };
+  } catch { return null; }
+}
+
+function extractTransactions(body) {
+  if (Array.isArray(body)) return body;
+  if (Array.isArray(body?.transactions)) return body.transactions;
+  return body ? [body] : [];
+}
+
+export default async function handler(req, res) {
+  if (req.method === "GET") {
+    try {
+      const limit = Math.min(100, Math.max(1, Number.parseInt(req.query?.limit || "50", 10) || 50));
+      const db = sql();
+      const rows = await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches ORDER BY created_at DESC NULLS LAST, discovered_at DESC LIMIT ${limit}`;
+      const addresses = rows.map(row => row.mint).filter(Boolean);
+      const metrics = {};
+      for (let i = 0; i < addresses.length; i += 30) {
+        const batch = addresses.slice(i, i + 30);
+        try {
+          const response = await fetch("https://api.dexscreener.com/tokens/v1/solana/" + batch.map(encodeURIComponent).join(","), { headers: { accept: "application/json" }, cache: "no-store" });
+          if (!response.ok) continue;
+          const pairs = await response.json();
+          for (const pair of Array.isArray(pairs) ? pairs : []) {
+            const mint = pair.baseToken?.address;
+            if (!mint) continue;
+            const candidate = {
+              market_cap_usd: pair.marketCap ?? null,
+              fdv_usd: pair.fdv ?? null,
+              liquidity_usd: pair.liquidity?.usd ?? null,
+              volume_24h_usd: pair.volume?.h24 ?? null,
+              price_usd: pair.priceUsd ?? null,
+              image_url: pair.info?.imageUrl ?? null,
+              dex_id: pair.dexId ?? null,
+              pair_address: pair.pairAddress ?? null,
+              price_change_24h: pair.priceChange?.h24 ?? null
+            };
+            const current = metrics[mint];
+            if (!current || Number(candidate.liquidity_usd || 0) > Number(current.liquidity_usd || 0)) metrics[mint] = candidate;
+          }
+        } catch (error) {
+          console.warn("KEXIUM launch market enrichment failed:", error?.message || error);
+        }
+      }
+      const items = rows.map(row => ({ ...row, ...(metrics[row.mint] || {}) }));
+      return res.status(200).json({ success: true, source: "pumpfun", items });
+    } catch (error) {
+      console.error("KEXIUM new launches read failed:", error);
+      return res.status(500).json({ success: false, error: "Launch feed temporarily unavailable" });
+    }
+  }
+
+  if (req.method === "POST") {
+    const expected = process.env.HELIUS_WEBHOOK_SECRET || "";
+    const supplied = String(req.headers.authorization || req.headers["x-helius-auth"] || "").replace(/^Bearer\s+/i, "");
+    if (!expected || supplied !== expected) return res.status(401).json({ success: false });
+    try {
+      const db = sql();
+      const transactions = extractTransactions(req.body);
+      let processed = 0;
+      for (const transaction of transactions) {
+        const logs = transaction?.meta?.logMessages || transaction?.transaction?.meta?.logMessages || transaction?.logMessages || [];
+        const signature = transaction?.signature || transaction?.transaction?.signatures?.[0] || transaction?.transaction?.transaction?.signatures?.[0] || null;
+        const blockTime = transaction?.blockTime || transaction?.timestamp || null;
+        for (const line of logs) {
+          const match = String(line).match(/^Program data:\s*([A-Za-z0-9+/=]+)$/);
+          if (!match) continue;
+          const launch = decodeCreateEvent(match[1]);
+          if (!launch?.mint) continue;
+          const createdAt = blockTime ? new Date(Number(blockTime) * 1000) : new Date();
+          await db`INSERT INTO pump_launches (mint, name, symbol, metadata_uri, signature, created_at, source, updated_at)
+            VALUES (${launch.mint}, ${launch.name}, ${launch.symbol}, ${launch.uri}, ${signature}, ${createdAt.toISOString()}, 'pumpfun', NOW())
+            ON CONFLICT (mint) DO UPDATE SET
+              name = COALESCE(NULLIF(EXCLUDED.name, ''), pump_launches.name),
+              symbol = COALESCE(NULLIF(EXCLUDED.symbol, ''), pump_launches.symbol),
+              metadata_uri = COALESCE(NULLIF(EXCLUDED.metadata_uri, ''), pump_launches.metadata_uri),
+              signature = COALESCE(EXCLUDED.signature, pump_launches.signature),
+              updated_at = NOW()`;
+          processed++;
+        }
+      }
+      return res.status(200).json({ success: true, received: transactions.length, launchesProcessed: processed, program: PUMP_PROGRAM_ID });
+    } catch (error) {
+      console.error("KEXIUM Helius webhook processing failed:", error);
+      return res.status(200).json({ success: false, accepted: true });
+    }
+  }
+
+  res.setHeader("Allow", "GET, POST");
+  return res.status(405).json({ success: false, error: "Method not allowed" });
+}
