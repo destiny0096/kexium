@@ -363,7 +363,7 @@ async function loadLiveToken(query,remember=true,automaticRetry=false){
   let pair=selectSolanaPair(pairs);
   if(!pair){
    let geckoPairs=[];
-   try{geckoPairs=await searchGeckoSolanaPairs(searchTerm);}catch(e){console.warn('KEXIUM GeckoTerminal token search failed:',e);if(dexError)throw new Error('Both live token search sources failed. DexScreener: '+dexError.message+'; GeckoTerminal: '+e.message);throw new Error('No matching Solana market found. Search by token name, ticker, or mint address. ('+e.message+')');}
+   try{geckoPairs=await searchGeckoSolanaPairs(searchTerm);}catch(e){console.warn('KEXIUM GeckoTerminal token search failed:',e);if(isMint){await showPreMarketToken(searchTerm,q,generation);return;}if(dexError)throw new Error('Both live token search sources failed. DexScreener: '+dexError.message+'; GeckoTerminal: '+e.message);throw new Error('No matching Solana market found. Search by token name, ticker, or mint address. ('+e.message+')');}
    if(generation!==tokenSelectionGeneration)return;
    pair=selectSolanaPair(geckoPairs);
   }
