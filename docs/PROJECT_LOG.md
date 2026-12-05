@@ -1,0 +1,133 @@
+# KEXIUM — Project Log and Technical Notes
+
+Last updated: 2026-12-05
+
+This file records the current implementation, important decisions, dependencies, verification, and planned work. Update it whenever a feature is added, changed, tested, or deliberately deferred. Never record secret values.
+
+## Product direction
+
+KEXIUM is a Solana-first, non-custodial token discovery and trading platform. The product direction is “Create. Trade. Discover. Connect.” The current priority is to complete the homepage and discovery experience without regressing existing working features. The trading terminal is deliberately being left untouched until the other sections are ready.
+
+## Production and repository
+
+- Production homepage: https://kexium-nine.vercel.app
+- Repository: https://github.com/destiny0096/kexium
+- Default branch: main
+- Homepage and discovery UI: index.html
+- Existing trading terminal: trade.html
+- Serverless API routes: api/
+- Important: do not modify trade.html as part of discovery work unless explicitly requested.
+
+## Current discovery experience
+
+### Trending
+- Data source: GeckoTerminal Solana trending pools.
+- Enrichment: DexScreener token endpoint is used to obtain market-cap and FDV fields when available.
+- Ordering: highest 24-hour percentage change first.
+- Visible data includes price, market cap, FDV, liquidity, 24-hour volume, and 24-hour change when supplied by providers.
+- Refresh polling: approximately every 7 seconds while the page is visible.
+
+### New Pairs
+- Data source: GeckoTerminal Solana new pools.
+- Enrichment: DexScreener market-cap and FDV lookup where available.
+- Ordering: newest pool first.
+- Same market metrics and token navigation as Trending.
+- Refresh polling: approximately every 7 seconds while the page is visible.
+
+### Token navigation and quick-buy panel
+- Token names/avatars and OPEN links lead to the existing terminal using trade.html?token=<mint>.
+- BUY NOW opens a homepage modal with amount entry and SOL quick amounts.
+- Important limitation: swap execution is not connected. The panel explicitly indicates that swap execution is not connected; no transaction is signed or submitted and funds cannot be moved by this control. Do not describe it as a working swap.
+
+### New Launches — Pump.fun
+- Source: Pump.fun program activity on Solana, delivered through a Helius raw webhook.
+- Pump.fun program: 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P.
+- Helius webhook forwards matching activity to the KEXIUM API route.
+- API route: /api/new-launches
+- Persistent storage: separate Neon project/database for launch records; table: pump_launches.
+- The API deduplicates records by mint and returns recent launch records.
+- DexScreener enriches records dynamically with market metrics when a pool is indexed. Very new launches may initially have no price, MC, FDV, liquidity, volume, or image; missing values must remain blank rather than fabricated.
+- Homepage polls the New Launches endpoint approximately every 15 seconds while that category is visible.
+- Expected timing: Helius webhook delivery and database insertion are event-driven, not on a fixed 15-second schedule. Once a launch has been received and stored, the visible homepage should normally pick it up on its next poll (up to about 15 seconds, plus network/provider delay). Helius delivery, chain finality, and metadata/provider indexing can add delay. Do not promise a guaranteed exact arrival time.
+- The endpoint was live-tested successfully with HTTP 200 and real launch records in the database. At the time of the test, 30 launches were stored; some had market data and others did not yet have DexScreener data.
+- Metadata image lookup exists, but images were not present in the tested sample. Do not claim all launch images are available.
+
+## New Launches infrastructure and environment
+
+Server-side environment variable names (values must never be committed or shown in documentation):
+- HELIUS_RPC_URL
+- HELIUS_WEBHOOK_SECRET
+- HELIUS_WEBHOOK_SETUP_TOKEN
+- DATABASE_URL
+
+A one-time Helius webhook setup route exists at /api/setup-helius-webhook. The setup token was rotated after setup. Do not expose or reuse old setup links or tokens. The webhook is already active; do not create another webhook without first checking existing Helius webhook configuration.
+
+Neon is a separate project dedicated to launch ingestion. Keep its database credentials server-side. Never put API keys, webhook secrets, database URLs, or setup tokens in client-side HTML or Git.
+
+## Stability rules
+
+1. Preserve working Trending and New Pairs behavior when adding new discovery features.
+2. Keep per-category cached data so switching tabs does not blank the UI while a request is in progress.
+3. A failed background refresh must not erase the last successful rows.
+4. Do not invent token prices, market caps, volume, images, or lifecycle labels.
+5. Treat provider fields as optional; show a neutral placeholder when data is unavailable.
+6. Keep the existing trading terminal unchanged during homepage/discovery tasks.
+7. Validate JavaScript syntax and test the production API/UI after each meaningful change.
+8. Record the files changed, commit, deployment status, and test evidence in this log.
+
+## Planned discovery filters — not implemented yet
+
+The intended experience is an Axiom-style filter panel/drawer that lets each user narrow the tokens shown without changing the underlying feeds for everyone else.
+
+Recommended filter groups:
+- Market cap: minimum and maximum.
+- Liquidity: minimum and maximum.
+- 24-hour volume: minimum and maximum.
+- 5-minute volume and 1-hour volume, only when reliable provider data is available.
+- Age: e.g. under 5 minutes, under 1 hour, under 6 hours, under 24 hours.
+- 24-hour price change: minimum and maximum percentage.
+- Buy/sell activity or buy pressure, only after a dependable data source is connected.
+- DEX/source selection, where the provider exposes it.
+- Search by token name, symbol, or mint.
+- Sort: newest, market cap, liquidity, volume, 24-hour change.
+
+Filter behavior:
+- Apply filters locally to the already-fetched category data first. This avoids extra provider requests and protects the live feeds.
+- Keep category-specific sorting defaults when no custom sort is selected: Trending by 24-hour change; New Pairs by newest pool.
+- Add Apply, Reset, and active-filter count/clear controls.
+- Persist each user's filter settings in localStorage initially, so choices survive refresh on that device without requiring accounts or a new database table.
+- Do not silently hide tokens because a metric is missing. Provide an “Include tokens with missing data” option or define clearly that a selected numeric filter excludes rows without that metric.
+- On mobile, open filters in a bottom sheet or full-screen drawer; on desktop, use a compact side panel/popover.
+- Keep the filter UI shared across Trending, New Pairs, and New Launches where fields overlap, but only show filters supported by each feed.
+- Filters should not change the backend collection or global ranking; they only change the current user's visible list.
+
+Suggested implementation order:
+1. Inspect current discovery render/data structures in index.html.
+2. Add a filter button and responsive filter drawer without changing API calls.
+3. Implement pure local filter/sort functions and unit-style test cases for missing values and numeric boundaries.
+4. Persist settings per device in localStorage.
+5. Test each category independently, rapid tab switching, refresh failures, and mobile layout.
+6. Only later add server-side filters if the dataset becomes too large for client-side filtering.
+
+## Change log
+
+### 2026-12-05 — Pump.fun New Launches
+- Added a dedicated Neon database and pump_launches table for persisted launch records.
+- Added Helius webhook ingestion for Pump.fun program activity.
+- Added /api/new-launches GET/POST route for listing and ingesting launches.
+- Added secure one-time webhook setup route; setup token rotated after activation.
+- Added metadata image lookup with an allowlist of supported metadata gateways and retry throttling.
+- Added New Launches category to the homepage, with market-data enrichment from DexScreener.
+- Added approximately 15-second refresh while New Launches is visible.
+- Verification: production API returned HTTP 200 and real stored launch records; frontend and API JavaScript syntax checks passed; production deployment reached READY.
+- Limitations: DexScreener data and token metadata may not be indexed immediately; images were absent in the tested sample.
+
+### 2026-12-05 — Discovery feed improvements
+- Connected Solana Trending and New Pairs to GeckoTerminal.
+- Added DexScreener enrichment for market cap and FDV.
+- Added token image rendering with symbol fallback and per-category caching for instant category switching.
+- Trending sorts by 24-hour percentage change; New Pairs sorts by newest pool.
+- Increased visible-feed refresh cadence to approximately 7 seconds.
+- Added market metrics and a BUY NOW panel. Swap execution remains intentionally disconnected.
+- Fixed tiny price formatting and show MC and FDV as separate values.
+- Verified the production UI and API during implementation; user confirmed the discovery experience and New Launches were working.
