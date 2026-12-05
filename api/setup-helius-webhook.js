@@ -29,6 +29,7 @@ export default async function handler(req, res) {
       body: JSON.stringify({
         webhookURL,
         accountAddresses: [PUMP_PROGRAM_ID],
+        transactionTypes: ["ANY"],
         webhookType: "raw",
         authHeader
       })
