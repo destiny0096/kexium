@@ -176,51 +176,72 @@ function normalizeLaunchTimestamp(value) {
 }
 async function fetchPumpDataLaunches() {
   const since = Math.floor(Date.now() / 1000) - 600;
-  const response = await fetch("https://pumpdata.fun/launches/since.json?t=" + since, { headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(4500) });
-  if (!response.ok) throw new Error("PumpData launch backup returned HTTP " + response.status);
+  const response = await fetch("https://pumpdata.fun/events/since.json?since=" + since + "&kinds=create", {
+    headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(4500)
+  });
+  if (!response.ok) throw new Error("PumpData create-event feed returned HTTP " + response.status);
   const payload = await response.json();
-  return rowsFromLaunchPayload(payload).filter(row => row && (row.mint || row.token_mint)).map(row => ({
-    mint: row.mint || row.token_mint, name: row.name || row.token_name || row.symbol || "Unknown token", symbol: row.symbol || row.ticker || "TOKEN",
-    metadata_uri: row.metadata_uri || row.metadataUri || row.token_uri || row.uri || null, creator: row.creator || row.creator_address || null,
-    signature: row.signature || row.tx_signature || null, created_at: normalizeLaunchTimestamp(row.created || row.created_at || row.launch_time || row.timestamp),
-    image_url: normalizeImageUri(row.image_url || row.image_uri || row.image || null), metadata_checked_at: null,
-    narrative: row.description || row.narrative || null, narrative_checked_at: null,
-    market_cap_usd: row.market_cap_usd ?? row.market_cap ?? row.mc ?? null, fdv_usd: row.fdv_usd ?? row.fdv ?? null,
-    liquidity_usd: row.liquidity_usd ?? row.liquidity ?? null, volume_24h_usd: row.volume_24h_usd ?? row.volume_24h ?? row.volume ?? null,
-    price_usd: row.price_usd ?? row.price ?? null, source: "pumpdata-backup"
-  })).filter(row => row.created_at).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  return (Array.isArray(payload?.events) ? payload.events : [])
+    .filter(row => row && row.kind === "create" && (row.mint || row.token_mint))
+    .map(row => ({
+      mint: row.mint || row.token_mint,
+      name: row.name || row.token_name || "Unknown token",
+      symbol: row.symbol || row.ticker || "TOKEN",
+      metadata_uri: row.metadata_uri || row.metadataUri || row.token_uri || row.uri || null,
+      creator: row.deployer || row.creator || row.creator_address || null,
+      signature: row.signature || row.tx_signature || null,
+      created_at: normalizeLaunchTimestamp(row.ts || row.created || row.created_at || row.timestamp),
+      image_url: normalizeImageUri(row.image_url || row.image_uri || row.image || null),
+      metadata_checked_at: null,
+      narrative: row.description || row.narrative || null,
+      narrative_checked_at: null,
+      market_cap_usd: row.market_cap_usd_now ?? row.market_cap_usd ?? row.market_cap ?? row.mc ?? null,
+      fdv_usd: row.fdv_usd ?? row.fdv ?? null,
+      liquidity_usd: row.liquidity_usd ?? row.liquidity ?? null,
+      volume_24h_usd: row.volume_24h_usd ?? row.volume_24h ?? row.volume ?? null,
+      price_usd: row.price_usd ?? row.price ?? null,
+      source: "pumpdata-create-events"
+    }))
+    .filter(row => row.created_at)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
-async function fetchPumpFunImage(mint) {
-  if (!mint) return null;
+async function fetchHeliusAsset(mint) {
+  const rpcUrl = process.env.HELIUS_RPC_URL;
+  if (!rpcUrl || !mint) return null;
   try {
-    const response = await fetch("https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint), {
-      headers: { accept: "application/json", referer: "https://pump.fun/" },
-      signal: AbortSignal.timeout(2500)
+    const response = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: "kexium-token-metadata", method: "getAsset", params: { id: mint } }),
+      signal: AbortSignal.timeout(3500)
     });
     if (!response.ok) return null;
-    const coin = await response.json();
-    return normalizeImageUri(coin?.image_uri || coin?.imageUri || coin?.image || null);
-  } catch { return null; }
-}
-
-async function fetchPumpFunCoin(mint) {
-  if (!mint) return null;
-  try {
-    const response = await fetch("https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint), {
-      headers: { accept: "application/json", referer: "https://pump.fun/" },
-      signal: AbortSignal.timeout(2200)
-    });
-    if (!response.ok) return null;
-    const coin = await response.json();
+    const payload = await response.json();
+    const asset = payload?.result;
+    if (!asset) return null;
+    const content = asset.content || {};
+    const metadata = content.metadata || {};
+    const links = content.links || {};
     return {
-      name: coin?.name || null, symbol: coin?.symbol || null,
-      image_url: normalizeImageUri(coin?.image_uri || coin?.imageUri || coin?.image || null),
-      metadata_uri: coin?.metadata_uri || coin?.metadataUri || coin?.uri || null,
-      narrative: coin?.description || null,
-      market_cap_usd: coin?.usd_market_cap ?? coin?.market_cap_usd ?? null,
-      price_usd: coin?.price_usd ?? null
+      name: metadata.name || asset.token_info?.symbol || null,
+      symbol: metadata.symbol || asset.token_info?.symbol || null,
+      image_url: normalizeImageUri(links.image || content.files?.find(file => file?.mime?.startsWith("image/"))?.uri || metadata.image || null),
+      metadata_uri: content.json_uri || asset.metadata?.uri || null,
+      narrative: metadata.description || null
     };
   } catch { return null; }
+}
+async function fetchPumpFunImage(mint) {
+  const asset = await fetchHeliusAsset(mint);
+  if (asset?.image_url) return asset.image_url;
+  return asset?.metadata_uri ? await fetchMetadataImage(asset.metadata_uri) : null;
+}
+async function fetchPumpFunCoin(mint) {
+  const asset = await fetchHeliusAsset(mint);
+  if (!asset) return null;
+  if (!asset.image_url && asset.metadata_uri) asset.image_url = await fetchMetadataImage(asset.metadata_uri);
+  if (!asset.narrative && asset.metadata_uri) asset.narrative = await fetchMetadataNarrative(asset.metadata_uri);
+  return asset;
 }
 async function fetchPumpDataPrices(mints) {
   if (!mints.length) return {};
