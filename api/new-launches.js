@@ -96,8 +96,8 @@ async function fetchPumpFunImage(mint) {
 function normalizeImageUri(value) {
   if (typeof value !== "string" || !value.trim()) return null;
   let image = value.trim();
-  if (image.startsWith("ipfs://")) image = "https://ipfs.io/ipfs/" + image.slice(7).replace(/^ipfs\\//, "");
-  else if (image.startsWith("ar://")) image = "https://arweave.net/" + image.slice(5).replace(/^\\//, "");
+  if (image.startsWith("ipfs://")) image = "https://ipfs.io/ipfs/" + image.slice(7).replace(/^ipfs\//, "");
+  else if (image.startsWith("ar://")) image = "https://arweave.net/" + image.slice(5).replace(/^\//, "");
   if (image.startsWith("//")) image = "https:" + image;
   if (image.startsWith("http://")) image = "https://" + image.slice(7);
   if (image.startsWith("data:image/")) return image;
@@ -107,7 +107,7 @@ function normalizeImageUri(value) {
 async function fetchMetadataImage(uri) {
   if (!uri) return null;
   let url = String(uri).trim();
-  if (url.startsWith("ipfs://")) url = "https://ipfs.io/ipfs/" + url.slice(7).replace(/^ipfs\\//, "");
+  if (url.startsWith("ipfs://")) url = "https://ipfs.io/ipfs/" + url.slice(7).replace(/^ipfs\//, "");
   let parsed;
   try { parsed = new URL(url); } catch { return null; }
   const host = parsed.hostname.toLowerCase();
@@ -121,7 +121,7 @@ async function fetchMetadataImage(uri) {
   if (parsed.protocol !== "https:" || !allowed) return null;
 
   const candidates = [parsed.toString()];
-  const ipfsMatch = parsed.pathname.match(/\\/ipfs\\/(.+)$/);
+  const ipfsMatch = parsed.pathname.match(/\/ipfs\/(.+)$/);
   if (ipfsMatch) {
     const path = ipfsMatch[1];
     candidates.push("https://ipfs.io/ipfs/" + path, "https://gateway.pinata.cloud/ipfs/" + path, "https://dweb.link/ipfs/" + path);
