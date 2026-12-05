@@ -2,6 +2,8 @@ import { neon } from "@neondatabase/serverless";
 
 const PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 const CREATE_EVENT_DISCRIMINATOR = Buffer.from("1b72a94ddeeb6376", "hex");
+const heliusBatchCache = new Map();
+const heliusBatchInFlight = new Map();
 const sql = () => {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not configured");
   return neon(process.env.DATABASE_URL);
@@ -221,52 +223,45 @@ function normalizeHeliusAsset(asset) {
 async function fetchHeliusAssets(mints) {
   const rpcUrl = process.env.HELIUS_RPC_URL;
   const unique = [...new Set(mints.filter(Boolean))];
-  if (!unique.length) return {};
-  if (!rpcUrl) { console.warn("KEXIUM Helius metadata: HELIUS_RPC_URL is missing"); return {}; }
-  try {
-    const response = await fetch(rpcUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: "kexium-token-metadata-batch", method: "getAssetBatch", params: { ids: unique } }),
-      signal: AbortSignal.timeout(5000)
-    });
-    if (response.ok) {
-      const payload = await response.json();
-      const assets = Array.isArray(payload?.result) ? payload.result : Array.isArray(payload?.result?.items) ? payload.result.items : [];
-      if (assets.length) {
-        console.info("KEXIUM Helius metadata batch", { requested: unique.length, returned: assets.length, withImages: assets.filter(asset => asset?.content?.links?.image || asset?.content?.metadata?.image).length });
-        const mapped = {};
+  if (!unique.length || !rpcUrl) return {};
+  // Cache identical metadata batches briefly. The browser refreshes feeds often;
+  // without this, each refresh can trigger another burst against Helius.
+  const cacheKey = unique.slice().sort().join(",");
+  const cached = heliusBatchCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 90000) return cached.value;
+  if (heliusBatchInFlight.has(cacheKey)) return heliusBatchInFlight.get(cacheKey);
+  const request = (async () => {
+    let mapped = {};
+    try {
+      const response = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: "kexium-token-metadata-batch", method: "getAssetBatch", params: { ids: unique } }),
+        signal: AbortSignal.timeout(5000)
+      });
+      if (response.status === 429) {
+        console.warn("KEXIUM Helius metadata batch rate-limited; skipping per-token retries");
+      } else if (response.ok) {
+        const payload = await response.json();
+        const assets = Array.isArray(payload?.result) ? payload.result : Array.isArray(payload?.result?.items) ? payload.result.items : [];
         assets.forEach((asset, index) => {
           const mint = asset?.id || unique[index];
           const normalized = normalizeHeliusAsset(asset);
           if (mint && normalized) mapped[mint] = normalized;
         });
-        return mapped;
+        console.info("KEXIUM Helius metadata batch", { requested: unique.length, returned: assets.length, withImages: Object.values(mapped).filter(asset => asset.image_url).length });
+      } else {
+        console.warn("KEXIUM Helius metadata batch HTTP", response.status);
       }
-      console.warn("KEXIUM Helius metadata batch returned no assets", { requested: unique.length, error: payload?.error?.message || null, resultType: typeof payload?.result });
-    } else {
-      console.warn("KEXIUM Helius metadata batch HTTP", response.status);
+    } catch (error) {
+      console.warn("KEXIUM Helius metadata batch failed", error?.message || error);
     }
-  } catch (error) { console.warn("KEXIUM Helius metadata batch failed", error?.message || error); }
-  const mapped = {};
-  for (let i = 0; i < unique.length; i += 5) {
-    await Promise.all(unique.slice(i, i + 5).map(async mint => {
-      try {
-        const response = await fetch(rpcUrl, {
-          method: "POST",
-          headers: { "content-type": "application/json", accept: "application/json" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: "kexium-token-metadata", method: "getAsset", params: { id: mint } }),
-          signal: AbortSignal.timeout(3500)
-        });
-        if (!response.ok) { console.warn("KEXIUM Helius getAsset HTTP", response.status); return; }
-        const payload = await response.json();
-        if (payload?.error) { console.warn("KEXIUM Helius getAsset RPC error", payload.error.message || payload.error.code); return; }
-        const normalized = normalizeHeliusAsset(payload?.result);
-        if (normalized) mapped[mint] = normalized;
-      } catch {}
-    }));
-  }
-  return mapped;
+    heliusBatchCache.set(cacheKey, { at: Date.now(), value: mapped });
+    return mapped;
+  })();
+  heliusBatchInFlight.set(cacheKey, request);
+  try { return await request; }
+  finally { heliusBatchInFlight.delete(cacheKey); }
 }
 async function fetchHeliusAsset(mint) {
   const assets = await fetchHeliusAssets([mint]);
