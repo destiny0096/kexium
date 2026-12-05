@@ -143,3 +143,5 @@ Suggested implementation order:
 - New Launches homepage polling changed from approximately 15 seconds to approximately 5 seconds while that tab is visible. Helius webhook ingestion remains event-driven; the faster poll only reduces the wait to display records already stored by the backend.
 - Verification: all inline homepage JavaScript passed syntax compilation after the change. Production deployment and live browser behavior still require verification.
 - Stability: no API routes or trade.html changes were made.
+
+- Follow-up: the shared visible-tab discovery timer is now 5 seconds, so Trending and New Pairs also refresh on a 5-second timer; New Launches checks its backend every 5 seconds while selected. This is polling cadence, not a guarantee that upstream providers publish changed market data on every request.
