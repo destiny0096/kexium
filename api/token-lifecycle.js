@@ -150,6 +150,15 @@ async function fetchMetadataImage(uri) {
   } catch { return null; }
 }
 
+async function fetchPumpFunImage(mint) {
+  if (!mint) return null;
+  try {
+    const response = await fetch("https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint), { headers: { accept: "application/json", referer: "https://pump.fun/" }, signal: AbortSignal.timeout(2500) });
+    if (!response.ok) return null;
+    const coin = await response.json();
+    return normalizeImageUrl(coin?.image_uri || coin?.imageUri || coin?.image || null);
+  } catch { return null; }
+}
 function normalizeItem(row, category, metrics, metadataImages = {}) {
   const mint = row.mint || row.token_mint;
   const market = metrics[mint] || {};
@@ -203,7 +212,7 @@ export default async function handler(req, res) {
     await Promise.all(imageRows.map(async row => {
       const mint = row.mint || row.token_mint;
       const uri = row.uri || row.metadata_uri || row.metadataUri || row.token_uri;
-      const image = await fetchMetadataImage(uri);
+      const image = await fetchMetadataImage(uri) || await fetchPumpFunImage(mint);
       if (image) metadataImages[mint] = image;
     }));
     const items = selected.map(row => normalizeItem(row, category, metrics, metadataImages));
