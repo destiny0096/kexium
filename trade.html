@@ -126,7 +126,11 @@ async function fetchPairByAddress(address){
  const url=DEX_TOKEN_API+encodeURIComponent(address),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),9000);
  try{
   try{const r=await fetch(url,{cache:'no-store',signal:controller.signal});if(!r.ok)throw new Error('DexScreener market refresh HTTP '+r.status);const j=await r.json(),pairs=Array.isArray(j?.pairs)?j.pairs:[],pair=selectSolanaPair(pairs,LIVE_TOKEN?.pairAddress||null);if(pair)return pair;}
-  catch(e){console.warn('KEXIUM DexScreener refresh unavailable; trying GeckoTerminal:',e);}
+  catch(e){console.warn('KEXIUM DexScreener refresh unavailable; trying alternate token feed:',e);}
+  try{
+   const alt=await fetch('https://api.dexscreener.com/tokens/v1/solana/'+encodeURIComponent(address),{cache:'no-store'});
+   if(alt.ok){const rows=await alt.json(),pair=selectSolanaPair(Array.isArray(rows)?rows:[],LIVE_TOKEN?.pairAddress||null);if(pair)return pair;}
+  }catch(e){console.warn('KEXIUM DexScreener v1 refresh unavailable; trying GeckoTerminal:',e);}
   const fallback=await searchGeckoSolanaPairs(address),pair=selectSolanaPair(fallback,LIVE_TOKEN?.pairAddress||null);
   if(!pair)throw new Error('No live Solana market pair returned for this token.');
   return pair;
@@ -361,6 +365,12 @@ async function loadLiveToken(query,remember=true,automaticRetry=false){
   }catch(e){dexError=e;console.warn('KEXIUM DexScreener search unavailable; trying GeckoTerminal:',e);}
   if(generation!==tokenSelectionGeneration)return;
   let pair=selectSolanaPair(pairs);
+  if(!pair&&isMint){
+   try{
+    const alternate=await fetch('https://api.dexscreener.com/tokens/v1/solana/'+encodeURIComponent(searchTerm),{cache:'no-store'});
+    if(alternate.ok){const rows=await alternate.json();pair=selectSolanaPair(Array.isArray(rows)?rows:[]);}
+   }catch(e){console.warn('KEXIUM DexScreener v1 token lookup failed; trying GeckoTerminal:',e);}
+  }
   if(!pair){
    let geckoPairs=[];
    try{geckoPairs=await searchGeckoSolanaPairs(searchTerm);}catch(e){console.warn('KEXIUM GeckoTerminal token search failed:',e);if(isMint){await showPreMarketToken(searchTerm,q,generation);return;}if(dexError)throw new Error('Both live token search sources failed. DexScreener: '+dexError.message+'; GeckoTerminal: '+e.message);throw new Error('No matching Solana market found. Search by token name, ticker, or mint address. ('+e.message+')');}
