@@ -93,24 +93,66 @@ async function fetchPumpFunImage(mint) {
   } catch { return null; }
 }
 
+function normalizeImageUri(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  let image = value.trim();
+  if (image.startsWith("ipfs://")) image = "https://ipfs.io/ipfs/" + image.slice(7).replace(/^ipfs\\//, "");
+  else if (image.startsWith("ar://")) image = "https://arweave.net/" + image.slice(5).replace(/^\\//, "");
+  if (image.startsWith("//")) image = "https:" + image;
+  if (image.startsWith("http://")) image = "https://" + image.slice(7);
+  if (image.startsWith("data:image/")) return image;
+  try { const parsed = new URL(image); return parsed.protocol === "https:" && !parsed.username && !parsed.password ? parsed.toString() : null; } catch { return null; }
+}
+
 async function fetchMetadataImage(uri) {
   if (!uri) return null;
-  let url = String(uri);
-  if (url.startsWith("ipfs://")) url = "https://ipfs.io/ipfs/" + url.slice(7).replace(/^ipfs\//, "");
+  let url = String(uri).trim();
+  if (url.startsWith("ipfs://")) url = "https://ipfs.io/ipfs/" + url.slice(7).replace(/^ipfs\\//, "");
   let parsed;
   try { parsed = new URL(url); } catch { return null; }
   const host = parsed.hostname.toLowerCase();
-  const allowed = host === "ipfs.io" || host === "arweave.net" || host === "gateway.pinata.cloud" || host === "nftstorage.link" || host === "w3s.link" || host === "j7m.io" || (host === "storage.googleapis.com" && parsed.pathname.startsWith("/pump-fun-metadata/metadata/")) || host.endsWith(".myfilebase.com");
+  const allowed = host === "ipfs.io" || host === "arweave.net" ||
+    host === "gateway.pinata.cloud" || host === "nftstorage.link" ||
+    host === "w3s.link" || host === "j7m.io" ||
+    host === "meta.uxento.io" || host === "m.rapidlaunch.io" ||
+    host === "ipfs.filebase.io" || host === "dweb.link" ||
+    (host === "storage.googleapis.com" && parsed.pathname.startsWith("/pump-fun-metadata/metadata/")) ||
+    host.endsWith(".myfilebase.com");
   if (parsed.protocol !== "https:" || !allowed) return null;
+
+  const candidates = [parsed.toString()];
+  const ipfsMatch = parsed.pathname.match(/\\/ipfs\\/(.+)$/);
+  if (ipfsMatch) {
+    const path = ipfsMatch[1];
+    candidates.push("https://ipfs.io/ipfs/" + path, "https://gateway.pinata.cloud/ipfs/" + path, "https://dweb.link/ipfs/" + path);
+  }
+  const unique = [...new Set(candidates)];
+  const results = await Promise.all(unique.map(async candidate => {
+    try {
+      const response = await fetch(candidate, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4500) });
+      if (!response.ok) return null;
+      const metadata = await response.json();
+      const files = Array.isArray(metadata?.properties?.files) ? metadata.properties.files : [];
+      const image = metadata?.image || metadata?.image_url || metadata?.image_uri ||
+        metadata?.imageUri || metadata?.properties?.image ||
+        files.find(file => /image/i.test(file?.type || ""))?.uri || files[0]?.uri ||
+        metadata?.extensions?.image || null;
+      return normalizeImageUri(image);
+    } catch { return null; }
+  }));
+  return results.find(Boolean) || null;
+}
+
+async function fetchPumpFunImage(mint) {
+  if (!mint) return null;
   try {
-    const response = await fetch(parsed.toString(), { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4000) });
+    const response = await fetch("https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint), {
+      headers: { accept: "application/json", referer: "https://pump.fun/" },
+      signal: AbortSignal.timeout(4500)
+    });
     if (!response.ok) return null;
-    const metadata = await response.json();
-    let image = metadata?.image || metadata?.image_url || metadata?.properties?.files?.[0]?.uri || null;
-    if (typeof image !== "string") return null;
-    if (image.startsWith("ipfs://")) image = "https://ipfs.io/ipfs/" + image.slice(7).replace(/^ipfs\//, "");
-    if (!image.startsWith("https://")) return null;
-    return image;
+    const coin = await response.json();
+    return normalizeImageUri(coin?.image_uri || coin?.imageUri || coin?.image || null);
   } catch { return null; }
 }
 
@@ -122,16 +164,28 @@ function extractTransactions(body) {
 
 export default async function handler(req, res) {
   if (req.method === "GET") {
+    res.setHeader("Cache-Control", "public, max-age=2, s-maxage=5, stale-while-revalidate=10");
     try {
       const limit = Math.min(100, Math.max(1, Number.parseInt(req.query?.limit || "50", 10) || 50));
+      const requestedMint = String(req.query?.mint || "").trim();
+      if (requestedMint && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(requestedMint)) {
+        return res.status(400).json({ success: false, error: "Invalid Solana mint" });
+      }
       const db = sql();
-      const rows = await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches ORDER BY created_at DESC NULLS LAST, discovered_at DESC LIMIT ${limit}`;
+      const selectColumns = "mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address";
+      const rows = requestedMint
+        ? await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches WHERE mint = ${requestedMint} LIMIT 1`
+        : await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches ORDER BY created_at DESC NULLS LAST, discovered_at DESC LIMIT ${limit}`;
       const imageRetryCandidates = rows.filter(row => {
         const checkedAt = row.metadata_checked_at ? new Date(row.metadata_checked_at).getTime() : 0;
         return !row.image_url && row.metadata_uri && Date.now() - checkedAt > 60 * 1000;
-      }).slice(0, 10);
+      }).sort((a, b) => {
+        const aChecked = a.metadata_checked_at ? new Date(a.metadata_checked_at).getTime() : 0;
+        const bChecked = b.metadata_checked_at ? new Date(b.metadata_checked_at).getTime() : 0;
+        return aChecked - bChecked;
+      }).slice(0, requestedMint ? 1 : 10);
       await Promise.all(imageRetryCandidates.map(async row => {
-        const imageUrl = await fetchPumpFunImage(row.mint) || await fetchMetadataImage(row.metadata_uri);
+        const imageUrl = await fetchMetadataImage(row.metadata_uri) || await fetchPumpFunImage(row.mint);
         await db`UPDATE pump_launches SET image_url = ${imageUrl}, metadata_checked_at = NOW() WHERE mint = ${row.mint}`;
         row.image_url = imageUrl;
         row.metadata_checked_at = new Date().toISOString();
@@ -203,9 +257,8 @@ export default async function handler(req, res) {
         for (const launch of foundLaunches.values()) {
           const timestamp = launch.timestamp || (blockTime ? Number(blockTime) : null);
           const createdAt = timestamp ? new Date(timestamp * 1000) : new Date();
-          const imageUrl = await fetchPumpFunImage(launch.mint) || await fetchMetadataImage(launch.uri);
           await db`INSERT INTO pump_launches (mint, name, symbol, metadata_uri, creator, signature, created_at, image_url, metadata_checked_at, source, updated_at)
-            VALUES (${launch.mint}, ${launch.name}, ${launch.symbol}, ${launch.uri}, ${launch.creator}, ${signature}, ${createdAt.toISOString()}, ${imageUrl}, NOW(), 'pumpfun', NOW())
+            VALUES (${launch.mint}, ${launch.name}, ${launch.symbol}, ${launch.uri}, ${launch.creator}, ${signature}, ${createdAt.toISOString()}, NULL, NULL, 'pumpfun', NOW())
             ON CONFLICT (mint) DO UPDATE SET
               name = COALESCE(NULLIF(EXCLUDED.name, ''), pump_launches.name),
               symbol = COALESCE(NULLIF(EXCLUDED.symbol, ''), pump_launches.symbol),
@@ -213,7 +266,7 @@ export default async function handler(req, res) {
               creator = COALESCE(EXCLUDED.creator, pump_launches.creator),
               signature = COALESCE(EXCLUDED.signature, pump_launches.signature),
               image_url = COALESCE(EXCLUDED.image_url, pump_launches.image_url),
-              metadata_checked_at = NOW(),
+              metadata_checked_at = COALESCE(EXCLUDED.metadata_checked_at, pump_launches.metadata_checked_at),
               updated_at = NOW()`;
           processed++;
         }
