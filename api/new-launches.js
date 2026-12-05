@@ -156,7 +156,7 @@ async function fetchMetadataNarrative(uri) {
       const metadata = await response.json();
       const value = metadata?.description ?? metadata?.narrative ?? metadata?.properties?.description ?? metadata?.attributes?.description ?? null;
       if (typeof value === "string") {
-        const clean = value.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
+        const clean = value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
         if (clean) return clean.slice(0, 4000);
       }
     } catch {}
