@@ -118,6 +118,15 @@ async function fetchDexMetrics(mints) {
   return metrics;
 }
 
+function normalizeImageUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const image = value.trim();
+  if (/^https?:\/\//i.test(image)) return image;
+  if (image.startsWith("ipfs://")) return "https://ipfs.io/ipfs/" + image.slice(7).replace(/^ipfs\//, "");
+  if (image.startsWith("ar://")) return "https://arweave.net/" + image.slice(5);
+  return null;
+}
+
 function normalizeItem(row, category, metrics) {
   const mint = row.mint || row.token_mint;
   const market = metrics[mint] || {};
@@ -128,7 +137,7 @@ function normalizeItem(row, category, metrics) {
     name: market.name || row.name || row.symbol || "Unknown token",
     symbol: market.symbol || row.symbol || "TOKEN",
     description: row.description || null,
-    image_url: market.image_url || row.image_url || row.image_uri || row.image || null,
+    image_url: market.image_url || normalizeImageUrl(row.image_url || row.image_uri || row.image),
     created_at: created,
     graduated_at: graduatedAt,
     complete: category === "graduated",
