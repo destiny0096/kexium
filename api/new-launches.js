@@ -129,6 +129,41 @@ async function fetchMetadataImage(uri) {
   return results.find(Boolean) || null;
 }
 
+async function fetchMetadataNarrative(uri) {
+  if (!uri) return null;
+  let url = String(uri).trim();
+  if (url.startsWith("ipfs://")) url = "https://ipfs.io/ipfs/" + url.slice(7).replace(/^ipfs\//, "");
+  let parsed;
+  try { parsed = new URL(url); } catch { return null; }
+  const host = parsed.hostname.toLowerCase();
+  const allowed = host === "ipfs.io" || host === "arweave.net" ||
+    host === "gateway.pinata.cloud" || host === "nftstorage.link" ||
+    host === "w3s.link" || host === "j7m.io" ||
+    host === "meta.uxento.io" || host === "m.rapidlaunch.io" ||
+    host === "goshtek-metadata.bigfatmanwithhair.workers.dev" || host === "cdn.tokencdn.xyz" ||
+    host === "gg.sc" || host === "api.vortexdeployer.com" ||
+    host === "ipfs.filebase.io" || host === "dweb.link" ||
+    (host === "storage.googleapis.com" && parsed.pathname.startsWith("/pump-fun-metadata/metadata/")) ||
+    host.endsWith(".myfilebase.com");
+  if (parsed.protocol !== "https:" || !allowed) return null;
+  const candidates = [parsed.toString()];
+  const ipfsMatch = parsed.pathname.match(/\/ipfs\/(.+)$/);
+  if (ipfsMatch) candidates.push("https://ipfs.io/ipfs/" + ipfsMatch[1], "https://gateway.pinata.cloud/ipfs/" + ipfsMatch[1], "https://dweb.link/ipfs/" + ipfsMatch[1]);
+  for (const candidate of [...new Set(candidates)]) {
+    try {
+      const response = await fetch(candidate, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4500) });
+      if (!response.ok) continue;
+      const metadata = await response.json();
+      const value = metadata?.description ?? metadata?.narrative ?? metadata?.properties?.description ?? metadata?.attributes?.description ?? null;
+      if (typeof value === "string") {
+        const clean = value.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
+        if (clean) return clean.slice(0, 4000);
+      }
+    } catch {}
+  }
+  return null;
+}
+
 async function fetchPumpFunImage(mint) {
   if (!mint) return null;
   try {
@@ -159,7 +194,7 @@ export default async function handler(req, res) {
       }
       const db = sql();
       const rows = requestedMint
-        ? await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches WHERE mint = ${requestedMint} LIMIT 1`
+        ? await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, narrative, narrative_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches WHERE mint = ${requestedMint} LIMIT 1`
         : await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches ORDER BY created_at DESC NULLS LAST, discovered_at DESC LIMIT ${limit}`;
       const imageRetryCandidates = rows.filter(row => {
         const checkedAt = row.metadata_checked_at ? new Date(row.metadata_checked_at).getTime() : 0;
@@ -174,6 +209,20 @@ export default async function handler(req, res) {
         await db`UPDATE pump_launches SET image_url = ${imageUrl}, metadata_checked_at = NOW() WHERE mint = ${row.mint}`;
         row.image_url = imageUrl;
         row.metadata_checked_at = new Date().toISOString();
+      }));
+      const narrativeRetryCandidates = rows.filter(row => {
+        const checkedAt = row.narrative_checked_at ? new Date(row.narrative_checked_at).getTime() : 0;
+        return !row.narrative && row.metadata_uri && Date.now() - checkedAt > 5 * 60 * 1000;
+      }).sort((a, b) => {
+        const aChecked = a.narrative_checked_at ? new Date(a.narrative_checked_at).getTime() : 0;
+        const bChecked = b.narrative_checked_at ? new Date(b.narrative_checked_at).getTime() : 0;
+        return aChecked - bChecked;
+      }).slice(0, requestedMint ? 1 : 10);
+      await Promise.all(narrativeRetryCandidates.map(async row => {
+        const narrative = await fetchMetadataNarrative(row.metadata_uri);
+        await db`UPDATE pump_launches SET narrative = ${narrative}, narrative_checked_at = NOW() WHERE mint = ${row.mint}`;
+        row.narrative = narrative;
+        row.narrative_checked_at = new Date().toISOString();
       }));
       const addresses = rows.map(row => row.mint).filter(Boolean);
       const metrics = {};
