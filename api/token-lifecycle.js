@@ -203,10 +203,7 @@ export default async function handler(req, res) {
     const feeds = await fetchLifecycleFeeds(category);
     const sourceRows = category === "graduated" ? feeds.graduated : feeds.lastChance;
     const selected = sourceRows.slice(0, limit);
-    const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
-    let metrics = {};
-    try { metrics = await fetchDexMetrics(mints); }
-    catch (error) { console.warn("KEXIUM lifecycle market enrichment unavailable:", error?.message || error); }
+    const metrics = {};
     const metadataImages = {};
     const imageRows = selected.filter(row => {
       const mint = row.mint || row.token_mint;
