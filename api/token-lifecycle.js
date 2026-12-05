@@ -162,26 +162,49 @@ async function fetchPumpFunImage(mint) {
     return normalizeImageUrl(coin?.image_uri || coin?.imageUri || coin?.image || null);
   } catch { return null; }
 }
-function normalizeItem(row, category, metrics, metadataImages = {}) {
+
+async function fetchPumpFunCoin(mint) {
+  if (!mint) return null;
+  try {
+    const response = await fetch("https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint), {
+      headers: { accept: "application/json", referer: "https://pump.fun/" },
+      signal: AbortSignal.timeout(2200)
+    });
+    if (!response.ok) return null;
+    const coin = await response.json();
+    return {
+      name: coin?.name || null,
+      symbol: coin?.symbol || null,
+      description: coin?.description || null,
+      image_url: normalizeImageUrl(coin?.image_uri || coin?.imageUri || coin?.image || null),
+      metadata_uri: coin?.metadata_uri || coin?.metadataUri || coin?.uri || null,
+      market_cap_usd: coin?.usd_market_cap ?? coin?.market_cap_usd ?? null,
+      price_usd: coin?.price_usd ?? null,
+      complete: coin?.complete === true
+    };
+  } catch { return null; }
+}
+function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails = {}) {
   const mint = row.mint || row.token_mint;
   const market = metrics[mint] || {};
+  const details = tokenDetails[mint] || {};
   const created = asTimestamp(row.created || row.created_at || row.launch_time);
   const graduatedAt = asTimestamp(row.graduated_at || row.migrated_at || row.completed_at);
   return {
     mint,
-    name: market.name || row.name || row.symbol || "Unknown token",
-    symbol: market.symbol || row.symbol || "TOKEN",
-    description: row.description || null,
-    image_url: market.image_url || metadataImages[mint] || normalizeImageUrl(row.image_url || row.image_uri || row.image),
+    name: market.name || row.name || details.name || row.symbol || "Unknown token",
+    symbol: market.symbol || row.symbol || details.symbol || "TOKEN",
+    description: row.description || details.description || null,
+    image_url: market.image_url || metadataImages[mint] || details.image_url || normalizeImageUrl(row.image_url || row.image_uri || row.image),
     created_at: created,
     graduated_at: graduatedAt,
     complete: category === "graduated",
     graduation_progress: category === "graduated" ? 100 : Number(row._progress),
-    market_cap_usd: market.market_cap_usd ?? row.market_cap_usd ?? row.market_cap ?? row.mc ?? null,
+    market_cap_usd: market.market_cap_usd ?? row.market_cap_usd ?? row.market_cap ?? row.mc ?? details.market_cap_usd ?? null,
     fdv_usd: market.fdv_usd ?? row.fdv_usd ?? row.fdv ?? null,
     liquidity_usd: market.liquidity_usd ?? row.liquidity_usd ?? row.liquidity ?? null,
     volume_24h_usd: market.volume_24h_usd ?? row.volume_24h_usd ?? row.volume_24h ?? row.volume ?? null,
-    price_usd: market.price_usd ?? row.price_usd ?? row.price ?? null,
+    price_usd: market.price_usd ?? row.price_usd ?? row.price ?? details.price_usd ?? null,
     price_change_24h: market.price_change_24h ?? row.price_change_24h ?? row.price_change ?? null,
     dex_id: market.dex_id || (category === "graduated" ? "pumpswap" : "pump.fun"),
     pair_address: market.pair_address || null
@@ -205,18 +228,20 @@ export default async function handler(req, res) {
     const selected = sourceRows.slice(0, limit);
     const metrics = {};
     const metadataImages = {};
-    const imageRows = selected.filter(row => {
+    const tokenDetails = {};
+    const enrichRows = selected.slice(0, 20);
+    await Promise.all(enrichRows.map(async row => {
       const mint = row.mint || row.token_mint;
-      return mint && !metrics[mint]?.image_url && !normalizeImageUrl(row.image_url || row.image_uri || row.image);
-    });
-    await Promise.all(imageRows.map(async row => {
-      const mint = row.mint || row.token_mint;
-      const uri = row.uri || row.metadata_uri || row.metadataUri || row.token_uri;
-      const [metadataImage, pumpFunImage] = await Promise.all([fetchMetadataImage(uri), fetchPumpFunImage(mint)]);
-      const image = metadataImage || pumpFunImage;
-      if (image) metadataImages[mint] = image;
+      if (!mint) return;
+      const coin = await fetchPumpFunCoin(mint);
+      if (coin) tokenDetails[mint] = coin;
+      if (!coin?.image_url && !normalizeImageUrl(row.image_url || row.image_uri || row.image)) {
+        const uri = row.uri || row.metadata_uri || row.metadataUri || row.token_uri || coin?.metadata_uri;
+        const image = await fetchMetadataImage(uri) || await fetchPumpFunImage(mint);
+        if (image) metadataImages[mint] = image;
+      }
     }));
-    const items = selected.map(row => normalizeItem(row, category, metrics, metadataImages));
+    const items = selected.map(row => normalizeItem(row, category, metrics, metadataImages, tokenDetails));
     return res.status(200).json({
       success: true,
       category,
