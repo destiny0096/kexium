@@ -205,31 +205,66 @@ async function fetchPumpDataLaunches() {
     .filter(row => row.created_at)
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
-async function fetchHeliusAsset(mint) {
+function normalizeHeliusAsset(asset) {
+  if (!asset) return null;
+  const content = asset.content || {};
+  const metadata = content.metadata || {};
+  const links = content.links || {};
+  return {
+    name: metadata.name || null,
+    symbol: metadata.symbol || asset.token_info?.symbol || null,
+    image_url: normalizeImageUri(links.image || content.files?.find(file => file?.mime?.startsWith("image/"))?.uri || metadata.image || null),
+    metadata_uri: content.json_uri || asset.metadata?.uri || null,
+    narrative: metadata.description || null
+  };
+}
+async function fetchHeliusAssets(mints) {
   const rpcUrl = process.env.HELIUS_RPC_URL;
-  if (!rpcUrl || !mint) return null;
+  const unique = [...new Set(mints.filter(Boolean))];
+  if (!rpcUrl || !unique.length) return {};
   try {
     const response = await fetch(rpcUrl, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: "kexium-token-metadata", method: "getAsset", params: { id: mint } }),
-      signal: AbortSignal.timeout(3500)
+      body: JSON.stringify({ jsonrpc: "2.0", id: "kexium-token-metadata-batch", method: "getAssetBatch", params: { ids: unique } }),
+      signal: AbortSignal.timeout(5000)
     });
-    if (!response.ok) return null;
-    const payload = await response.json();
-    const asset = payload?.result;
-    if (!asset) return null;
-    const content = asset.content || {};
-    const metadata = content.metadata || {};
-    const links = content.links || {};
-    return {
-      name: metadata.name || asset.token_info?.symbol || null,
-      symbol: metadata.symbol || asset.token_info?.symbol || null,
-      image_url: normalizeImageUri(links.image || content.files?.find(file => file?.mime?.startsWith("image/"))?.uri || metadata.image || null),
-      metadata_uri: content.json_uri || asset.metadata?.uri || null,
-      narrative: metadata.description || null
-    };
-  } catch { return null; }
+    if (response.ok) {
+      const payload = await response.json();
+      const assets = Array.isArray(payload?.result) ? payload.result : Array.isArray(payload?.result?.items) ? payload.result.items : [];
+      if (assets.length) {
+        const mapped = {};
+        assets.forEach((asset, index) => {
+          const mint = asset?.id || unique[index];
+          const normalized = normalizeHeliusAsset(asset);
+          if (mint && normalized) mapped[mint] = normalized;
+        });
+        return mapped;
+      }
+    }
+  } catch {}
+  const mapped = {};
+  for (let i = 0; i < unique.length; i += 5) {
+    await Promise.all(unique.slice(i, i + 5).map(async mint => {
+      try {
+        const response = await fetch(rpcUrl, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: "kexium-token-metadata", method: "getAsset", params: { id: mint } }),
+          signal: AbortSignal.timeout(3500)
+        });
+        if (!response.ok) return;
+        const payload = await response.json();
+        const normalized = normalizeHeliusAsset(payload?.result);
+        if (normalized) mapped[mint] = normalized;
+      } catch {}
+    }));
+  }
+  return mapped;
+}
+async function fetchHeliusAsset(mint) {
+  const assets = await fetchHeliusAssets([mint]);
+  return assets[mint] || null;
 }
 async function fetchPumpFunImage(mint) {
   const asset = await fetchHeliusAsset(mint);
@@ -309,16 +344,15 @@ export default async function handler(req, res) {
       }
       const enrichCandidates = rows.slice(0, 20).filter(row => !row.name || row.name === row.symbol || !row.image_url || row.market_cap_usd == null || row.price_usd == null);
       const pumpPrices = await fetchPumpDataPrices(rows.slice(0, 50).map(row => row.mint).filter(Boolean));
+      const heliusAssets = await fetchHeliusAssets(enrichCandidates.map(row => row.mint));
       await Promise.all(enrichCandidates.map(async row => {
-        const coin = await fetchPumpFunCoin(row.mint);
+        const coin = heliusAssets[row.mint];
         if (!coin) return;
         if (!row.name || row.name === row.symbol) row.name = coin.name || row.name;
         if (!row.symbol || row.symbol === "TOKEN") row.symbol = coin.symbol || row.symbol;
         if (!row.image_url) row.image_url = coin.image_url;
         if (!row.metadata_uri) row.metadata_uri = coin.metadata_uri;
         if (!row.narrative) row.narrative = coin.narrative;
-        if (row.market_cap_usd == null) row.market_cap_usd = coin.market_cap_usd;
-        if (row.price_usd == null) row.price_usd = coin.price_usd;
       }));
       for (const row of rows) {
         const price = pumpPrices[row.mint];
