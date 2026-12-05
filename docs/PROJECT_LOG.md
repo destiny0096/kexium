@@ -186,3 +186,15 @@ Suggested implementation order:
 - New Launches now shows a neutral `0.00%` placeholder when the provider has not reported 24-hour change data. It is grey and carries a tooltip clarifying that the value is not yet reported; real provider changes remain green/red and unchanged.
 - Files changed: `api/new-launches.js`, `index.html`. No changes to webhook event decoding, DB schema, Trending/New Pairs, filters, or `trade.html`.
 - Verification: pending syntax checks and production deployment.
+
+
+
+### 2026-12-05 — New Launches image recovery and pre-market token navigation
+- Expanded metadata image retrieval to support the known Pump.fun metadata hosts observed in live launch records (`meta.uxento.io`, `m.rapidlaunch.io`, `j7m.io`, Filebase IPFS, and existing IPFS/Arweave gateways). The metadata parser now recognises `image`, `image_url`, `image_uri`, `imageUri`, `properties.image`, and image file entries.
+- IPFS metadata requests now try multiple public gateways. Image lookup attempts are rotated by oldest metadata-check time so the first ten failing launches do not permanently starve later rows.
+- Removed image retrieval from the Helius POST path. Launches are stored immediately and image enrichment happens on GET, avoiding slow metadata fetches delaying webhook acknowledgements.
+- Added mint-specific GET support to `/api/new-launches?mint=<address>`, so the Trade page can retrieve the exact New Launch record.
+- Clicking a newly detected token without an indexed live pool now opens a pre-market waiting screen (token name/symbol and available image, automatic retry every 15 seconds, manual retry, Discovery link, and Pump.fun link) instead of a generic “could not load live token” alert. Existing indexed-token trading logic is unchanged.
+- Added short CDN caching to the New Launches GET route and removed browser cache bypass for that feed to reduce repeated function executions.
+- Files changed: `api/new-launches.js`, `index.html`, `trade.html`. No changes to webhook secret, event decoder, database schema, discovery filters, or swap execution.
+- Verification: pending syntax checks, production deployment, and live endpoint checks.
