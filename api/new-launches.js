@@ -21,11 +21,10 @@ function base58Encode(bytes) {
   return "1".repeat(zeros) + encoded;
 }
 
-function decodeCreateEvent(encoded) {
-  let data;
-  try { data = Buffer.from(encoded, "base64"); } catch { return null; }
-  if (data.length < 8 + 4 || !data.subarray(0, 8).equals(CREATE_EVENT_DISCRIMINATOR)) return null;
-  let offset = 8;
+function decodeCreateEventData(data, discriminatorOffset = 0) {
+  const start = discriminatorOffset;
+  if (data.length < start + 12 || !data.subarray(start, start + 8).equals(CREATE_EVENT_DISCRIMINATOR)) return null;
+  let offset = start + 8;
   const readString = () => {
     if (offset + 4 > data.length) throw new Error("short string length");
     const length = data.readUInt32LE(offset); offset += 4;
@@ -38,11 +37,45 @@ function decodeCreateEvent(encoded) {
     const symbol = readString();
     const uri = readString();
     if (offset + 32 > data.length) return null;
-    const mint = base58Encode(data.subarray(offset, offset + 32));
-    return { name, symbol, uri, mint };
+    const mint = base58Encode(data.subarray(offset, offset + 32)); offset += 32;
+    let creator = null, timestamp = null;
+    if (offset + 104 <= data.length) {
+      offset += 64;
+      creator = base58Encode(data.subarray(offset, offset + 32)); offset += 32;
+      timestamp = Number(data.readBigInt64LE(offset));
+    }
+    return { name, symbol, uri, mint, creator, timestamp: Number.isFinite(timestamp) && timestamp > 0 ? timestamp : null };
   } catch { return null; }
 }
 
+function decodeCreateEvent(encoded) {
+  try { return decodeCreateEventData(Buffer.from(encoded, "base64")); } catch { return null; }
+}
+
+function base58Decode(value) {
+  const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let number = 0n;
+  for (const character of value) {
+    const digit = alphabet.indexOf(character);
+    if (digit < 0) throw new Error("invalid base58");
+    number = number * 58n + BigInt(digit);
+  }
+  let hex = number.toString(16);
+  if (hex.length % 2) hex = "0" + hex;
+  const body = number === 0n ? Buffer.alloc(0) : Buffer.from(hex, "hex");
+  let zeros = 0;
+  while (zeros < value.length && value[zeros] === "1") zeros++;
+  return Buffer.concat([Buffer.alloc(zeros), body]);
+}
+
+function decodeCpiCreateEvent(encoded) {
+  try {
+    const data = base58Decode(encoded);
+    const eventInstructionTag = Buffer.from("e445a52e51cb9a1d", "hex");
+    if (data.length < 16 || !data.subarray(0, 8).equals(eventInstructionTag)) return null;
+    return decodeCreateEventData(data, 8);
+  } catch { return null; }
+}
 function extractTransactions(body) {
   if (Array.isArray(body)) return body;
   if (Array.isArray(body?.transactions)) return body.transactions;
@@ -104,18 +137,31 @@ export default async function handler(req, res) {
         const logs = transaction?.meta?.logMessages || transaction?.transaction?.meta?.logMessages || transaction?.logMessages || [];
         const signature = transaction?.signature || transaction?.transaction?.signatures?.[0] || transaction?.transaction?.transaction?.signatures?.[0] || null;
         const blockTime = transaction?.blockTime || transaction?.timestamp || null;
+        const foundLaunches = new Map();
         for (const line of logs) {
-          const match = String(line).match(/^Program data:\s*([A-Za-z0-9+/=]+)$/);
+          const match = String(line).match(/^Program data:\\s*([A-Za-z0-9+/=]+)$/);
           if (!match) continue;
           const launch = decodeCreateEvent(match[1]);
-          if (!launch?.mint) continue;
-          const createdAt = blockTime ? new Date(Number(blockTime) * 1000) : new Date();
-          await db`INSERT INTO pump_launches (mint, name, symbol, metadata_uri, signature, created_at, source, updated_at)
-            VALUES (${launch.mint}, ${launch.name}, ${launch.symbol}, ${launch.uri}, ${signature}, ${createdAt.toISOString()}, 'pumpfun', NOW())
+          if (launch?.mint) foundLaunches.set(launch.mint, launch);
+        }
+        const innerGroups = transaction?.meta?.innerInstructions || transaction?.transaction?.meta?.innerInstructions || [];
+        for (const group of innerGroups) {
+          for (const instruction of group?.instructions || []) {
+            if (typeof instruction?.data !== "string") continue;
+            const launch = decodeCpiCreateEvent(instruction.data);
+            if (launch?.mint) foundLaunches.set(launch.mint, launch);
+          }
+        }
+        for (const launch of foundLaunches.values()) {
+          const timestamp = launch.timestamp || (blockTime ? Number(blockTime) : null);
+          const createdAt = timestamp ? new Date(timestamp * 1000) : new Date();
+          await db`INSERT INTO pump_launches (mint, name, symbol, metadata_uri, creator, signature, created_at, source, updated_at)
+            VALUES (${launch.mint}, ${launch.name}, ${launch.symbol}, ${launch.uri}, ${launch.creator}, ${signature}, ${createdAt.toISOString()}, 'pumpfun', NOW())
             ON CONFLICT (mint) DO UPDATE SET
               name = COALESCE(NULLIF(EXCLUDED.name, ''), pump_launches.name),
               symbol = COALESCE(NULLIF(EXCLUDED.symbol, ''), pump_launches.symbol),
               metadata_uri = COALESCE(NULLIF(EXCLUDED.metadata_uri, ''), pump_launches.metadata_uri),
+              creator = COALESCE(EXCLUDED.creator, pump_launches.creator),
               signature = COALESCE(EXCLUDED.signature, pump_launches.signature),
               updated_at = NOW()`;
           processed++;
