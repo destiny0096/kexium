@@ -1,4 +1,4 @@
-const PUMPDATA = "https://pumpdata.fun/free";
+const PUMPDATA = "https://pumpdata.fun";
 let feedCache = null;
 let feedCacheAt = 0;
 let feedInFlight = null;
