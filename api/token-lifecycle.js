@@ -163,6 +163,35 @@ async function fetchPumpFunImage(mint) {
   } catch { return null; }
 }
 
+
+async function fetchPumpDataPrices(mints) {
+  if (!mints.length) return {};
+  try {
+    const response = await fetch("https://pumpdata.fun/price.json?mints=" + mints.map(encodeURIComponent).join(","), {
+      headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(2500)
+    });
+    if (!response.ok) return {};
+    const payload = await response.json();
+    const values = Array.isArray(payload?.rows) ? payload.rows : Array.isArray(payload?.prices) ? payload.prices : [];
+    const rows = Array.isArray(payload?.columns) && values.length && Array.isArray(values[0])
+      ? values.map(value => Object.fromEntries(payload.columns.map((key, index) => [key, value[index]])))
+      : values;
+    const result = {};
+    rows.forEach((row, index) => {
+      if (Array.isArray(row)) {
+        const mint = mints[index];
+        if (mint) result[mint] = { market_cap_usd: row[1] ?? null, price_usd: row[3] ?? null };
+      } else {
+        const mint = row?.mint || row?.token_mint || mints[index];
+        if (mint) result[mint] = {
+          market_cap_usd: row?.market_cap_usd ?? row?.mcap_usd ?? row?.market_cap ?? null,
+          price_usd: row?.price_usd ?? row?.price ?? null
+        };
+      }
+    });
+    return result;
+  } catch { return {}; }
+}
 async function fetchPumpFunCoin(mint) {
   if (!mint) return null;
   try {
@@ -226,7 +255,7 @@ export default async function handler(req, res) {
     const feeds = await fetchLifecycleFeeds(category);
     const sourceRows = category === "graduated" ? feeds.graduated : feeds.lastChance;
     const selected = sourceRows.slice(0, limit);
-    const metrics = {};
+    const metrics = await fetchPumpDataPrices(selected.map(row => row.mint || row.token_mint).filter(Boolean));
     const metadataImages = {};
     const tokenDetails = {};
     const enrichRows = selected.slice(0, 20);
