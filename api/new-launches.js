@@ -76,6 +76,27 @@ function decodeCpiCreateEvent(encoded) {
     return decodeCreateEventData(data, 8);
   } catch { return null; }
 }
+async function fetchMetadataImage(uri) {
+  if (!uri) return null;
+  let url = String(uri);
+  if (url.startsWith("ipfs://")) url = "https://ipfs.io/ipfs/" + url.slice(7).replace(/^ipfs\//, "");
+  let parsed;
+  try { parsed = new URL(url); } catch { return null; }
+  const host = parsed.hostname.toLowerCase();
+  const allowed = host === "ipfs.io" || host === "arweave.net" || host === "gateway.pinata.cloud" || host === "nftstorage.link" || host === "w3s.link" || host.endsWith(".myfilebase.com");
+  if (parsed.protocol !== "https:" || !allowed) return null;
+  try {
+    const response = await fetch(parsed.toString(), { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4000) });
+    if (!response.ok) return null;
+    const metadata = await response.json();
+    let image = metadata?.image || metadata?.image_url || metadata?.properties?.files?.[0]?.uri || null;
+    if (typeof image !== "string") return null;
+    if (image.startsWith("ipfs://")) image = "https://ipfs.io/ipfs/" + image.slice(7).replace(/^ipfs\//, "");
+    if (!image.startsWith("https://")) return null;
+    return image;
+  } catch { return null; }
+}
+
 function extractTransactions(body) {
   if (Array.isArray(body)) return body;
   if (Array.isArray(body?.transactions)) return body.transactions;
@@ -155,14 +176,16 @@ export default async function handler(req, res) {
         for (const launch of foundLaunches.values()) {
           const timestamp = launch.timestamp || (blockTime ? Number(blockTime) : null);
           const createdAt = timestamp ? new Date(timestamp * 1000) : new Date();
-          await db`INSERT INTO pump_launches (mint, name, symbol, metadata_uri, creator, signature, created_at, source, updated_at)
-            VALUES (${launch.mint}, ${launch.name}, ${launch.symbol}, ${launch.uri}, ${launch.creator}, ${signature}, ${createdAt.toISOString()}, 'pumpfun', NOW())
+          const imageUrl = await fetchMetadataImage(launch.uri);
+          await db`INSERT INTO pump_launches (mint, name, symbol, metadata_uri, creator, signature, created_at, image_url, source, updated_at)
+            VALUES (${launch.mint}, ${launch.name}, ${launch.symbol}, ${launch.uri}, ${launch.creator}, ${signature}, ${createdAt.toISOString()}, ${imageUrl}, 'pumpfun', NOW())
             ON CONFLICT (mint) DO UPDATE SET
               name = COALESCE(NULLIF(EXCLUDED.name, ''), pump_launches.name),
               symbol = COALESCE(NULLIF(EXCLUDED.symbol, ''), pump_launches.symbol),
               metadata_uri = COALESCE(NULLIF(EXCLUDED.metadata_uri, ''), pump_launches.metadata_uri),
               creator = COALESCE(EXCLUDED.creator, pump_launches.creator),
               signature = COALESCE(EXCLUDED.signature, pump_launches.signature),
+              image_url = COALESCE(EXCLUDED.image_url, pump_launches.image_url),
               updated_at = NOW()`;
           processed++;
         }
