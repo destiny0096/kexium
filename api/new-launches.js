@@ -203,7 +203,7 @@ export default async function handler(req, res) {
         const aChecked = a.metadata_checked_at ? new Date(a.metadata_checked_at).getTime() : 0;
         const bChecked = b.metadata_checked_at ? new Date(b.metadata_checked_at).getTime() : 0;
         return aChecked - bChecked;
-      }).slice(0, requestedMint ? 1 : 10);
+      }).slice(0, requestedMint ? 1 : 3);
       const imageRetryWork = Promise.all(imageRetryCandidates.map(async row => {
         const imageUrl = await fetchMetadataImage(row.metadata_uri) || await fetchPumpFunImage(row.mint);
         await db`UPDATE pump_launches SET image_url = ${imageUrl}, metadata_checked_at = NOW() WHERE mint = ${row.mint}`;
@@ -217,7 +217,7 @@ export default async function handler(req, res) {
         const aChecked = a.narrative_checked_at ? new Date(a.narrative_checked_at).getTime() : 0;
         const bChecked = b.narrative_checked_at ? new Date(b.narrative_checked_at).getTime() : 0;
         return aChecked - bChecked;
-      }).slice(0, requestedMint ? 1 : 10);
+      }).slice(0, requestedMint ? 1 : 3);
       const narrativeRetryWork = Promise.all(narrativeRetryCandidates.map(async row => {
         const narrative = await fetchMetadataNarrative(row.metadata_uri);
         await db`UPDATE pump_launches SET narrative = ${narrative}, narrative_checked_at = NOW() WHERE mint = ${row.mint}`;
@@ -227,11 +227,14 @@ export default async function handler(req, res) {
       await Promise.all([imageRetryWork, narrativeRetryWork]);
       const addresses = rows.map(row => row.mint).filter(Boolean);
       const metrics = {};
-      for (let i = 0; i < addresses.length; i += 30) {
-        const batch = addresses.slice(i, i + 30);
+      const metricBatches = [];
+      for (let i = 0; i < addresses.length; i += 30) metricBatches.push(addresses.slice(i, i + 30));
+      await Promise.all(metricBatches.map(async batch => {
         try {
-          const response = await fetch("https://api.dexscreener.com/tokens/v1/solana/" + batch.map(encodeURIComponent).join(","), { headers: { accept: "application/json" }, cache: "no-store" });
-          if (!response.ok) continue;
+          const response = await fetch("https://api.dexscreener.com/tokens/v1/solana/" + batch.map(encodeURIComponent).join(","), {
+            headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(3000)
+          });
+          if (!response.ok) return;
           const pairs = await response.json();
           for (const pair of Array.isArray(pairs) ? pairs : []) {
             const mint = pair.baseToken?.address;
@@ -253,7 +256,7 @@ export default async function handler(req, res) {
         } catch (error) {
           console.warn("KEXIUM launch market enrichment failed:", error?.message || error);
         }
-      }
+      }));
       const items = rows.map(row => { const market = metrics[row.mint] || {}; return { ...row, ...market, image_url: market.image_url || row.image_url || null }; });
       return res.status(200).json({ success: true, source: "pumpfun", items });
     } catch (error) {
