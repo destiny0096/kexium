@@ -342,6 +342,39 @@ async function fetchPumpDataPrices(mints) {
   } catch { return {}; }
 }
 
+async function fetchGeckoTerminalMetrics(mints) {
+  const unique = [...new Set(mints.filter(Boolean))].slice(0, 20);
+  const results = {};
+  // GeckoTerminal is a secondary enrichment source only; Pump.fun remains the
+  // launch feed and existing New Pairs/Trending sources are untouched.
+  for (let offset = 0; offset < unique.length; offset += 5) {
+    await Promise.all(unique.slice(offset, offset + 5).map(async mint => {
+      try {
+        const response = await fetch("https://api.geckoterminal.com/api/v2/networks/solana/tokens/" +
+          encodeURIComponent(mint) + "/pools?page=1", {
+          headers: { accept: "application/json" },
+          signal: AbortSignal.timeout(3500)
+        });
+        if (!response.ok) return;
+        const payload = await response.json();
+        const pools = Array.isArray(payload?.data) ? payload.data : [];
+        const pool = pools.map(item => item?.attributes || {}).filter(item => item.reserve_in_usd != null)
+          .sort((a, b) => Number(b.reserve_in_usd || 0) - Number(a.reserve_in_usd || 0))[0];
+        if (!pool) return;
+        results[mint] = {
+          price_usd: pool.base_token_price_usd ?? null,
+          market_cap_usd: pool.market_cap_usd ?? null,
+          fdv_usd: pool.fdv_usd ?? null,
+          liquidity_usd: pool.reserve_in_usd ?? null,
+          volume_24h_usd: pool.volume_usd?.h24 ?? null,
+          price_change_24h: pool.price_change_percentage?.h24 ?? null
+        };
+      } catch {}
+    }));
+  }
+  return results;
+}
+
 function extractTransactions(body) {
   if (Array.isArray(body)) return body;
   if (Array.isArray(body?.transactions)) return body.transactions;
@@ -377,28 +410,49 @@ export default async function handler(req, res) {
       }
       const enrichCandidates = rows.slice(0, 20).filter(row => !row.name || row.name === row.symbol || !row.image_url || row.market_cap_usd == null || row.price_usd == null);
       const pumpPrices = await fetchPumpDataPrices(rows.slice(0, 50).map(row => row.mint).filter(Boolean));
+      const geckoCandidates = rows.slice(0, 20).filter(row =>
+        row.price_usd == null || row.market_cap_usd == null || row.fdv_usd == null ||
+        row.liquidity_usd == null || row.volume_24h_usd == null
+      );
+      const geckoMetrics = await fetchGeckoTerminalMetrics(geckoCandidates.map(row => row.mint));
       const heliusAssets = await fetchHeliusAssets(enrichCandidates.map(row => row.mint));
       await Promise.all(enrichCandidates.map(async row => {
         const coin = heliusAssets[row.mint];
         if (!coin) return;
-        if (!row.name || row.name === row.symbol) row.name = coin.name || row.name;
+        if (!row.name || row.name === row.symbol || /^unknown token$/i.test(row.name)) row.name = coin.name || row.name;
         if (!row.symbol || row.symbol === "TOKEN") row.symbol = coin.symbol || row.symbol;
         if (!row.image_url) row.image_url = coin.image_url;
         if (!row.metadata_uri) row.metadata_uri = coin.metadata_uri;
         if (!row.narrative) row.narrative = coin.narrative;
       }));
-      const pageCandidates = enrichCandidates.filter(row => !row.image_url && !row.metadata_uri).slice(0, 20);
+      // A metadata URI does not guarantee its JSON image is reachable. Always
+      // inspect the Pump.fun token page for rows still missing an avatar.
+      const pageCandidates = rows.filter(row => !row.image_url).slice(0, 20);
       await Promise.all(pageCandidates.map(async row => {
         const coin = await fetchPumpFunPageCoin(row.mint);
-        if (!coin) return;
-        row.image_url = row.image_url || coin.image_url;
-        row.metadata_uri = row.metadata_uri || coin.metadata_uri;
+        if (coin) {
+          row.image_url = row.image_url || coin.image_url;
+          row.metadata_uri = row.metadata_uri || coin.metadata_uri;
+        }
+        if (!row.image_url && row.metadata_uri) {
+          row.image_url = await fetchMetadataImage(row.metadata_uri);
+        }
       }));
       for (const row of rows) {
         const price = pumpPrices[row.mint];
-        if (!price) continue;
-        if (row.market_cap_usd == null) row.market_cap_usd = price.market_cap_usd;
-        if (row.price_usd == null) row.price_usd = price.price_usd;
+        const market = geckoMetrics[row.mint];
+        if (price) {
+          if (row.market_cap_usd == null) row.market_cap_usd = price.market_cap_usd;
+          if (row.price_usd == null) row.price_usd = price.price_usd;
+        }
+        if (market) {
+          if (row.price_usd == null) row.price_usd = market.price_usd;
+          if (row.market_cap_usd == null) row.market_cap_usd = market.market_cap_usd;
+          if (row.fdv_usd == null) row.fdv_usd = market.fdv_usd;
+          if (row.liquidity_usd == null) row.liquidity_usd = market.liquidity_usd;
+          if (row.volume_24h_usd == null) row.volume_24h_usd = market.volume_24h_usd;
+          if (row.price_change_24h == null) row.price_change_24h = market.price_change_24h;
+        }
       }
       const imageRetryCandidates = rows.filter(row => {
         const checkedAt = row.metadata_checked_at ? new Date(row.metadata_checked_at).getTime() : 0;
