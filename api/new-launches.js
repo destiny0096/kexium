@@ -203,6 +203,56 @@ async function fetchPumpFunImage(mint) {
   } catch { return null; }
 }
 
+async function fetchPumpFunCoin(mint) {
+  if (!mint) return null;
+  try {
+    const response = await fetch("https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint), {
+      headers: { accept: "application/json", referer: "https://pump.fun/" },
+      signal: AbortSignal.timeout(2200)
+    });
+    if (!response.ok) return null;
+    const coin = await response.json();
+    return {
+      name: coin?.name || null, symbol: coin?.symbol || null,
+      image_url: normalizeImageUri(coin?.image_uri || coin?.imageUri || coin?.image || null),
+      metadata_uri: coin?.metadata_uri || coin?.metadataUri || coin?.uri || null,
+      narrative: coin?.description || null,
+      market_cap_usd: coin?.usd_market_cap ?? coin?.market_cap_usd ?? null,
+      price_usd: coin?.price_usd ?? null
+    };
+  } catch { return null; }
+}
+async function fetchPumpDataPrices(mints) {
+  if (!mints.length) return {};
+  try {
+    const response = await fetch("https://pumpdata.fun/price.json?mints=" + mints.map(encodeURIComponent).join(","), {
+      headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(2500)
+    });
+    if (!response.ok) return {};
+    const payload = await response.json();
+    const rows = rowsFromLaunchPayload(payload);
+    const result = {};
+    for (const row of rows) {
+      const mint = row?.mint || row?.token_mint;
+      if (mint) result[mint] = {
+        market_cap_usd: row.market_cap_usd ?? row.mcap_usd ?? row.market_cap ?? null,
+        price_usd: row.price_usd ?? row.price ?? null
+      };
+    }
+    if (Array.isArray(payload?.prices) && Array.isArray(payload?.columns)) {
+      payload.prices.forEach((values, index) => {
+        const row = Array.isArray(values) ? Object.fromEntries(payload.columns.map((key, i) => [key, values[i]])) : values;
+        const mint = row?.mint || mints[index];
+        if (mint) result[mint] = {
+          market_cap_usd: row.market_cap_usd ?? row.mcap_usd ?? row.market_cap ?? null,
+          price_usd: row.price_usd ?? row.price ?? null
+        };
+      });
+    }
+    return result;
+  } catch { return {}; }
+}
+
 function extractTransactions(body) {
   if (Array.isArray(body)) return body;
   if (Array.isArray(body?.transactions)) return body.transactions;
@@ -235,6 +285,25 @@ export default async function handler(req, res) {
           }
           rows = [...merged.values()].sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0)).slice(0, limit);
         } catch (backupError) { console.warn("KEXIUM PumpData launch backup unavailable:", backupError?.message || backupError); }
+      }
+      const enrichCandidates = rows.slice(0, 20).filter(row => !row.name || row.name === row.symbol || !row.image_url || row.market_cap_usd == null || row.price_usd == null);
+      const pumpPrices = await fetchPumpDataPrices(rows.slice(0, 50).map(row => row.mint).filter(Boolean));
+      await Promise.all(enrichCandidates.map(async row => {
+        const coin = await fetchPumpFunCoin(row.mint);
+        if (!coin) return;
+        if (!row.name || row.name === row.symbol) row.name = coin.name || row.name;
+        if (!row.symbol || row.symbol === "TOKEN") row.symbol = coin.symbol || row.symbol;
+        if (!row.image_url) row.image_url = coin.image_url;
+        if (!row.metadata_uri) row.metadata_uri = coin.metadata_uri;
+        if (!row.narrative) row.narrative = coin.narrative;
+        if (row.market_cap_usd == null) row.market_cap_usd = coin.market_cap_usd;
+        if (row.price_usd == null) row.price_usd = coin.price_usd;
+      }));
+      for (const row of rows) {
+        const price = pumpPrices[row.mint];
+        if (!price) continue;
+        if (row.market_cap_usd == null) row.market_cap_usd = price.market_cap_usd;
+        if (row.price_usd == null) row.price_usd = price.price_usd;
       }
       const imageRetryCandidates = rows.filter(row => {
         const checkedAt = row.metadata_checked_at ? new Date(row.metadata_checked_at).getTime() : 0;
