@@ -198,3 +198,7 @@ Suggested implementation order:
 - Added short CDN caching to the New Launches GET route and removed browser cache bypass for that feed to reduce repeated function executions.
 - Files changed: `api/new-launches.js`, `index.html`, `trade.html`. No changes to webhook secret, event decoder, database schema, discovery filters, or swap execution.
 - Verification: pending syntax checks, production deployment, and live endpoint checks.
+
+
+- Post-deployment validation found and corrected a duplicate top-level Pump.fun image helper declaration in the API ES module (the duplicate was tolerated by a sloppy-mode syntax check but prevented module initialization in Vercel's strict ES-module runtime). The pre-market fallback also now appears if GeckoTerminal itself errors while searching a mint, not only when it returns an empty list.
+- Final verification: API and all three Trade page inline scripts pass syntax checks; production deployment and API smoke tests pending.
