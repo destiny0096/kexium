@@ -53,12 +53,13 @@ async function fetchLifecycleFeeds() {
       fetchJson(PUMPDATA + "/launches/since.json?t=" + (now - 600))
     ]);
     const graduated = rowsFrom(graduatedPayload, ["graduations", "events", "items"])
-      .filter(row => row && (row.mint || row.token_mint));
+      .filter(row => row && (row.mint || row.token_mint))
+      .sort((a, b) => timestampValue(b.graduated_at || b.migrated_at || b.created || b.created_at) - timestampValue(a.graduated_at || a.migrated_at || a.created || a.created_at));
     const launches = rowsFrom(launchesPayload, ["launches", "events", "items"])
       .filter(row => row && (row.mint || row.token_mint));
     const recent = launches
       .filter(row => row.migrated_at == null && row.curve != null && Number.isFinite(Number(row.curve)))
-      .sort((a, b) => Number(b.created || b.created_at || 0) - Number(a.created || a.created_at || 0))
+      .sort((a, b) => timestampValue(b.created || b.created_at || b.launch_time) - timestampValue(a.created || a.created_at || a.launch_time))
       .slice(0, 60);
     const lastChance = recent
       .map(row => ({ ...row, _progress: Number(row.curve) * 100 }))
