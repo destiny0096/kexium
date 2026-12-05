@@ -204,7 +204,7 @@ async function loadLifecycleTokens(category,force=false){
       const result=await response.json();
       if(!result.success||!Array.isArray(result.items))throw new Error(result.error||'Lifecycle feed unavailable');
       lifecycleCache.set(category,result.items);lifecycleFetchedAt.set(category,Date.now());
-      if(discoveryCategory===category)renderLifecycleTokens(result.items,category);
+      if(discoveryCategory===category){if(!result.items.length&&result.scanning)discoveryState('Checking Pump.fun launches…','KEXIUM is verifying stored launch records. Verified results will appear as the scan progresses.');else renderLifecycleTokens(result.items,category)}
     }catch(error){console.warn('KEXIUM '+category+' feed unavailable:',error);if(discoveryCategory===category&&!cached)discoveryState('Feed temporarily unavailable','KEXIUM could not retrieve verified Pump.fun lifecycle data. Please try again shortly.')}
     finally{lifecycleRequests.delete(category)}
   })();
