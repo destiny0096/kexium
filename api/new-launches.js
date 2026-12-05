@@ -175,7 +175,7 @@ function normalizeLaunchTimestamp(value) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 async function fetchPumpDataLaunches() {
-  const since = Math.floor(Date.now() / 1000) - 86400;
+  const since = Math.floor(Date.now() / 1000) - 600;
   const response = await fetch("https://pumpdata.fun/launches/since.json?t=" + since, { headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(4500) });
   if (!response.ok) throw new Error("PumpData launch backup returned HTTP " + response.status);
   const payload = await response.json();
@@ -226,7 +226,13 @@ export default async function handler(req, res) {
         try {
           const backupRows = await fetchPumpDataLaunches();
           const merged = new Map(backupRows.map(row => [row.mint, row]));
-          for (const row of rows) merged.set(row.mint, { ...merged.get(row.mint), ...row });
+          for (const row of rows) {
+            const combined = { ...(merged.get(row.mint) || {}) };
+            for (const [key, value] of Object.entries(row)) {
+              if (value !== null && value !== undefined && value !== "") combined[key] = value;
+            }
+            merged.set(row.mint, combined);
+          }
           rows = [...merged.values()].sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0)).slice(0, limit);
         } catch (backupError) { console.warn("KEXIUM PumpData launch backup unavailable:", backupError?.message || backupError); }
       }
@@ -259,39 +265,15 @@ export default async function handler(req, res) {
         row.narrative_checked_at = new Date().toISOString();
       }));
       await Promise.all([imageRetryWork, narrativeRetryWork]);
-      const addresses = rows.map(row => row.mint).filter(Boolean);
-      const metrics = {};
-      const metricBatches = [];
-      for (let i = 0; i < addresses.length; i += 30) metricBatches.push(addresses.slice(i, i + 30));
-      await Promise.all(metricBatches.map(async batch => {
-        try {
-          const response = await fetch("https://api.dexscreener.com/tokens/v1/solana/" + batch.map(encodeURIComponent).join(","), {
-            headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(3000)
-          });
-          if (!response.ok) return;
-          const pairs = await response.json();
-          for (const pair of Array.isArray(pairs) ? pairs : []) {
-            const mint = pair.baseToken?.address;
-            if (!mint) continue;
-            const candidate = {
-              market_cap_usd: pair.marketCap ?? null,
-              fdv_usd: pair.fdv ?? null,
-              liquidity_usd: pair.liquidity?.usd ?? null,
-              volume_24h_usd: pair.volume?.h24 ?? null,
-              price_usd: pair.priceUsd ?? null,
-              image_url: pair.info?.imageUrl ?? null,
-              dex_id: pair.dexId ?? null,
-              pair_address: pair.pairAddress ?? null,
-              price_change_24h: pair.priceChange?.h24 ?? null
-            };
-            const current = metrics[mint];
-            if (!current || Number(candidate.liquidity_usd || 0) > Number(current.liquidity_usd || 0)) metrics[mint] = candidate;
-          }
-        } catch (error) {
-          console.warn("KEXIUM launch market enrichment failed:", error?.message || error);
-        }
+      const items = rows.map(row => ({
+        ...row,
+        image_url: row.image_url || null,
+        market_cap_usd: row.market_cap_usd ?? null,
+        fdv_usd: row.fdv_usd ?? null,
+        liquidity_usd: row.liquidity_usd ?? null,
+        volume_24h_usd: row.volume_24h_usd ?? null,
+        price_usd: row.price_usd ?? null
       }));
-      const items = rows.map(row => { const market = metrics[row.mint] || {}; return { ...row, ...market, image_url: market.image_url || row.image_url || null }; });
       return res.status(200).json({ success: true, source: "pumpfun", items });
     } catch (error) {
       console.error("KEXIUM new launches read failed:", error);
