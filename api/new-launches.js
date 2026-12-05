@@ -226,7 +226,7 @@ export default async function handler(req, res) {
         const blockTime = transaction?.blockTime || transaction?.timestamp || null;
         const foundLaunches = new Map();
         for (const line of logs) {
-          const match = String(line).match(/^Program data:\\s*([A-Za-z0-9+/=]+)$/);
+          const match = String(line).trim().match(/^Program data:\s*([A-Za-z0-9+/=]+)$/);
           if (!match) continue;
           const launch = decodeCreateEvent(match[1]);
           if (launch?.mint) foundLaunches.set(launch.mint, launch);
@@ -256,10 +256,11 @@ export default async function handler(req, res) {
           processed++;
         }
       }
+      console.info("KEXIUM Helius webhook processed", { received: transactions.length, launchesProcessed: processed });
       return res.status(200).json({ success: true, received: transactions.length, launchesProcessed: processed, program: PUMP_PROGRAM_ID });
     } catch (error) {
       console.error("KEXIUM Helius webhook processing failed:", error);
-      return res.status(200).json({ success: false, accepted: true });
+      return res.status(500).json({ success: false, error: "Webhook processing failed" });
     }
   }
 
