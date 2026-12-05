@@ -160,3 +160,14 @@ Suggested implementation order:
 - Change is display-only; it does not alter launch timestamps, webhook ingestion, database records, polling, or market feeds.
 - Commit: `f6657b48c75f7bc97b378e9c8b1a002002511e14`.
 - Token identity fields are sourced from Pump.fun's on-chain CreateEvent metadata; the homepage does not hard-code a `Token info` label. The UI fallback for a missing symbol is `TOKEN`.
+
+
+### 2026-12-05 — New Launches card polish and image fallback repair
+- New Launches now displays the token name only when its name and ticker are identical; distinct tickers remain visible beside the name.
+- Separated the Pump.fun source badge from the launch age so the label no longer visually runs into the token title.
+- The sort dropdown now labels its default as “Default — feed order”. This means KEXIUM keeps the category's normal feed ordering unless the user selects a custom sort.
+- Fixed launch API enrichment so a missing DexScreener image cannot overwrite an image already saved from token metadata.
+- Metadata image lookup retries missing images after 10 minutes rather than waiting 6 hours, allowing newly indexed metadata to appear sooner. Image availability still depends on the creator's metadata URI and image being reachable; symbol initials remain the fallback.
+- Files changed: index.html, api/new-launches.js. No changes to trade.html, webhook configuration, database schema, or launch ingestion event decoding.
+- Commits: homepage `af9946620e9d1bd76bf9e5dcab2bba9edba1850c`; API `649d07e1d8becadfb8e2fbaf8bddca54608d669e`.
+- Validation: pending production deployment and live verification.
