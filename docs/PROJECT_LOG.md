@@ -171,3 +171,5 @@ Suggested implementation order:
 - Files changed: index.html, api/new-launches.js. No changes to trade.html, webhook configuration, database schema, or launch ingestion event decoding.
 - Commits: homepage `af9946620e9d1bd76bf9e5dcab2bba9edba1850c`; API `649d07e1d8becadfb8e2fbaf8bddca54608d669e`.
 - Validation: pending production deployment and live verification.
+
+- Follow-up validation: homepage inline JavaScript syntax passed after a small avatar fallback expression correction (commit `524da5626b7193ba17f163fa4af7b742900c58d1`). API route syntax check: passed. Trade page SHA: `40694261701be3bf4a44b01b108b0bd7264b8a67`.
