@@ -175,3 +175,14 @@ Suggested implementation order:
 - Follow-up validation: homepage inline JavaScript syntax passed after a small avatar fallback expression correction (commit `524da5626b7193ba17f163fa4af7b742900c58d1`). API route syntax check: passed. Trade page SHA: `40694261701be3bf4a44b01b108b0bd7264b8a67`.
 
 - Production verification: homepage commit `524da5626b7193ba17f163fa4af7b742900c58d1` reached Vercel `READY` and carries the `kexium-nine.vercel.app` production alias. Homepage inline JS and API route syntax checks passed. The preserved `trade.html` blob SHA is `40694261701be3bf4a44b01b108b0bd7264b8a67` (unchanged).
+
+
+
+### 2026-12-05 — New Launches profile images and missing change display
+- Investigated recent production launch records. Recent rows had valid metadata URIs but image_url remained null; some metadata URIs use the j7m.io gateway, which was not in the API's metadata-host allowlist. Other records may depend on Pump.fun's own token image index or may not have a creator-supplied image.
+- Added a server-side fallback to Pump.fun's documented `frontend-api-v3.pump.fun/coins-v2/{mint}` endpoint to retrieve `image_uri`, then fall back to the launch metadata JSON. This endpoint is called only for missing images and is server-side (not from the browser).
+- Added j7m.io metadata support and narrowly scoped support for Pump.fun's legacy Google Cloud Storage metadata path.
+- Missing image retries are now eligible after 60 seconds (instead of 10 minutes), with a maximum of 10 retry candidates per API request to bound work. Creator metadata with no image or an unavailable image still cannot produce a real profile picture.
+- New Launches now shows a neutral `0.00%` placeholder when the provider has not reported 24-hour change data. It is grey and carries a tooltip clarifying that the value is not yet reported; real provider changes remain green/red and unchanged.
+- Files changed: `api/new-launches.js`, `index.html`. No changes to webhook event decoding, DB schema, Trending/New Pairs, filters, or `trade.html`.
+- Verification: pending syntax checks and production deployment.
