@@ -154,3 +154,9 @@ Suggested implementation order:
 - Reorganised the filter panel into Token, Market Cap & FDV, Liquidity & Volume, and Age & Performance groups, with responsive mobile layout.
 - Reset action is explicitly scoped to the current tab.
 - Verification: homepage inline JavaScript passed syntax compilation; four filter groups present; production deployment for commit `8ae7a371179b0c8033f15d84ca0f1cbe3c91e6ac` reached READY. `trade.html` blob SHA remains unchanged from the preserved baseline.
+
+### 2026-12-05 — New Launches age precision
+- Updated the homepage launch-age formatter to show seconds (`Xs ago`) for launches younger than one minute, then minutes, hours, and days as before.
+- Change is display-only; it does not alter launch timestamps, webhook ingestion, database records, polling, or market feeds.
+- Commit: `f6657b48c75f7bc97b378e9c8b1a002002511e14`.
+- Token identity fields are sourced from Pump.fun's on-chain CreateEvent metadata; the homepage does not hard-code a `Token info` label. The UI fallback for a missing symbol is `TOKEN`.
