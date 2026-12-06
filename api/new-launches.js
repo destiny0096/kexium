@@ -2,6 +2,11 @@ import { neon } from "@neondatabase/serverless";
 
 const PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 const METEORA_DBC_PROGRAM_ID = "dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN";
+const RAYDIUM_LAUNCHLAB_PROGRAM_ID = "LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj";
+const RAYDIUM_LAUNCHLAB_INITIALIZE_DISCRIMINATORS = new Set([
+  "4399af27da102620", // initialize_v2
+  "25be7ede2c9aab11"  // initialize_with_token_2022
+]);
 const METEORA_DBC_INITIALIZE_DISCRIMINATORS = new Set([
   "8c55d7b06636684f", // initialize_virtual_pool_with_spl_token
   "a976334e916edc9b", // initialize_virtual_pool_with_token2022
@@ -477,6 +482,36 @@ function instructionAccountKey(account, accountKeys) {
   if (typeof account === "number" && Number.isInteger(account)) return rawAccountKey(accountKeys[account]);
   return rawAccountKey(account);
 }
+function findRaydiumLaunchLabLaunches(transaction) {
+  const tx = transaction?.transaction?.transaction || transaction?.transaction || transaction;
+  const message = tx?.message || {};
+  const accountKeys = message.accountKeys || tx?.accountKeys || [];
+  const groups = [
+    { instructions: message.instructions || tx?.instructions || [] },
+    ...(transaction?.meta?.innerInstructions || transaction?.transaction?.meta?.innerInstructions || [])
+  ];
+  const found = new Map();
+  for (const group of groups) {
+    for (const ix of group?.instructions || []) {
+      const programId = ix?.programId || instructionAccountKey(ix?.programIdIndex, accountKeys);
+      if (programId !== RAYDIUM_LAUNCHLAB_PROGRAM_ID || typeof ix?.data !== "string") continue;
+      let data;
+      try { data = base58Decode(ix.data); } catch { continue; }
+      if (data.length < 8) continue;
+      const discriminator = data.subarray(0, 8).toString("hex");
+      // The legacy initialize instruction is intentionally excluded: Raydium
+      // documents it as disabled. Only current launch instructions are indexed.
+      if (!RAYDIUM_LAUNCHLAB_INITIALIZE_DISCRIMINATORS.has(discriminator)) continue;
+      const accounts = Array.isArray(ix.accounts) ? ix.accounts : [];
+      const mint = instructionAccountKey(accounts[6], accountKeys);
+      const creator = instructionAccountKey(accounts[1], accountKeys);
+      if (!mint || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) continue;
+      found.set(mint, { mint, creator, source: "raydium-launchlab" });
+    }
+  }
+  return [...found.values()];
+}
+
 function findMeteoraDbcLaunches(transaction) {
   const tx = transaction?.transaction?.transaction || transaction?.transaction || transaction;
   const message = tx?.message || {};
@@ -687,6 +722,15 @@ export default async function handler(req, res) {
             source: "meteora-dbc"
           });
         }
+        for (const launch of findRaydiumLaunchLabLaunches(transaction)) {
+          foundLaunches.set(launch.mint, {
+            ...launch,
+            name: "Unknown token",
+            symbol: "TOKEN",
+            uri: null,
+            timestamp: Number.isFinite(blockTimestamp) && blockTimestamp > 0 ? blockTimestamp : null
+          });
+        }
         for (const line of logs) {
           const match = String(line).trim().match(/^Program data:\s*([A-Za-z0-9+/=]+)$/);
           if (!match) continue;
@@ -704,7 +748,7 @@ export default async function handler(req, res) {
         for (const launch of foundLaunches.values()) {
           const timestamp = launch.timestamp || (blockTime ? Number(blockTime) : null);
           const createdAt = timestamp ? new Date(timestamp * 1000) : new Date();
-          const launchSource = launch.source === "meteora-dbc" ? "meteora-dbc" : "pumpfun";
+          const launchSource = launch.source === "meteora-dbc" ? "meteora-dbc" : launch.source === "raydium-launchlab" ? "raydium-launchlab" : "pumpfun";
           await db`INSERT INTO pump_launches (mint, name, symbol, metadata_uri, creator, signature, created_at, image_url, metadata_checked_at, source, updated_at)
             VALUES (${launch.mint}, ${launch.name}, ${launch.symbol}, ${launch.uri}, ${launch.creator}, ${signature}, ${createdAt.toISOString()}, NULL, NULL, ${launchSource}, NOW())
             ON CONFLICT (mint) DO UPDATE SET
@@ -721,7 +765,7 @@ export default async function handler(req, res) {
         }
       }
       console.info("KEXIUM Helius webhook processed", { received: transactions.length, launchesProcessed: processed });
-      return res.status(200).json({ success: true, received: transactions.length, launchesProcessed: processed, programs: [PUMP_PROGRAM_ID, METEORA_DBC_PROGRAM_ID] });
+      return res.status(200).json({ success: true, received: transactions.length, launchesProcessed: processed, programs: [PUMP_PROGRAM_ID, METEORA_DBC_PROGRAM_ID, RAYDIUM_LAUNCHLAB_PROGRAM_ID] });
     } catch (error) {
       console.error("KEXIUM Helius webhook processing failed:", error);
       return res.status(500).json({ success: false, error: "Webhook processing failed" });
