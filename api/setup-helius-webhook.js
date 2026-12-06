@@ -1,4 +1,7 @@
 const PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
+const METEORA_DBC_PROGRAM_ID = "dbcij3LWUppWqq96dh6gJWwBifmcGfLS5B5D4DuSMaqN";
+const RAYDIUM_LAUNCHLAB_PROGRAM_ID = "LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj";
+const LAUNCHPAD_PROGRAMS = [PUMP_PROGRAM_ID, METEORA_DBC_PROGRAM_ID, RAYDIUM_LAUNCHLAB_PROGRAM_ID];
 
 export default async function handler(req, res) {
   if (req.method !== "GET") {
@@ -21,14 +24,30 @@ export default async function handler(req, res) {
     if (existingResponse.ok) {
       const existing = await existingResponse.json();
       const found = (Array.isArray(existing) ? existing : existing?.webhooks || []).find(item => item.webhookURL === webhookURL);
-      if (found) return res.status(200).json({ success: true, alreadyConfigured: true, webhookURL, webhookID: found.webhookID || found.id || null });
+      if (found) {
+        const webhookID = found.webhookID || found.id;
+        const updateResponse = await fetch(endpoint + "/" + encodeURIComponent(webhookID), {
+          method: "PUT",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({
+            webhookURL,
+            accountAddresses: LAUNCHPAD_PROGRAMS,
+            transactionTypes: ["ANY"],
+            webhookType: "raw",
+            authHeader
+          })
+        });
+        const updated = await updateResponse.json().catch(() => ({}));
+        if (!updateResponse.ok) return res.status(updateResponse.status).json({ success: false, error: "Could not update existing Helius webhook", helius: updated });
+        return res.status(200).json({ success: true, alreadyConfigured: true, updated: true, webhookURL, webhookID, programs: LAUNCHPAD_PROGRAMS });
+      }
     }
     const response = await fetch(endpoint, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({
         webhookURL,
-        accountAddresses: [PUMP_PROGRAM_ID],
+        accountAddresses: LAUNCHPAD_PROGRAMS,
         transactionTypes: ["ANY"],
         webhookType: "raw",
         authHeader
@@ -36,7 +55,7 @@ export default async function handler(req, res) {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) return res.status(response.status).json({ success: false, helius: result });
-    return res.status(200).json({ success: true, webhookURL, webhook: result });
+    return res.status(200).json({ success: true, webhookURL, webhook: result, programs: LAUNCHPAD_PROGRAMS });
   } catch (error) {
     console.error("KEXIUM Helius webhook setup failed:", error);
     return res.status(502).json({ success: false, error: "Could not contact Helius" });
