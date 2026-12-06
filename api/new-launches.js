@@ -254,7 +254,7 @@ async function fetchRaydiumLaunchLabLaunches() {
     console.info("KEXIUM Raydium LaunchLab list", { received: candidates.length, envelope: Object.keys(payload || {}) });
     return candidates.map(coin => {
       const mint = coin?.mint || coin?.mintAddress || coin?.tokenMint || coin?.baseMint || coin?.address;
-      const createdAt = normalizeLaunchTimestamp(coin?.createdAt || coin?.created_at || coin?.createTime || coin?.launchTime || coin?.timestamp);
+      const createdAt = normalizeLaunchTimestamp(coin?.createdAt || coin?.createAt || coin?.created_at || coin?.createTime || coin?.createTimestamp || coin?.create_timestamp || coin?.launchTime || coin?.startTime || coin?.timestamp);
       if (!mint || !createdAt) return null;
       return {
         mint,
@@ -473,7 +473,7 @@ async function fetchPumpFunCoinMetrics(mints) {
             creator: coin.creator || null,
             price_usd: number(coin.price_usd) ?? impliedPrice,
             market_cap_usd: marketCap,
-            fdv_usd: number(coin.fdv_usd),
+            fdv_usd: number(coin.fdv_usd) ?? (supplyTokens > 0 ? marketCap : null),
             liquidity_usd: number(coin.canonical_pool_liquidity_usd ?? coin.liquidity_usd),
             volume_24h_usd: number(coin.volume_24h_usd ?? coin.volume_24h)
           };
