@@ -225,7 +225,7 @@ async function fetchPumpDataLaunches() {
 
 async function fetchRaydiumLaunchLabLaunches() {
   try {
-    const response = await fetch("https://launch-mint-v1.raydium.io/launch/get/list?size=50&sort=createdAt&order=desc", {
+    const response = await fetch("https://launch-mint-v1.raydium.io/get/list?sort=new&size=50", {
       headers: { accept: "application/json", "user-agent": "Mozilla/5.0 KEXIUM/1.0" },
       cache: "no-store",
       signal: AbortSignal.timeout(4500)
@@ -509,10 +509,20 @@ function instructionAccountKey(account, accountKeys) {
   if (typeof account === "number" && Number.isInteger(account)) return rawAccountKey(accountKeys[account]);
   return rawAccountKey(account);
 }
+function resolvedTransactionAccountKeys(transaction, tx, message) {
+  const meta = transaction?.meta || transaction?.transaction?.meta || tx?.meta || {};
+  const staticKeys = message?.accountKeys || tx?.accountKeys || [];
+  const loaded = meta?.loadedAddresses || {};
+  return [
+    ...staticKeys,
+    ...(Array.isArray(loaded.writable) ? loaded.writable : []),
+    ...(Array.isArray(loaded.readonly) ? loaded.readonly : [])
+  ];
+}
 function findRaydiumLaunchLabLaunches(transaction) {
   const tx = transaction?.transaction?.transaction || transaction?.transaction || transaction;
   const message = tx?.message || {};
-  const accountKeys = message.accountKeys || tx?.accountKeys || [];
+  const accountKeys = resolvedTransactionAccountKeys(transaction, tx, message);
   const groups = [
     { instructions: message.instructions || tx?.instructions || [] },
     ...(transaction?.meta?.innerInstructions || transaction?.transaction?.meta?.innerInstructions || [])
@@ -542,7 +552,7 @@ function findRaydiumLaunchLabLaunches(transaction) {
 function findMeteoraDbcLaunches(transaction) {
   const tx = transaction?.transaction?.transaction || transaction?.transaction || transaction;
   const message = tx?.message || {};
-  const accountKeys = message.accountKeys || tx?.accountKeys || [];
+  const accountKeys = resolvedTransactionAccountKeys(transaction, tx, message);
   const groups = [
     { instructions: message.instructions || tx?.instructions || [] },
     ...(transaction?.meta?.innerInstructions || transaction?.transaction?.meta?.innerInstructions || [])
@@ -645,7 +655,7 @@ export default async function handler(req, res) {
       }));
       // A metadata URI does not guarantee its JSON image is reachable. Always
       // inspect the Pump.fun token page for rows still missing an avatar.
-      const pageCandidates = rows.filter(row => !row.image_url).slice(0, 20);
+      const pageCandidates = rows.filter(row => !row.image_url && (!row.source || row.source === "pumpfun" || row.source === "pumpdata-create-events")).slice(0, 20);
       await Promise.all(pageCandidates.map(async row => {
         const coin = await fetchPumpFunPageCoin(row.mint);
         if (coin) {
