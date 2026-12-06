@@ -477,26 +477,47 @@ export default async function handler(req, res) {
         ? await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, narrative, narrative_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches WHERE mint = ${requestedMint} LIMIT 1`
         : await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, narrative, narrative_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches ORDER BY created_at DESC NULLS LAST, discovered_at DESC LIMIT ${limit}`;
       if (!requestedMint) {
-        try {
-          const backupRows = await fetchPumpDataLaunches();
-          const merged = new Map(backupRows.map(row => [row.mint, row]));
-          for (const row of rows) {
-            const combined = { ...(merged.get(row.mint) || {}) };
-            for (const [key, value] of Object.entries(row)) {
-              if (value !== null && value !== undefined && value !== "") combined[key] = value;
-            }
-            merged.set(row.mint, combined);
+        // Keep launchpad sources independent: one provider failing must never
+        // prevent another provider (or the database cache) from rendering.
+        const [pumpResult, raydiumResult] = await Promise.allSettled([
+          fetchPumpDataLaunches(),
+          fetchRaydiumLaunchLabLaunches()
+        ]);
+        const merged = new Map();
+        if (pumpResult.status === "fulfilled") {
+          for (const row of pumpResult.value) merged.set(row.mint, row);
+        } else {
+          console.warn("KEXIUM PumpData launch backup unavailable:", pumpResult.reason?.message || pumpResult.reason);
+        }
+        // Database rows are authoritative for already-known Pump.fun records.
+        for (const row of rows) {
+          const combined = { ...(merged.get(row.mint) || {}) };
+          for (const [key, value] of Object.entries(row)) {
+            if (value !== null && value !== undefined && value !== "") combined[key] = value;
           }
-          const raydiumRows = await fetchRaydiumLaunchLabLaunches();
-          for (const row of raydiumRows) {
-            if (!merged.has(row.mint)) merged.set(row.mint, row);
+          merged.set(row.mint, combined);
+        }
+        if (raydiumResult.status === "fulfilled") {
+          for (const row of raydiumResult.value) {
+            const existing = merged.get(row.mint);
+            if (!existing) merged.set(row.mint, row);
             else {
-              const existing = merged.get(row.mint);
-              if (!existing.image_url && row.image_url) existing.image_url = row.image_url;
+              // Preserve known values while filling gaps from the launchpad API.
+              for (const [key, value] of Object.entries(row)) {
+                if ((existing[key] === null || existing[key] === undefined || existing[key] === "") &&
+                    value !== null && value !== undefined && value !== "") existing[key] = value;
+              }
+              existing.launchpad = existing.launchpad || row.launchpad;
+              existing.source = existing.source || row.source;
             }
           }
-          rows = [...merged.values()].sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0)).slice(0, limit);
-        } catch (backupError) { console.warn("KEXIUM PumpData launch backup unavailable:", backupError?.message || backupError); }
+        } else {
+          console.warn("KEXIUM Raydium LaunchLab feed unavailable:", raydiumResult.reason?.message || raydiumResult.reason);
+        }
+        rows = [...merged.values()]
+          .filter(row => row?.mint && row?.created_at)
+          .sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0))
+          .slice(0, limit);
       }
       const enrichCandidates = rows.slice(0, 20).filter(row => !row.name || row.name === row.symbol || !row.image_url || row.market_cap_usd == null || row.price_usd == null);
       const pumpPrices = await fetchPumpDataPrices(rows.slice(0, 50).map(row => row.mint).filter(Boolean));
