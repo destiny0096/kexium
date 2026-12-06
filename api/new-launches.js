@@ -707,17 +707,20 @@ export default async function handler(req, res) {
       const launchpadCandidates = rows.slice(0, 30).filter(row => !isPumpLaunch(row) && isStale(row) &&
         (!row.name || row.name === row.symbol || !row.image_url || !row.metadata_uri));
       const pumpPrices = await fetchPumpDataPrices(rows.slice(0, 50).map(row => row.mint).filter(Boolean));
+      const dexCandidates = rows.slice(0, 30).filter(row => isStale(row) &&
+        (row.price_usd == null || row.market_cap_usd == null || row.fdv_usd == null ||
+        row.liquidity_usd == null || row.volume_24h_usd == null));
       const [pumpCoinMetrics, dexMetrics] = await Promise.all([
         fetchPumpFunCoinMetrics(pumpCandidates.map(row => row.mint)),
-        fetchDexScreenerMetrics(rows.slice(0, 30).filter(row => isStale(row) &&
-          (row.price_usd == null || row.market_cap_usd == null || row.fdv_usd == null ||
-          row.liquidity_usd == null || row.volume_24h_usd == null)
-        ).map(row => row.mint))
+        fetchDexScreenerMetrics(dexCandidates.map(row => row.mint))
       ]);
       // Helius is now reserved for non-Pump launchpads. Pump.fun's own coin
       // endpoint supplies Pump metadata and avoids repeatedly hitting the
       // rate-limited Helius metadata batch for every Pump.fun card.
       const heliusAssets = await fetchHeliusAssets(launchpadCandidates.slice(0, 10).map(row => row.mint));
+      // Persist the last enrichment attempt only for rows actually queried;
+      // otherwise frequent UI polling would keep resetting the retry timer.
+      const enrichmentAttemptedMints = new Set([...pumpCandidates, ...launchpadCandidates, ...dexCandidates].map(row => row.mint));
       await Promise.all(launchpadCandidates.map(async row => {
         const coin = heliusAssets[row.mint];
         if (!coin) return;
@@ -828,7 +831,7 @@ export default async function handler(req, res) {
           liquidity_usd = COALESCE(${row.liquidity_usd ?? null}, liquidity_usd),
           volume_24h_usd = COALESCE(${row.volume_24h_usd ?? null}, volume_24h_usd),
           price_usd = COALESCE(${row.price_usd ?? null}, price_usd),
-          updated_at = NOW()
+          updated_at = CASE WHEN ${enrichmentAttemptedMints.has(row.mint)} THEN NOW() ELSE updated_at END
           WHERE mint = ${row.mint}`;
       }));
       const items = rows.map(row => ({
