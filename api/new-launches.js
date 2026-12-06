@@ -702,16 +702,16 @@ export default async function handler(req, res) {
       const isPumpLaunch = row => !row.source || row.source === "pumpfun" || row.source === "pumpdata-create-events";
       const nowMs = Date.now();
       const isStale = row => !row.updated_at || nowMs - new Date(row.updated_at).getTime() > 30000;
-      const pumpCandidates = rows.slice(0, 30).filter(row => isPumpLaunch(row) &&
-        ((!row.name || row.name === row.symbol || !row.image_url || row.market_cap_usd == null || row.price_usd == null) || isStale(row)));
-      const launchpadCandidates = rows.slice(0, 30).filter(row => !isPumpLaunch(row) &&
-        ((!row.name || row.name === row.symbol || !row.image_url || !row.metadata_uri) || isStale(row)));
+      const pumpCandidates = rows.slice(0, 30).filter(row => isPumpLaunch(row) && isStale(row) &&
+        (!row.name || row.name === row.symbol || !row.image_url || row.market_cap_usd == null || row.price_usd == null));
+      const launchpadCandidates = rows.slice(0, 30).filter(row => !isPumpLaunch(row) && isStale(row) &&
+        (!row.name || row.name === row.symbol || !row.image_url || !row.metadata_uri));
       const pumpPrices = await fetchPumpDataPrices(rows.slice(0, 50).map(row => row.mint).filter(Boolean));
       const [pumpCoinMetrics, dexMetrics] = await Promise.all([
         fetchPumpFunCoinMetrics(pumpCandidates.map(row => row.mint)),
-        fetchDexScreenerMetrics(rows.slice(0, 30).filter(row =>
-          row.price_usd == null || row.market_cap_usd == null || row.fdv_usd == null ||
-          row.liquidity_usd == null || row.volume_24h_usd == null || isStale(row)
+        fetchDexScreenerMetrics(rows.slice(0, 30).filter(row => isStale(row) &&
+          (row.price_usd == null || row.market_cap_usd == null || row.fdv_usd == null ||
+          row.liquidity_usd == null || row.volume_24h_usd == null)
         ).map(row => row.mint))
       ]);
       // Helius is now reserved for non-Pump launchpads. Pump.fun's own coin
