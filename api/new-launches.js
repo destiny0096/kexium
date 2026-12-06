@@ -13,8 +13,12 @@ const METEORA_DBC_INITIALIZE_DISCRIMINATORS = new Set([
   "b60de9b12a918702"  // initialize_virtual_pool_with_token2022_transfer_hook
 ]);
 const CREATE_EVENT_DISCRIMINATOR = Buffer.from("1b72a94ddeeb6376", "hex");
-const heliusBatchCache = new Map();
+// Cache individual assets rather than whole batches: the launch list changes
+// on every refresh, but most mints repeat. This prevents each poll from
+// requesting the same metadata again and reduces pressure on free RPC tiers.
+const heliusAssetCache = new Map();
 const heliusBatchInFlight = new Map();
+let heliusRateLimitedUntil = 0;
 const sql = () => {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not configured");
   return neon(process.env.DATABASE_URL);
@@ -278,43 +282,66 @@ async function fetchHeliusAssets(mints) {
   const rpcUrl = process.env.HELIUS_RPC_URL;
   const unique = [...new Set(mints.filter(Boolean))];
   if (!unique.length || !rpcUrl) return {};
-  // Cache identical metadata batches briefly. The browser refreshes feeds often;
-  // without this, each refresh can trigger another burst against Helius.
-  const cacheKey = unique.slice().sort().join(",");
-  const cached = heliusBatchCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < 90000) return cached.value;
-  if (heliusBatchInFlight.has(cacheKey)) return heliusBatchInFlight.get(cacheKey);
+
+  const now = Date.now();
+  const mapped = {};
+  const missing = [];
+  for (const mint of unique) {
+    const cached = heliusAssetCache.get(mint);
+    if (cached && now - cached.at < cached.ttl) {
+      if (cached.value) mapped[mint] = cached.value;
+    } else {
+      missing.push(mint);
+    }
+  }
+  if (!missing.length || now < heliusRateLimitedUntil) return mapped;
+
+  // Cache per mint, not per exact batch. Newly launched tokens can change the
+  // batch key on every poll; per-mint caching avoids re-requesting older mints.
+  const cacheKey = missing.slice().sort().join(",");
+  if (heliusBatchInFlight.has(cacheKey)) {
+    return { ...mapped, ...(await heliusBatchInFlight.get(cacheKey)) };
+  }
   const request = (async () => {
-    let mapped = {};
+    const fetched = {};
     try {
       const response = await fetch(rpcUrl, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: "kexium-token-metadata-batch", method: "getAssetBatch", params: { ids: unique } }),
+        body: JSON.stringify({ jsonrpc: "2.0", id: "kexium-token-metadata-batch", method: "getAssetBatch", params: { ids: missing } }),
         signal: AbortSignal.timeout(5000)
       });
       if (response.status === 429) {
-        console.warn("KEXIUM Helius metadata batch rate-limited; skipping per-token retries");
+        const retryAfter = Number(response.headers.get("retry-after"));
+        heliusRateLimitedUntil = Date.now() + (Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 60000);
+        console.warn("KEXIUM Helius metadata rate-limited; cooling down before the next batch");
       } else if (response.ok) {
         const payload = await response.json();
         const assets = Array.isArray(payload?.result) ? payload.result : Array.isArray(payload?.result?.items) ? payload.result.items : [];
         assets.forEach((asset, index) => {
-          const mint = asset?.id || unique[index];
+          const mint = asset?.id || missing[index];
           const normalized = normalizeHeliusAsset(asset);
-          if (mint && normalized) mapped[mint] = normalized;
+          if (mint && normalized) {
+            fetched[mint] = normalized;
+            heliusAssetCache.set(mint, { at: Date.now(), ttl: 5 * 60 * 1000, value: normalized });
+          }
         });
-        console.info("KEXIUM Helius metadata batch", { requested: unique.length, returned: assets.length, withImages: Object.values(mapped).filter(asset => asset.image_url).length });
+        // Briefly cache absent assets too, so a partial provider response does
+        // not cause the same missing metadata to be requested on every refresh.
+        for (const mint of missing) {
+          if (!heliusAssetCache.has(mint)) heliusAssetCache.set(mint, { at: Date.now(), ttl: 45000, value: null });
+        }
+        console.info("KEXIUM Helius metadata batch", { requested: missing.length, returned: assets.length, withImages: Object.values(fetched).filter(asset => asset.image_url).length });
       } else {
         console.warn("KEXIUM Helius metadata batch HTTP", response.status);
       }
     } catch (error) {
       console.warn("KEXIUM Helius metadata batch failed", error?.message || error);
     }
-    heliusBatchCache.set(cacheKey, { at: Date.now(), value: mapped });
-    return mapped;
+    return fetched;
   })();
   heliusBatchInFlight.set(cacheKey, request);
-  try { return await request; }
+  try { return { ...mapped, ...(await request) }; }
   finally { heliusBatchInFlight.delete(cacheKey); }
 }
 async function fetchHeliusAsset(mint) {
