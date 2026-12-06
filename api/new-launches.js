@@ -1,6 +1,12 @@
 import { neon } from "@neondatabase/serverless";
 
 const PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
+const METEORA_DBC_PROGRAM_ID = "dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN";
+const METEORA_DBC_INITIALIZE_DISCRIMINATORS = new Set([
+  "8c55d7b06636684f", // initialize_virtual_pool_with_spl_token
+  "a976334e916edc9b", // initialize_virtual_pool_with_token2022
+  "b60de9b12a918702"  // initialize_virtual_pool_with_token2022_transfer_hook
+]);
 const CREATE_EVENT_DISCRIMINATOR = Buffer.from("1b72a94ddeeb6376", "hex");
 const heliusBatchCache = new Map();
 const heliusBatchInFlight = new Map();
@@ -463,6 +469,42 @@ function extractTransactions(body) {
   return body ? [body] : [];
 }
 
+function rawAccountKey(value) {
+  if (typeof value === "string") return value;
+  return value?.pubkey || value?.toString?.() || null;
+}
+function instructionAccountKey(account, accountKeys) {
+  if (typeof account === "number" && Number.isInteger(account)) return rawAccountKey(accountKeys[account]);
+  return rawAccountKey(account);
+}
+function findMeteoraDbcLaunches(transaction) {
+  const tx = transaction?.transaction?.transaction || transaction?.transaction || transaction;
+  const message = tx?.message || {};
+  const accountKeys = message.accountKeys || tx?.accountKeys || [];
+  const groups = [
+    { instructions: message.instructions || tx?.instructions || [] },
+    ...(transaction?.meta?.innerInstructions || transaction?.transaction?.meta?.innerInstructions || [])
+  ];
+  const found = new Map();
+  for (const group of groups) {
+    for (const ix of group?.instructions || []) {
+      const programId = ix?.programId || instructionAccountKey(ix?.programIdIndex, accountKeys);
+      if (programId !== METEORA_DBC_PROGRAM_ID || typeof ix?.data !== "string") continue;
+      let data;
+      try { data = base58Decode(ix.data); } catch { continue; }
+      if (data.length < 8) continue;
+      const discriminator = data.subarray(0, 8).toString("hex");
+      if (!METEORA_DBC_INITIALIZE_DISCRIMINATORS.has(discriminator)) continue;
+      const accounts = Array.isArray(ix.accounts) ? ix.accounts : [];
+      const mint = instructionAccountKey(accounts[3], accountKeys);
+      const creator = instructionAccountKey(accounts[2], accountKeys);
+      if (!mint || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) continue;
+      found.set(mint, { mint, creator });
+    }
+  }
+  return [...found.values()];
+}
+
 export default async function handler(req, res) {
   if (req.method === "GET") {
     res.setHeader("Cache-Control", "public, max-age=1, s-maxage=2, stale-while-revalidate=4");
@@ -474,8 +516,8 @@ export default async function handler(req, res) {
       }
       const db = sql();
       let rows = requestedMint
-        ? await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, narrative, narrative_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches WHERE mint = ${requestedMint} LIMIT 1`
-        : await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, narrative, narrative_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address FROM pump_launches ORDER BY created_at DESC NULLS LAST, discovered_at DESC LIMIT ${limit}`;
+        ? await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, narrative, narrative_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address, source FROM pump_launches WHERE mint = ${requestedMint} LIMIT 1`
+        : await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, narrative, narrative_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address, source FROM pump_launches ORDER BY created_at DESC NULLS LAST, discovered_at DESC LIMIT ${limit}`;
       if (!requestedMint) {
         // Keep launchpad sources independent: one provider failing must never
         // prevent another provider (or the database cache) from rendering.
@@ -634,6 +676,17 @@ export default async function handler(req, res) {
         const signature = transaction?.signature || transaction?.transaction?.signatures?.[0] || transaction?.transaction?.transaction?.signatures?.[0] || null;
         const blockTime = transaction?.blockTime || transaction?.timestamp || null;
         const foundLaunches = new Map();
+        const blockTimestamp = blockTime ? Number(blockTime) : null;
+        for (const launch of findMeteoraDbcLaunches(transaction)) {
+          foundLaunches.set(launch.mint, {
+            ...launch,
+            name: "Unknown token",
+            symbol: "TOKEN",
+            uri: null,
+            timestamp: Number.isFinite(blockTimestamp) && blockTimestamp > 0 ? blockTimestamp : null,
+            source: "meteora-dbc"
+          });
+        }
         for (const line of logs) {
           const match = String(line).trim().match(/^Program data:\s*([A-Za-z0-9+/=]+)$/);
           if (!match) continue;
@@ -651,14 +704,16 @@ export default async function handler(req, res) {
         for (const launch of foundLaunches.values()) {
           const timestamp = launch.timestamp || (blockTime ? Number(blockTime) : null);
           const createdAt = timestamp ? new Date(timestamp * 1000) : new Date();
+          const launchSource = launch.source === "meteora-dbc" ? "meteora-dbc" : "pumpfun";
           await db`INSERT INTO pump_launches (mint, name, symbol, metadata_uri, creator, signature, created_at, image_url, metadata_checked_at, source, updated_at)
-            VALUES (${launch.mint}, ${launch.name}, ${launch.symbol}, ${launch.uri}, ${launch.creator}, ${signature}, ${createdAt.toISOString()}, NULL, NULL, 'pumpfun', NOW())
+            VALUES (${launch.mint}, ${launch.name}, ${launch.symbol}, ${launch.uri}, ${launch.creator}, ${signature}, ${createdAt.toISOString()}, NULL, NULL, ${launchSource}, NOW())
             ON CONFLICT (mint) DO UPDATE SET
-              name = COALESCE(NULLIF(EXCLUDED.name, ''), pump_launches.name),
-              symbol = COALESCE(NULLIF(EXCLUDED.symbol, ''), pump_launches.symbol),
+              name = CASE WHEN pump_launches.name IS NULL OR pump_launches.name = '' OR pump_launches.name = 'Unknown token' THEN EXCLUDED.name ELSE pump_launches.name END,
+              symbol = CASE WHEN pump_launches.symbol IS NULL OR pump_launches.symbol = '' OR pump_launches.symbol = 'TOKEN' THEN EXCLUDED.symbol ELSE pump_launches.symbol END,
               metadata_uri = COALESCE(NULLIF(EXCLUDED.metadata_uri, ''), pump_launches.metadata_uri),
               creator = COALESCE(EXCLUDED.creator, pump_launches.creator),
               signature = COALESCE(EXCLUDED.signature, pump_launches.signature),
+              source = CASE WHEN EXCLUDED.source = 'meteora-dbc' THEN EXCLUDED.source ELSE pump_launches.source END,
               image_url = COALESCE(EXCLUDED.image_url, pump_launches.image_url),
               metadata_checked_at = COALESCE(EXCLUDED.metadata_checked_at, pump_launches.metadata_checked_at),
               updated_at = NOW()`;
@@ -666,7 +721,7 @@ export default async function handler(req, res) {
         }
       }
       console.info("KEXIUM Helius webhook processed", { received: transactions.length, launchesProcessed: processed });
-      return res.status(200).json({ success: true, received: transactions.length, launchesProcessed: processed, program: PUMP_PROGRAM_ID });
+      return res.status(200).json({ success: true, received: transactions.length, launchesProcessed: processed, programs: [PUMP_PROGRAM_ID, METEORA_DBC_PROGRAM_ID] });
     } catch (error) {
       console.error("KEXIUM Helius webhook processing failed:", error);
       return res.status(500).json({ success: false, error: "Webhook processing failed" });
