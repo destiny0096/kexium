@@ -207,6 +207,49 @@ async function fetchPumpDataLaunches() {
     .filter(row => row.created_at)
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
+
+async function fetchRaydiumLaunchLabLaunches() {
+  try {
+    const response = await fetch("https://launch-mint-v1.raydium.io/launch/get/list?size=50&sort=createdAt&order=desc", {
+      headers: { accept: "application/json", "user-agent": "Mozilla/5.0 KEXIUM/1.0" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(4500)
+    });
+    if (!response.ok) throw new Error("Raydium LaunchLab returned HTTP " + response.status);
+    const payload = await response.json();
+    const body = payload?.data ?? payload;
+    const candidates = Array.isArray(body) ? body :
+      Array.isArray(body?.rows) ? body.rows :
+      Array.isArray(body?.list) ? body.list :
+      Array.isArray(body?.items) ? body.items :
+      Array.isArray(body?.data) ? body.data : [];
+    return candidates.map(coin => {
+      const mint = coin?.mint || coin?.mintAddress || coin?.tokenMint || coin?.baseMint || coin?.address;
+      const createdAt = normalizeLaunchTimestamp(coin?.createdAt || coin?.created_at || coin?.createTime || coin?.launchTime || coin?.timestamp);
+      if (!mint || !createdAt) return null;
+      return {
+        mint,
+        name: coin?.name || coin?.tokenName || coin?.baseToken?.name || "Unknown token",
+        symbol: coin?.symbol || coin?.ticker || coin?.tokenSymbol || coin?.baseToken?.symbol || "TOKEN",
+        metadata_uri: coin?.uri || coin?.metadataUri || coin?.metadata_uri || null,
+        image_url: normalizeImageUri(coin?.logoURI || coin?.logoUrl || coin?.imageUrl || coin?.image || coin?.icon || null),
+        creator: coin?.creator || coin?.owner || null,
+        created_at: createdAt,
+        market_cap_usd: coin?.marketCap || coin?.market_cap_usd || coin?.marketCapUsd || null,
+        fdv_usd: coin?.fdv || coin?.fdv_usd || null,
+        liquidity_usd: coin?.liquidity || coin?.liquidity_usd || null,
+        volume_24h_usd: coin?.volume24h || coin?.volume_24h_usd || null,
+        price_usd: coin?.price || coin?.price_usd || null,
+        source: "raydium-launchlab",
+        launchpad: "Raydium LaunchLab"
+      };
+    }).filter(Boolean).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  } catch (error) {
+    console.warn("KEXIUM Raydium LaunchLab feed unavailable:", error?.message || error);
+    return [];
+  }
+}
+
 function normalizeHeliusAsset(asset) {
   if (!asset) return null;
   const content = asset.content || {};
@@ -443,6 +486,14 @@ export default async function handler(req, res) {
               if (value !== null && value !== undefined && value !== "") combined[key] = value;
             }
             merged.set(row.mint, combined);
+          }
+          const raydiumRows = await fetchRaydiumLaunchLabLaunches();
+          for (const row of raydiumRows) {
+            if (!merged.has(row.mint)) merged.set(row.mint, row);
+            else {
+              const existing = merged.get(row.mint);
+              if (!existing.image_url && row.image_url) existing.image_url = row.image_url;
+            }
           }
           rows = [...merged.values()].sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0)).slice(0, limit);
         } catch (backupError) { console.warn("KEXIUM PumpData launch backup unavailable:", backupError?.message || backupError); }
