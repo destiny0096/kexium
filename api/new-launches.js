@@ -337,6 +337,50 @@ async function fetchPumpDataPrices(mints) {
   } catch { return {}; }
 }
 
+const pumpCoinMetricsCache = new Map();
+async function fetchPumpFunCoinMetrics(mints) {
+  const unique = [...new Set(mints.filter(Boolean))].slice(0, 15);
+  const results = {};
+  const pending = unique.filter(mint => {
+    const cached = pumpCoinMetricsCache.get(mint);
+    if (cached && Date.now() - cached.at < 15000) {
+      results[mint] = cached.value;
+      return false;
+    }
+    return true;
+  });
+  for (let offset = 0; offset < pending.length; offset += 5) {
+    await Promise.all(pending.slice(offset, offset + 5).map(async mint => {
+      let metrics = {};
+      try {
+        const response = await fetch("https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint), {
+          headers: { accept: "application/json", "user-agent": "Mozilla/5.0 KEXIUM/1.0" },
+          signal: AbortSignal.timeout(3000)
+        });
+        if (response.ok) {
+          const coin = await response.json();
+          const number = value => {
+            if (value === null || value === undefined || value === "") return null;
+            const parsed = Number(value);
+            return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+          };
+          metrics = {
+            price_usd: number(coin.price_usd),
+            market_cap_usd: number(coin.usd_market_cap ?? coin.market_cap_usd),
+            fdv_usd: number(coin.fdv_usd),
+            liquidity_usd: number(coin.canonical_pool_liquidity_usd ?? coin.liquidity_usd),
+            volume_24h_usd: number(coin.volume_24h_usd ?? coin.volume_24h)
+          };
+          Object.keys(metrics).forEach(key => { if (metrics[key] === null) delete metrics[key]; });
+        }
+      } catch {}
+      pumpCoinMetricsCache.set(mint, { at: Date.now(), value: metrics });
+      results[mint] = metrics;
+    }));
+  }
+  return results;
+}
+
 async function fetchGeckoTerminalMetrics(mints) {
   const unique = [...new Set(mints.filter(Boolean))].slice(0, 20);
   const results = {};
@@ -410,6 +454,9 @@ export default async function handler(req, res) {
         row.liquidity_usd == null || row.volume_24h_usd == null
       );
       const geckoMetrics = await fetchGeckoTerminalMetrics(geckoCandidates.map(row => row.mint));
+      // Pump.fun's backend coin endpoint can expose early bonding-curve valuation
+      // fields before a token has a GeckoTerminal pool. Missing fields remain null.
+      const pumpCoinMetrics = await fetchPumpFunCoinMetrics(rows.slice(0, 15).map(row => row.mint));
       const heliusAssets = await fetchHeliusAssets(enrichCandidates.map(row => row.mint));
       await Promise.all(enrichCandidates.map(async row => {
         const coin = heliusAssets[row.mint];
@@ -447,6 +494,14 @@ export default async function handler(req, res) {
           if (row.liquidity_usd == null) row.liquidity_usd = market.liquidity_usd;
           if (row.volume_24h_usd == null) row.volume_24h_usd = market.volume_24h_usd;
           if (row.price_change_24h == null) row.price_change_24h = market.price_change_24h;
+        }
+        const pumpCoin = pumpCoinMetrics[row.mint];
+        if (pumpCoin) {
+          if (row.price_usd == null) row.price_usd = pumpCoin.price_usd;
+          if (row.market_cap_usd == null) row.market_cap_usd = pumpCoin.market_cap_usd;
+          if (row.fdv_usd == null) row.fdv_usd = pumpCoin.fdv_usd;
+          if (row.liquidity_usd == null) row.liquidity_usd = pumpCoin.liquidity_usd;
+          if (row.volume_24h_usd == null) row.volume_24h_usd = pumpCoin.volume_24h_usd;
         }
       }
       const imageRetryCandidates = rows.filter(row => {
