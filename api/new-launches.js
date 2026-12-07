@@ -19,8 +19,9 @@ const CREATE_EVENT_DISCRIMINATOR = Buffer.from("1b72a94ddeeb6376", "hex");
 const heliusAssetCache = new Map();
 const heliusBatchInFlight = new Map();
 let heliusRateLimitedUntil = 0;
-const jupiterBatchCache = { at: 0, value: {} };
+let jupiterBatchCache = { at: 0, value: {}, key: "" };
 let jupiterBatchInFlight = null;
+let jupiterBatchInFlightKey = "";
 const sql = () => {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not configured");
   return neon(process.env.DATABASE_URL);
@@ -227,11 +228,20 @@ async function fetchPumpDataLaunches() {
 
 async function fetchRaydiumLaunchLabLaunches() {
   try {
-    const response = await fetch("https://launch-mint-v1.raydium.io/launch/get/list?sort=new&size=50", {
+    let response = await fetch("https://launch-mint-v1.raydium.io/launch/get/list?sort=new&size=50", {
       headers: { accept: "application/json", "user-agent": "Mozilla/5.0 KEXIUM/1.0" },
       cache: "no-store",
       signal: AbortSignal.timeout(4500)
     });
+    // Retain compatibility with the older route while preferring Raydium's
+    // currently documented LaunchLab API path.
+    if (!response.ok) {
+      response = await fetch("https://launch-mint-v1.raydium.io/get/list?sort=new&size=50", {
+        headers: { accept: "application/json", "user-agent": "Mozilla/5.0 KEXIUM/1.0" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(4500)
+      });
+    }
     if (!response.ok) throw new Error("Raydium LaunchLab returned HTTP " + response.status);
     const payload = await response.json();
     const body = payload?.data ?? payload;
@@ -502,8 +512,10 @@ const geckoTokenMetricsCache = new Map();
 async function fetchJupiterTokenData(mints) {
   const unique = [...new Set(mints.filter(Boolean))].slice(0, 100);
   if (!unique.length) return {};
-  if (Date.now() - jupiterBatchCache.at < 15000) return jupiterBatchCache.value;
-  if (jupiterBatchInFlight) return jupiterBatchInFlight;
+  const batchKey = unique.slice().sort().join(",");
+  if (jupiterBatchCache.key === batchKey && Date.now() - jupiterBatchCache.at < 15000) return jupiterBatchCache.value;
+  if (jupiterBatchInFlight && jupiterBatchInFlightKey === batchKey) return jupiterBatchInFlight;
+  jupiterBatchInFlightKey = batchKey;
   jupiterBatchInFlight = (async () => {
     try {
       const headers = { accept: "application/json" };
@@ -536,8 +548,7 @@ async function fetchJupiterTokenData(mints) {
           volume_24h_usd: number(stats24h.volume ?? stats24h.totalVolume ?? token.volume24h)
         };
       }
-      jupiterBatchCache.at = Date.now();
-      jupiterBatchCache.value = mapped;
+      jupiterBatchCache = { at: Date.now(), value: mapped, key: batchKey };
       return mapped;
     } catch (error) {
       console.warn("KEXIUM Jupiter token metadata request failed:", error?.message || error);
@@ -545,7 +556,7 @@ async function fetchJupiterTokenData(mints) {
     }
   })();
   try { return await jupiterBatchInFlight; }
-  finally { jupiterBatchInFlight = null; }
+  finally { jupiterBatchInFlight = null; jupiterBatchInFlightKey = ""; }
 }
 
 async function fetchGeckoTerminalMetrics(mints) {
