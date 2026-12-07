@@ -35,7 +35,8 @@ function startShrineStreams() {
   const launchpadFor = protocol => {
     const value = String(protocol || "").toUpperCase();
     if (value.includes("METEORA")) return { source: "meteora-dbc", label: "Meteora DBC" };
-    if (value.includes("RAYDIUM") || value.includes("STONK")) return { source: "raydium-launchlab", label: "Raydium LaunchLab" };
+    if (value.includes("STONK")) return { source: "stonkfun", label: "StonkFun · Raydium LaunchLab" };
+    if (value.includes("RAYDIUM")) return { source: "raydium-launchlab", label: "Raydium LaunchLab" };
     if (value.includes("PUMP")) return { source: "pumpfun", label: "Pump.fun" };
     if (value.includes("BONK")) return { source: "bonk", label: "Bonk" };
     if (value.includes("ORCA")) return { source: "orca", label: "Orca" };
