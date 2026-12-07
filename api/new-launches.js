@@ -487,67 +487,33 @@ async function fetchPumpFunCoinMetrics(mints) {
   return results;
 }
 
-const dexScreenerCache = new Map();
-async function fetchDexScreenerMetrics(mints) {
-  const unique = [...new Set(mints.filter(Boolean))].slice(0, 30);
-  if (!unique.length) return {};
-  const cacheKey = unique.slice().sort().join(",");
-  const cached = dexScreenerCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < 20000) return cached.value;
-  try {
-    const response = await fetch("https://api.dexscreener.com/tokens/v1/solana/" + unique.join(","), {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(4500)
-    });
-    if (!response.ok) return {};
-    const pairs = await response.json();
-    const results = {};
-    for (const pair of Array.isArray(pairs) ? pairs : []) {
-      const mint = pair?.baseToken?.address;
-      if (!mint || !unique.includes(mint)) continue;
-      const current = results[mint];
-      const liquidity = Number(pair?.liquidity?.usd || 0);
-      if (current && Number(current.liquidity_usd || 0) >= liquidity) continue;
-      results[mint] = {
-        name: pair.baseToken.name || null,
-        symbol: pair.baseToken.symbol || null,
-        price_usd: pair.priceUsd != null ? Number(pair.priceUsd) : null,
-        market_cap_usd: pair.marketCap != null ? Number(pair.marketCap) : null,
-        fdv_usd: pair.fdv != null ? Number(pair.fdv) : null,
-        liquidity_usd: pair.liquidity?.usd != null ? Number(pair.liquidity.usd) : null,
-        volume_24h_usd: pair.volume?.h24 != null ? Number(pair.volume.h24) : null,
-        image_url: normalizeImageUri(pair.info?.imageUrl || null),
-        pair_address: pair.pairAddress || null,
-        dex_id: pair.dexId || null
-      };
-    }
-    dexScreenerCache.set(cacheKey, { at: Date.now(), value: results });
-    return results;
-  } catch {
-    return {};
-  }
-}
-
+const geckoTokenMetricsCache = new Map();
 async function fetchGeckoTerminalMetrics(mints) {
   const unique = [...new Set(mints.filter(Boolean))].slice(0, 20);
   const results = {};
-  // GeckoTerminal is a secondary enrichment source only; Pump.fun remains the
-  // launch feed and existing New Pairs/Trending sources are untouched.
-  for (let offset = 0; offset < unique.length; offset += 5) {
-    await Promise.all(unique.slice(offset, offset + 5).map(async mint => {
-      try {
-        const response = await fetch("https://api.geckoterminal.com/api/v2/networks/solana/tokens/" +
-          encodeURIComponent(mint) + "/pools?page=1", {
-          headers: { accept: "application/json" },
-          signal: AbortSignal.timeout(3500)
-        });
-        if (!response.ok) return;
+  const pending = [];
+  const now = Date.now();
+  for (const mint of unique) {
+    const cached = geckoTokenMetricsCache.get(mint);
+    if (cached && now - cached.at < 30000) results[mint] = cached.value;
+    else pending.push(mint);
+  }
+  // Query the existing GeckoTerminal market-data source concurrently. This
+  // replaces the slower DexScreener lookup and keeps the Trending feed intact.
+  await Promise.all(pending.map(async mint => {
+    let metrics = {};
+    try {
+      const response = await fetch("https://api.geckoterminal.com/api/v2/networks/solana/tokens/" +
+        encodeURIComponent(mint) + "/pools?page=1", {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(3500)
+      });
+      if (response.ok) {
         const payload = await response.json();
         const pools = Array.isArray(payload?.data) ? payload.data : [];
         const pool = pools.map(item => item?.attributes || {}).filter(item => item.reserve_in_usd != null)
           .sort((a, b) => Number(b.reserve_in_usd || 0) - Number(a.reserve_in_usd || 0))[0];
-        if (!pool) return;
-        results[mint] = {
+        if (pool) metrics = {
           price_usd: pool.base_token_price_usd ?? null,
           market_cap_usd: pool.market_cap_usd ?? null,
           fdv_usd: pool.fdv_usd ?? null,
@@ -555,9 +521,13 @@ async function fetchGeckoTerminalMetrics(mints) {
           volume_24h_usd: pool.volume_usd?.h24 ?? null,
           price_change_24h: pool.price_change_percentage?.h24 ?? null
         };
-      } catch {}
-    }));
-  }
+      }
+    } catch (error) {
+      console.warn("KEXIUM GeckoTerminal launch metrics unavailable:", mint, error?.message || error);
+    }
+    geckoTokenMetricsCache.set(mint, { at: Date.now(), value: metrics });
+    results[mint] = metrics;
+  }));
   return results;
 }
 
@@ -700,19 +670,21 @@ export default async function handler(req, res) {
           .slice(0, limit);
       }
       const isPumpLaunch = row => !row.source || row.source === "pumpfun" || row.source === "pumpdata-create-events";
-      const nowMs = Date.now();
-      const isStale = row => !row.updated_at || nowMs - new Date(row.updated_at).getTime() > 30000;
-      const pumpCandidates = rows.slice(0, 30).filter(row => isPumpLaunch(row) && isStale(row) &&
-        (!row.name || row.name === row.symbol || !row.image_url || row.market_cap_usd == null || row.price_usd == null));
-      const launchpadCandidates = rows.slice(0, 30).filter(row => !isPumpLaunch(row) && isStale(row) &&
+      // Do not use updated_at to decide whether a brand-new launch needs its
+      // first enrichment: webhook inserts set updated_at immediately, which
+      // previously caused fresh tokens to skip metadata and market lookups.
+      const pumpCandidates = rows.slice(0, 20).filter(row => isPumpLaunch(row) &&
+        (!row.name || row.name === row.symbol || !row.image_url || !row.metadata_uri ||
+        row.market_cap_usd == null || row.price_usd == null || row.liquidity_usd == null || row.volume_24h_usd == null));
+      const launchpadCandidates = rows.slice(0, 20).filter(row => !isPumpLaunch(row) &&
         (!row.name || row.name === row.symbol || !row.image_url || !row.metadata_uri));
       const pumpPrices = await fetchPumpDataPrices(rows.slice(0, 50).map(row => row.mint).filter(Boolean));
-      const dexCandidates = rows.slice(0, 30).filter(row => isStale(row) &&
-        (row.price_usd == null || row.market_cap_usd == null || row.fdv_usd == null ||
-        row.liquidity_usd == null || row.volume_24h_usd == null));
-      const [pumpCoinMetrics, dexMetrics] = await Promise.all([
+      const marketCandidates = rows.slice(0, 20).filter(row =>
+        row.price_usd == null || row.market_cap_usd == null || row.fdv_usd == null ||
+        row.liquidity_usd == null || row.volume_24h_usd == null);
+      const [pumpCoinMetrics, geckoMetrics] = await Promise.all([
         fetchPumpFunCoinMetrics(pumpCandidates.map(row => row.mint)),
-        fetchDexScreenerMetrics(dexCandidates.map(row => row.mint))
+        fetchGeckoTerminalMetrics(marketCandidates.map(row => row.mint))
       ]);
       // Helius is now reserved for non-Pump launchpads. Pump.fun's own coin
       // endpoint supplies Pump metadata and avoids repeatedly hitting the
@@ -720,7 +692,7 @@ export default async function handler(req, res) {
       const heliusAssets = await fetchHeliusAssets(launchpadCandidates.slice(0, 10).map(row => row.mint));
       // Persist the last enrichment attempt only for rows actually queried;
       // otherwise frequent UI polling would keep resetting the retry timer.
-      const enrichmentAttemptedMints = new Set([...pumpCandidates, ...launchpadCandidates, ...dexCandidates].map(row => row.mint));
+      const enrichmentAttemptedMints = new Set([...pumpCandidates, ...launchpadCandidates, ...marketCandidates].map(row => row.mint));
       await Promise.all(launchpadCandidates.map(async row => {
         const coin = heliusAssets[row.mint];
         if (!coin) return;
@@ -745,7 +717,7 @@ export default async function handler(req, res) {
       }));
       for (const row of rows) {
         const price = pumpPrices[row.mint];
-        const market = dexMetrics[row.mint];
+        const market = geckoMetrics[row.mint];
         if (price) {
           if (row.market_cap_usd == null) row.market_cap_usd = price.market_cap_usd;
           if (row.price_usd == null) row.price_usd = price.price_usd;
@@ -757,19 +729,6 @@ export default async function handler(req, res) {
           if (row.liquidity_usd == null) row.liquidity_usd = market.liquidity_usd;
           if (row.volume_24h_usd == null) row.volume_24h_usd = market.volume_24h_usd;
           if (row.price_change_24h == null) row.price_change_24h = market.price_change_24h;
-        }
-        const dex = dexMetrics[row.mint];
-        if (dex) {
-          if (!row.name || row.name === row.symbol || /^unknown token$/i.test(row.name)) row.name = dex.name || row.name;
-          if (!row.symbol || row.symbol === "TOKEN") row.symbol = dex.symbol || row.symbol;
-          if (row.price_usd == null) row.price_usd = dex.price_usd;
-          if (row.market_cap_usd == null) row.market_cap_usd = dex.market_cap_usd;
-          if (row.fdv_usd == null) row.fdv_usd = dex.fdv_usd;
-          if (row.liquidity_usd == null) row.liquidity_usd = dex.liquidity_usd;
-          if (row.volume_24h_usd == null) row.volume_24h_usd = dex.volume_24h_usd;
-          if (!row.image_url) row.image_url = dex.image_url;
-          if (!row.pair_address) row.pair_address = dex.pair_address;
-          if (!row.dex_id) row.dex_id = dex.dex_id;
         }
         const pumpCoin = pumpCoinMetrics[row.mint];
         if (pumpCoin) {
