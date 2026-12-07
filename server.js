@@ -16,7 +16,7 @@ app.get("/healthz", (_req, res) => res.status(200).json({ ok: true, service: "ke
 
 // Automatically keep the Helius raw-transaction webhook registered on Render.
 // This is idempotent: an existing KEXIUM webhook is updated, not duplicated.
-async function ensureHeliusLaunchWebhook() {
+async function ensureHeliusLaunchWebhook(retryCount = 0) {
   const rpcUrl = process.env.HELIUS_RPC_URL || "";
   const authHeader = process.env.HELIUS_WEBHOOK_SECRET || "";
   let apiKey = null;
@@ -72,6 +72,11 @@ async function ensureHeliusLaunchWebhook() {
     });
   } catch (error) {
     console.error("KEXIUM Helius webhook registration failed:", error?.message || error);
+    // Helius can briefly rate-limit webhook management calls. Retry without
+    // requiring a manual dashboard action or another Render deployment.
+    const delay = Math.min(120000, 15000 * (2 ** Math.min(retryCount, 3)));
+    console.info("KEXIUM will retry Helius webhook registration", { retryInMs: delay });
+    setTimeout(() => { void ensureHeliusLaunchWebhook(retryCount + 1); }, delay).unref?.();
   }
 }
 
