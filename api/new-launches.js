@@ -448,10 +448,18 @@ async function fetchPumpFunCoinMetrics(mints) {
     await Promise.all(pending.slice(offset, offset + 5).map(async mint => {
       let metrics = {};
       try {
-        const response = await fetch("https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint), {
+        let response = await fetch("https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint), {
           headers: { accept: "application/json", "user-agent": "Mozilla/5.0 KEXIUM/1.0" },
           signal: AbortSignal.timeout(4000)
         });
+        // The legacy coin route is a fallback if Pump.fun's v2 detail route
+        // temporarily rejects a newly created mint.
+        if (!response.ok) {
+          response = await fetch("https://frontend-api-v3.pump.fun/coins/" + encodeURIComponent(mint) + "?sync=true", {
+            headers: { accept: "application/json", "user-agent": "Mozilla/5.0 KEXIUM/1.0" },
+            signal: AbortSignal.timeout(4000)
+          });
+        }
         if (response.ok) {
           const coin = await response.json();
           const number = value => {
@@ -467,8 +475,8 @@ async function fetchPumpFunCoinMetrics(mints) {
           metrics = {
             name: coin.name || null,
             symbol: coin.symbol || null,
-            image_url: normalizeImageUri(coin.image_uri || coin.image || null),
-            metadata_uri: coin.metadata_uri || null,
+            image_url: normalizeImageUri(coin.image_uri || coin.image || coin.logoURI || null),
+            metadata_uri: coin.metadata_uri || coin.uri || null,
             narrative: coin.description || null,
             creator: coin.creator || null,
             price_usd: number(coin.price_usd) ?? impliedPrice,
