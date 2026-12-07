@@ -23,7 +23,14 @@ export default async function handler(req, res) {
     const existingResponse = await fetch(endpoint, { headers: { accept: "application/json" } });
     if (existingResponse.ok) {
       const existing = await existingResponse.json();
-      const found = (Array.isArray(existing) ? existing : existing?.webhooks || []).find(item => item.webhookURL === webhookURL);
+      const found = (Array.isArray(existing) ? existing : existing?.webhooks || []).find(item => {
+        if (item.webhookURL === webhookURL) return true;
+        try {
+          const prior = new URL(item.webhookURL);
+          return prior.pathname.replace(/\\/$/, "") === "/api/new-launches" &&
+            (prior.hostname === "kexium-nine.vercel.app" || prior.hostname === "kexium.onrender.com");
+        } catch { return false; }
+      });
       if (found) {
         const webhookID = found.webhookID || found.id;
         const updateResponse = await fetch(endpoint + "/" + encodeURIComponent(webhookID), {
