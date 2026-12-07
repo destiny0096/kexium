@@ -267,8 +267,11 @@ async function fetchRaydiumLaunchLabLaunches() {
     console.info("KEXIUM Raydium LaunchLab list", { received: candidates.length, envelope: Object.keys(payload || {}) });
     return candidates.map(coin => {
       const mint = coin?.mint || coin?.mintAddress || coin?.tokenMint || coin?.baseMint || coin?.address;
-      const createdAt = normalizeLaunchTimestamp(coin?.createdAt || coin?.createAt || coin?.created_at || coin?.createTime || coin?.createTimestamp || coin?.create_timestamp || coin?.launchTime || coin?.startTime || coin?.timestamp);
-      if (!mint || !createdAt) return null;
+      const createdAt = normalizeLaunchTimestamp(coin?.createdAt || coin?.createAt || coin?.created_at || coin?.createTime || coin?.createTimestamp || coin?.create_timestamp || coin?.launchTime || coin?.startTime || coin?.timestamp || coin?.create_time || coin?.created || coin?.time);
+      // Raydium's newest-launch list can omit timestamps. It is already sorted
+      // newest-first, so keep valid mint records instead of dropping the feed.
+      if (!mint) return null;
+      const launchCreatedAt = createdAt || new Date().toISOString();
       return {
         mint,
         name: coin?.name || coin?.tokenName || coin?.baseToken?.name || "Unknown token",
@@ -276,7 +279,7 @@ async function fetchRaydiumLaunchLabLaunches() {
         metadata_uri: coin?.uri || coin?.metadataUri || coin?.metadata_uri || null,
         image_url: normalizeImageUri(coin?.logoURI || coin?.logoUrl || coin?.imageUrl || coin?.image || coin?.icon || null),
         creator: coin?.creator || coin?.owner || null,
-        created_at: createdAt,
+        created_at: launchCreatedAt,
         market_cap_usd: coin?.marketCap || coin?.market_cap_usd || coin?.marketCapUsd || null,
         fdv_usd: coin?.fdv || coin?.fdv_usd || null,
         liquidity_usd: coin?.liquidity || coin?.liquidity_usd || null,
@@ -775,16 +778,18 @@ export default async function handler(req, res) {
       }));
       // A metadata URI does not guarantee its JSON image is reachable. Always
       // inspect the Pump.fun token page for rows still missing an avatar.
-      const pageCandidates = rows.filter(row => !row.image_url && isPumpLaunch(row)).slice(0, 20);
+      const pageCandidates = rows.filter(row => !row.image_url && (row.metadata_uri || isPumpLaunch(row))).slice(0, 20);
       await Promise.all(pageCandidates.map(async row => {
-        const coin = await fetchPumpFunPageCoin(row.mint);
-        if (coin) {
-          row.image_url = row.image_url || coin.image_url;
-          row.metadata_uri = row.metadata_uri || coin.metadata_uri;
+        // Pump.fun has a public coin-page fallback; other launchpads use their
+        // on-chain metadata URI and the shared metadata resolver.
+        if (isPumpLaunch(row)) {
+          const coin = await fetchPumpFunPageCoin(row.mint);
+          if (coin) {
+            row.image_url = row.image_url || coin.image_url;
+            row.metadata_uri = row.metadata_uri || coin.metadata_uri;
+          }
         }
-        if (!row.image_url && row.metadata_uri) {
-          row.image_url = await fetchMetadataImage(row.metadata_uri);
-        }
+        if (!row.image_url && row.metadata_uri) row.image_url = await fetchMetadataImage(row.metadata_uri);
       }));
       for (const row of rows) {
         const price = pumpPrices[row.mint];
