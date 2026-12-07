@@ -18,9 +18,10 @@ export default async function handler(req, res) {
   if (!apiKey || !authHeader) return res.status(500).json({ success: false, error: "Helius configuration is incomplete" });
   const origin = "https://" + req.headers.host;
   const webhookURL = origin + "/api/new-launches";
-  const endpoint = "https://api.helius.xyz/v0/webhooks?api-key=" + encodeURIComponent(apiKey);
+  const endpoint = "https://api-mainnet.helius-rpc.com/v0/webhooks";
+  const heliusHeaders = { accept: "application/json", authorization: "Bearer " + apiKey };
   try {
-    const existingResponse = await fetch(endpoint, { headers: { accept: "application/json" } });
+    const existingResponse = await fetch(endpoint, { headers: heliusHeaders });
     if (existingResponse.ok) {
       const existing = await existingResponse.json();
       const found = (Array.isArray(existing) ? existing : existing?.webhooks || []).find(item => {
@@ -35,7 +36,7 @@ export default async function handler(req, res) {
         const webhookID = found.webhookID || found.id;
         const updateResponse = await fetch(endpoint + "/" + encodeURIComponent(webhookID), {
           method: "PUT",
-          headers: { "content-type": "application/json", accept: "application/json" },
+          headers: { ...heliusHeaders, "content-type": "application/json" },
           body: JSON.stringify({
             webhookURL,
             accountAddresses: LAUNCHPAD_PROGRAMS,
@@ -51,7 +52,7 @@ export default async function handler(req, res) {
     }
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
+      headers: { ...heliusHeaders, "content-type": "application/json" },
       body: JSON.stringify({
         webhookURL,
         accountAddresses: LAUNCHPAD_PROGRAMS,
