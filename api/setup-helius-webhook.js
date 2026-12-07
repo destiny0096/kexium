@@ -27,7 +27,7 @@ export default async function handler(req, res) {
         if (item.webhookURL === webhookURL) return true;
         try {
           const prior = new URL(item.webhookURL);
-          return prior.pathname.replace(/\\/$/, "") === "/api/new-launches" &&
+          return (prior.pathname === "/api/new-launches" || prior.pathname === "/api/new-launches/") &&
             (prior.hostname === "kexium-nine.vercel.app" || prior.hostname === "kexium.onrender.com");
         } catch { return false; }
       });
