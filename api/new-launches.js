@@ -19,6 +19,8 @@ const CREATE_EVENT_DISCRIMINATOR = Buffer.from("1b72a94ddeeb6376", "hex");
 const heliusAssetCache = new Map();
 const heliusBatchInFlight = new Map();
 let heliusRateLimitedUntil = 0;
+const jupiterBatchCache = { at: 0, value: {} };
+let jupiterBatchInFlight = null;
 const sql = () => {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not configured");
   return neon(process.env.DATABASE_URL);
@@ -225,7 +227,7 @@ async function fetchPumpDataLaunches() {
 
 async function fetchRaydiumLaunchLabLaunches() {
   try {
-    const response = await fetch("https://launch-mint-v1.raydium.io/get/list?sort=new&size=50", {
+    const response = await fetch("https://launch-mint-v1.raydium.io/launch/get/list?sort=new&size=50", {
       headers: { accept: "application/json", "user-agent": "Mozilla/5.0 KEXIUM/1.0" },
       cache: "no-store",
       signal: AbortSignal.timeout(4500)
@@ -496,6 +498,56 @@ async function fetchPumpFunCoinMetrics(mints) {
 }
 
 const geckoTokenMetricsCache = new Map();
+
+async function fetchJupiterTokenData(mints) {
+  const unique = [...new Set(mints.filter(Boolean))].slice(0, 100);
+  if (!unique.length) return {};
+  if (Date.now() - jupiterBatchCache.at < 15000) return jupiterBatchCache.value;
+  if (jupiterBatchInFlight) return jupiterBatchInFlight;
+  jupiterBatchInFlight = (async () => {
+    try {
+      const headers = { accept: "application/json" };
+      if (process.env.JUPITER_API_KEY) headers["x-api-key"] = process.env.JUPITER_API_KEY;
+      const response = await fetch("https://api.jup.ag/tokens/v2/search?query=" + unique.map(encodeURIComponent).join(","), {
+        headers, signal: AbortSignal.timeout(5000)
+      });
+      if (!response.ok) {
+        console.warn("KEXIUM Jupiter token metadata unavailable:", response.status);
+        return jupiterBatchCache.value || {};
+      }
+      const payload = await response.json();
+      const mapped = {};
+      const number = value => {
+        if (value === null || value === undefined || value === "") return null;
+        const parsed = Number(value);
+        return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+      };
+      for (const token of Array.isArray(payload) ? payload : []) {
+        if (!token?.id) continue;
+        const stats24h = token.stats?.["24h"] || token.stats?.h24 || {};
+        mapped[token.id] = {
+          name: token.name || null,
+          symbol: token.symbol || null,
+          image_url: normalizeImageUri(token.icon || token.logoURI || null),
+          price_usd: number(token.usdPrice),
+          market_cap_usd: number(token.mcap),
+          fdv_usd: number(token.fdv),
+          liquidity_usd: number(token.liquidity),
+          volume_24h_usd: number(stats24h.volume ?? stats24h.totalVolume ?? token.volume24h)
+        };
+      }
+      jupiterBatchCache.at = Date.now();
+      jupiterBatchCache.value = mapped;
+      return mapped;
+    } catch (error) {
+      console.warn("KEXIUM Jupiter token metadata request failed:", error?.message || error);
+      return jupiterBatchCache.value || {};
+    }
+  })();
+  try { return await jupiterBatchInFlight; }
+  finally { jupiterBatchInFlight = null; }
+}
+
 async function fetchGeckoTerminalMetrics(mints) {
   const unique = [...new Set(mints.filter(Boolean))].slice(0, 20);
   const results = {};
@@ -690,9 +742,10 @@ export default async function handler(req, res) {
       const marketCandidates = rows.slice(0, 20).filter(row =>
         row.price_usd == null || row.market_cap_usd == null || row.fdv_usd == null ||
         row.liquidity_usd == null || row.volume_24h_usd == null);
-      const [pumpCoinMetrics, geckoMetrics] = await Promise.all([
+      const [pumpCoinMetrics, geckoMetrics, jupiterTokens] = await Promise.all([
         fetchPumpFunCoinMetrics(pumpCandidates.map(row => row.mint)),
-        fetchGeckoTerminalMetrics(marketCandidates.map(row => row.mint))
+        fetchGeckoTerminalMetrics(marketCandidates.map(row => row.mint)),
+        fetchJupiterTokenData(rows.slice(0, 100).map(row => row.mint))
       ]);
       // Helius is now reserved for non-Pump launchpads. Pump.fun's own coin
       // endpoint supplies Pump metadata and avoids repeatedly hitting the
@@ -737,6 +790,17 @@ export default async function handler(req, res) {
           if (row.liquidity_usd == null) row.liquidity_usd = market.liquidity_usd;
           if (row.volume_24h_usd == null) row.volume_24h_usd = market.volume_24h_usd;
           if (row.price_change_24h == null) row.price_change_24h = market.price_change_24h;
+        }
+        const jupiterToken = jupiterTokens[row.mint];
+        if (jupiterToken) {
+          if (!row.name || row.name === row.symbol || /^unknown token$/i.test(row.name)) row.name = jupiterToken.name || row.name;
+          if (!row.symbol || row.symbol === "TOKEN") row.symbol = jupiterToken.symbol || row.symbol;
+          if (!row.image_url) row.image_url = jupiterToken.image_url;
+          if (row.price_usd == null) row.price_usd = jupiterToken.price_usd;
+          if (row.market_cap_usd == null) row.market_cap_usd = jupiterToken.market_cap_usd;
+          if (row.fdv_usd == null) row.fdv_usd = jupiterToken.fdv_usd;
+          if (row.liquidity_usd == null) row.liquidity_usd = jupiterToken.liquidity_usd;
+          if (row.volume_24h_usd == null) row.volume_24h_usd = jupiterToken.volume_24h_usd;
         }
         const pumpCoin = pumpCoinMetrics[row.mint];
         if (pumpCoin) {
