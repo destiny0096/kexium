@@ -50,10 +50,67 @@ function startShrineStreams() {
     return Number.isNaN(date.getTime()) ? new Date() : date;
   };
 
+  const shrineMetadataQueue = [];
+  const shrineMetadataQueued = new Set();
+  let shrineMetadataWorkerRunning = false;
+  const enqueueShrineMetadata = mint => {
+    if (!mint || shrineMetadataQueued.has(mint) || shrineMetadataQueue.length >= 300) return;
+    shrineMetadataQueued.add(mint);
+    shrineMetadataQueue.push(mint);
+    void drainShrineMetadataQueue();
+  };
+  async function drainShrineMetadataQueue() {
+    if (shrineMetadataWorkerRunning) return;
+    shrineMetadataWorkerRunning = true;
+    try {
+      while (shrineMetadataQueue.length) {
+        const mint = shrineMetadataQueue.shift();
+        try {
+          const response = await fetch("https://sol.shrine.trade/metadata?mint=" + encodeURIComponent(mint), {
+            headers: { accept: "application/json" },
+            signal: AbortSignal.timeout(8000)
+          });
+          if (response.status === 429) {
+            shrineMetadataQueue.unshift(mint);
+            await new Promise(resolve => setTimeout(resolve, 5000));
+            continue;
+          }
+          if (!response.ok) throw new Error("Shrine metadata returned HTTP " + response.status);
+          const metadata = await response.json();
+          const image = metadata.image || metadata.image_url || metadata.image_uri || null;
+          const created = metadata.created_at ? toDate(metadata.created_at) : null;
+          await db`UPDATE pump_launches SET
+            name = CASE WHEN name IS NULL OR name = '' OR name = 'Unknown token' THEN NULLIF(${metadata.name || null}, '') ELSE name END,
+            symbol = CASE WHEN symbol IS NULL OR symbol = '' OR symbol = 'TOKEN' THEN NULLIF(${metadata.symbol || null}, '') ELSE symbol END,
+            metadata_uri = COALESCE(NULLIF(metadata_uri, ''), NULLIF(${metadata.uri || null}, '')),
+            image_url = COALESCE(NULLIF(image_url, ''), NULLIF(${image || null}, '')),
+            creator = COALESCE(creator, ${metadata.creator || null}),
+            metadata_checked_at = NOW(),
+            updated_at = NOW()
+            WHERE mint = ${mint}`;
+          if (metadata.metadata_fetched === false) {
+            shrineMetadataQueue.push(mint);
+            await new Promise(resolve => setTimeout(resolve, 5000));
+          }
+        } catch (error) {
+          console.warn("KEXIUM Shrine metadata enrichment failed", { mint, error: error?.message || error });
+        } finally {
+          shrineMetadataQueued.delete(mint);
+        }
+        await new Promise(resolve => setTimeout(resolve, 1100));
+      }
+    } finally {
+      shrineMetadataWorkerRunning = false;
+      if (shrineMetadataQueue.length) void drainShrineMetadataQueue();
+    }
+  }
+
   socket.on("connect", () => {
     console.info("KEXIUM Shrine stream connected", { socketId: socket.id });
+    // Keep this feed limited to actual launchpad launches. Plain AMM pool
+    // creations (PumpSwap/Raydium/Orca) are not new token launches.
     socket.emit("subscribe_new_tokens", {
-      protocols: ["PUMPFUN", "PUMPSWAP", "METEORA", "RAYDIUM", "ORCA", "BONK", "STONKFUN"]
+      protocols: ["PUMPFUN", "METEORA", "BONK", "STONKFUN"]
     }, ack => console.info("KEXIUM Shrine new-token subscription", ack || { status: "sent" }));
     socket.emit("subscribe_migrations", { protocols: ["PUMPFUN"] },
       ack => console.info("KEXIUM Shrine migration subscription", ack || { status: "sent" }));
@@ -65,7 +122,9 @@ function startShrineStreams() {
   socket.on("new_token", async event => {
     const mint = event?.mint || event?.tokenMint || event?.address;
     if (typeof mint !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return;
-    const launchpad = launchpadFor(event.protocol || event.launchpad);
+    const protocol = String(event.protocol || event.launchpad || "").toUpperCase();
+    if (!(protocol.includes("PUMPFUN") || protocol.includes("BONK") || protocol.includes("STONKFUN") || protocol.includes("METEORA_DBC"))) return;
+    const launchpad = launchpadFor(protocol);
     const createdAt = toDate(event.time || event.timestamp || event.createdAt || event.created_at);
     const name = event.name || event.tokenName || "Unknown token";
     const symbol = event.symbol || event.ticker || "TOKEN";
@@ -85,8 +144,9 @@ function startShrineStreams() {
           creator = COALESCE(EXCLUDED.creator, pump_launches.creator),
           signature = COALESCE(EXCLUDED.signature, pump_launches.signature),
           pair_address = COALESCE(EXCLUDED.pair_address, pump_launches.pair_address),
-          source = CASE WHEN pump_launches.source IS NULL OR pump_launches.source = '' THEN EXCLUDED.source ELSE pump_launches.source END,
+          source = EXCLUDED.source,
           updated_at = NOW()`;
+      enqueueShrineMetadata(mint);
       console.info("KEXIUM Shrine new token stored", { mint, launchpad: launchpad.label });
     } catch (error) {
       console.error("KEXIUM Shrine new-token database write failed:", error?.message || error);
