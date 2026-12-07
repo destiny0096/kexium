@@ -63,11 +63,17 @@ async function fetchLifecycleFeeds(category) {
   const request = (async () => {
     const now = Math.floor(Date.now() / 1000);
     if (category === "graduated") {
-      const payload = await fetchJson(PUMPDATA + "/graduations/since.json?since=" + (now - 3600));
-      const pumpGraduated = rowsFrom(payload, ["graduations", "events", "items"])
-        .filter(row => row && (row.mint || row.token_mint))
-        .map(row => ({ ...row, launchpad: "Pump.fun", source: "pumpfun" }));
-      const jupiterGraduated = await fetchJupiterGraduatedTokens();
+      const [pumpResult, jupiterResult] = await Promise.allSettled([
+        fetchJson(PUMPDATA + "/graduations/since.json?since=" + (now - 3600)),
+        fetchJupiterGraduatedTokens()
+      ]);
+      const pumpGraduated = pumpResult.status === "fulfilled"
+        ? rowsFrom(pumpResult.value, ["graduations", "events", "items"])
+            .filter(row => row && (row.mint || row.token_mint))
+            .map(row => ({ ...row, launchpad: "Pump.fun", source: "pumpfun" }))
+        : [];
+      if (pumpResult.status === "rejected") console.warn("KEXIUM Pump.fun graduation feed unavailable:", pumpResult.reason?.message || pumpResult.reason);
+      const jupiterGraduated = jupiterResult.status === "fulfilled" ? jupiterResult.value : [];
       const byMint = new Map();
       for (const row of [...pumpGraduated, ...jupiterGraduated]) {
         const mint = row.mint || row.token_mint;
