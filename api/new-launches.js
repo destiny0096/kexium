@@ -972,7 +972,7 @@ export default async function handler(req, res) {
       }));
       const items = rows.map(row => ({
         ...row,
-        launchpad: row.launchpad || (String(row.source || '').includes('meteora') ? 'Meteora DBC' : String(row.source || '').includes('raydium') ? 'Raydium LaunchLab' : isPumpLaunch(row) ? 'Pump.fun' : 'Other launchpad'),
+        launchpad: row.launchpad || (() => { const source = String(row.source || '').toLowerCase(); if (source.includes('meteora')) return 'Meteora DBC'; if (source.includes('stonk')) return 'StonkFun · Raydium LaunchLab'; if (source.includes('raydium')) return 'Raydium LaunchLab'; if (source.includes('bonk')) return 'Bonk'; if (source.includes('pump')) return 'Pump.fun'; if (source.includes('orca')) return 'Orca'; return 'Solana launchpad'; })(),
         image_url: row.image_url || null,
         market_cap_usd: row.market_cap_usd ?? null,
         fdv_usd: row.fdv_usd ?? null,
