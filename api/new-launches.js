@@ -773,7 +773,7 @@ export default async function handler(req, res) {
       const db = sql();
       let rows = requestedMint
         ? await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, narrative, narrative_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address, source, updated_at FROM pump_launches WHERE mint = ${requestedMint} LIMIT 1`
-        : await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, narrative, narrative_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address, source FROM pump_launches ORDER BY created_at DESC NULLS LAST, discovered_at DESC LIMIT ${limit}`;
+        : await db`SELECT mint, name, symbol, metadata_uri, creator, signature, created_at, discovered_at, image_url, metadata_checked_at, narrative, narrative_checked_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, dex_id, pair_address, source FROM pump_launches ORDER BY created_at DESC NULLS LAST, discovered_at DESC LIMIT ${Math.max(limit * 5, 300)}`;
       if (!requestedMint) {
         // Keep launchpad sources independent: one provider failing must never
         // prevent another provider (or the database cache) from rendering.
@@ -829,10 +829,27 @@ export default async function handler(req, res) {
         } else {
           console.warn("KEXIUM Jupiter recent feed unavailable:", jupiterRecentResult.reason?.message || jupiterRecentResult.reason);
         }
-        rows = [...merged.values()]
-          .filter(row => row?.mint && row?.created_at)
-          .sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0))
-          .slice(0, limit);
+        // A single high-volume launchpad must not crowd every other source
+        // out of the visible first page. Keep each source internally newest-first,
+        // then interleave sources so Bonk, Meteora and StonkFun remain discoverable.
+        const bySource = new Map();
+        for (const row of merged.values()) {
+          if (!row?.mint || !row?.created_at) continue;
+          const key = String(row.launchpad || row.source || "other").toLowerCase();
+          if (!bySource.has(key)) bySource.set(key, []);
+          bySource.get(key).push(row);
+        }
+        for (const group of bySource.values()) {
+          group.sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0));
+        }
+        rows = [];
+        const groups = [...bySource.values()];
+        while (rows.length < limit && groups.some(group => group.length)) {
+          for (const group of groups) {
+            if (rows.length >= limit) break;
+            if (group.length) rows.push(group.shift());
+          }
+        }
       }
       const isPumpLaunch = row => !row.source || row.source === "pumpfun" || row.source === "pumpdata-create-events";
       // Do not use updated_at to decide whether a brand-new launch needs its
