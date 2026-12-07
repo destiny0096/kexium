@@ -54,10 +54,10 @@ function startShrineStreams() {
   const shrineMetadataQueue = [];
   const shrineMetadataQueued = new Set();
   let shrineMetadataWorkerRunning = false;
-  const enqueueShrineMetadata = mint => {
+  const enqueueShrineMetadata = (mint, priority = false) => {
     if (!mint || shrineMetadataQueued.has(mint) || shrineMetadataQueue.length >= 300) return;
     shrineMetadataQueued.add(mint);
-    shrineMetadataQueue.push(mint);
+    if (priority) shrineMetadataQueue.unshift(mint); else shrineMetadataQueue.push(mint);
     void drainShrineMetadataQueue();
   };
   async function drainShrineMetadataQueue() {
@@ -147,7 +147,7 @@ function startShrineStreams() {
           pair_address = COALESCE(EXCLUDED.pair_address, pump_launches.pair_address),
           source = EXCLUDED.source,
           updated_at = NOW()`;
-      enqueueShrineMetadata(mint);
+      enqueueShrineMetadata(mint, launchpad.source !== 'pumpfun');
       console.info("KEXIUM Shrine new token stored", { mint, launchpad: launchpad.label });
     } catch (error) {
       console.error("KEXIUM Shrine new-token database write failed:", error?.message || error);
