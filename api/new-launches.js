@@ -216,8 +216,8 @@ async function fetchJupiterRecentLaunches() {
         const mint = token?.id;
         if (!mint) return null;
         const stats = token.stats24h || {};
-        const buyVolume = Number(stats.buyVolume);
-        const sellVolume = Number(stats.sellVolume);
+        const buyVolume = stats.buyVolume == null ? NaN : Number(stats.buyVolume);
+        const sellVolume = stats.sellVolume == null ? NaN : Number(stats.sellVolume);
         const volume = Number.isFinite(buyVolume) && Number.isFinite(sellVolume)
           ? buyVolume + sellVolume
           : token.volume24h ?? token.volume_24h_usd ?? null;
@@ -238,7 +238,7 @@ async function fetchJupiterRecentLaunches() {
           fdv_usd: token.fdv ?? null,
           liquidity_usd: token.liquidity ?? null,
           price_usd: token.usdPrice ?? null,
-          volume_24h_usd: Number.isFinite(Number(volume)) ? Number(volume) : null,
+          volume_24h_usd: volume !== null && volume !== undefined && volume !== "" && Number.isFinite(Number(volume)) ? Number(volume) : null,
           price_change_24h: stats.priceChange ?? null,
           source,
           launchpad
