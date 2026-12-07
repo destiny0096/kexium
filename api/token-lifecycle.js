@@ -64,9 +64,19 @@ async function fetchLifecycleFeeds(category) {
     const now = Math.floor(Date.now() / 1000);
     if (category === "graduated") {
       const payload = await fetchJson(PUMPDATA + "/graduations/since.json?since=" + (now - 3600));
-      const graduated = rowsFrom(payload, ["graduations", "events", "items"])
+      const pumpGraduated = rowsFrom(payload, ["graduations", "events", "items"])
         .filter(row => row && (row.mint || row.token_mint))
-        .sort((a, b) => timestampValue(b.graduated_at || b.migrated_at || b.created || b.created_at) - timestampValue(a.graduated_at || a.migrated_at || a.created || a.created_at));
+        .map(row => ({ ...row, launchpad: "Pump.fun", source: "pumpfun" }));
+      const jupiterGraduated = await fetchJupiterGraduatedTokens();
+      const byMint = new Map();
+      for (const row of [...pumpGraduated, ...jupiterGraduated]) {
+        const mint = row.mint || row.token_mint;
+        if (!mint) continue;
+        const previous = byMint.get(mint);
+        byMint.set(mint, previous ? { ...previous, ...Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null && value !== undefined && value !== "")) } : row);
+      }
+      const graduated = [...byMint.values()]
+        .sort((a, b) => timestampValue(b.graduated_at || b.graduatedAt || b.migrated_at || b.created || b.created_at) - timestampValue(a.graduated_at || a.graduatedAt || a.migrated_at || a.created || a.created_at));
       const result = { graduated, lastChance: [] };
       feedCache.set(category, result);
       feedCacheAt.set(category, Date.now());
@@ -91,38 +101,119 @@ async function fetchLifecycleFeeds(category) {
   finally { feedInFlight.delete(category); }
 }
 
-async function fetchDexMetrics(mints) {
+// Jupiter Tokens V2 supplies token metadata and live market statistics across
+// Solana launchpads. Use it instead of DexScreener for the Graduated feed.
+async function fetchJupiterTokenMetrics(mints) {
   const metrics = {};
-  if (!mints.length) return metrics;
-  const response = await fetch("https://api.dexscreener.com/tokens/v1/solana/" + mints.map(encodeURIComponent).join(","), {
-    headers: { accept: "application/json" },
-    cache: "no-store",
-    signal: AbortSignal.timeout(3000)
-  });
-  if (!response.ok) return metrics;
-  const pairs = await response.json();
-  for (const pair of Array.isArray(pairs) ? pairs : []) {
-    const mint = pair.baseToken?.address;
-    if (!mint) continue;
-    const candidate = {
-      name: pair.baseToken?.name || null,
-      symbol: pair.baseToken?.symbol || null,
-      market_cap_usd: pair.marketCap ?? null,
-      fdv_usd: pair.fdv ?? null,
-      liquidity_usd: pair.liquidity?.usd ?? null,
-      volume_24h_usd: pair.volume?.h24 ?? null,
-      price_usd: pair.priceUsd ?? null,
-      price_change_24h: pair.priceChange?.h24 ?? null,
-      image_url: pair.info?.imageUrl ?? null,
-      dex_id: pair.dexId ?? null,
-      pair_address: pair.pairAddress ?? null
-    };
-    const current = metrics[mint];
-    if (!current || Number(candidate.liquidity_usd || 0) > Number(current.liquidity_usd || 0)) metrics[mint] = candidate;
+  const unique = [...new Set(mints.filter(Boolean))];
+  if (!unique.length) return metrics;
+  const headers = { accept: "application/json" };
+  if (process.env.JUPITER_API_KEY) headers["x-api-key"] = process.env.JUPITER_API_KEY;
+  for (let offset = 0; offset < unique.length; offset += 100) {
+    const batch = unique.slice(offset, offset + 100);
+    try {
+      const response = await fetch("https://api.jup.ag/tokens/v2/search?query=" + encodeURIComponent(batch.join(",")), {
+        headers, cache: "no-store", signal: AbortSignal.timeout(4500)
+      });
+      if (!response.ok) {
+        console.warn("KEXIUM Jupiter lifecycle metrics HTTP", response.status);
+        continue;
+      }
+      const payload = await response.json();
+      for (const token of Array.isArray(payload) ? payload : []) {
+        const mint = token?.id;
+        if (!mint) continue;
+        const stats = token.stats24h || {};
+        const buyVolume = stats.buyVolume == null ? NaN : Number(stats.buyVolume);
+        const sellVolume = stats.sellVolume == null ? NaN : Number(stats.sellVolume);
+        const combinedVolume = Number.isFinite(buyVolume) && Number.isFinite(sellVolume)
+          ? buyVolume + sellVolume : null;
+        metrics[mint] = {
+          name: token.name || null,
+          symbol: token.symbol || null,
+          market_cap_usd: token.mcap ?? null,
+          fdv_usd: token.fdv ?? null,
+          liquidity_usd: token.liquidity ?? null,
+          volume_24h_usd: combinedVolume ?? stats.volume ?? stats.volumeUsd ?? null,
+          price_usd: token.usdPrice ?? null,
+          price_change_24h: stats.priceChange ?? null,
+          image_url: token.icon ?? null,
+          graduated_pool: token.graduatedPool ?? null,
+          graduated_at: token.graduatedAt ?? null,
+          launchpad: token.launchpad ?? null
+        };
+      }
+    } catch (error) {
+      console.warn("KEXIUM Jupiter lifecycle metrics failed:", error?.message || error);
+    }
   }
   return metrics;
 }
 
+let jupiterGraduatedCache = { at: 0, items: [] };
+let jupiterGraduatedInFlight = null;
+async function fetchJupiterGraduatedTokens() {
+  if (Date.now() - jupiterGraduatedCache.at < 30000) return jupiterGraduatedCache.items;
+  if (jupiterGraduatedInFlight) return jupiterGraduatedInFlight;
+  jupiterGraduatedInFlight = (async () => {
+    const headers = { accept: "application/json" };
+    if (process.env.JUPITER_API_KEY) headers["x-api-key"] = process.env.JUPITER_API_KEY;
+    const endpoints = [
+      "https://api.jup.ag/tokens/v2/recent",
+      "https://api.jup.ag/tokens/v2/toptraded/24h?limit=100"
+    ];
+    const responses = await Promise.allSettled(endpoints.map(async url => {
+      const response = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(5000) });
+      if (!response.ok) throw new Error("Jupiter graduated discovery returned HTTP " + response.status);
+      return response.json();
+    }));
+    const byMint = new Map();
+    for (const result of responses) {
+      if (result.status !== "fulfilled") {
+        console.warn("KEXIUM Jupiter graduated discovery unavailable:", result.reason?.message || result.reason);
+        continue;
+      }
+      for (const token of Array.isArray(result.value) ? result.value : []) {
+        const mint = token?.id;
+        // Only classify tokens as graduated when Jupiter explicitly reports a
+        // graduation timestamp or destination pool. Never infer from DEX name.
+        if (!mint || (!token.graduatedAt && !token.graduatedPool)) continue;
+        const launchpad = String(token.launchpad || "").toLowerCase();
+        const source = launchpad.includes("meteora") || launchpad.includes("met-dbc") ? "meteora-dbc"
+          : launchpad.includes("raydium") || launchpad.includes("launchlab") || launchpad.includes("letsbonk") ? "raydium-launchlab"
+          : launchpad.includes("pump") ? "pumpfun" : "other-launchpad";
+        const graduatedPool = token.graduatedPool;
+        const graduatedAt = asTimestamp(token.graduatedAt || graduatedPool?.createdAt || null);
+        byMint.set(mint, {
+          mint,
+          name: token.name || "Unknown token",
+          symbol: token.symbol || "TOKEN",
+          image_url: normalizeImageUrl(token.icon || null),
+          created_at: asTimestamp(token.firstPool?.createdAt || token.createdAt || token.updatedAt),
+          graduated_at: graduatedAt,
+          market_cap_usd: token.mcap ?? null,
+          fdv_usd: token.fdv ?? null,
+          liquidity_usd: token.liquidity ?? null,
+          volume_24h_usd: null,
+          price_usd: token.usdPrice ?? null,
+          price_change_24h: token.stats24h?.priceChange ?? null,
+          launchpad: token.launchpad || "Solana launchpad",
+          source,
+          graduated_pool_address: typeof graduatedPool === "string" ? graduatedPool : graduatedPool?.id || graduatedPool?.address || null
+        });
+      }
+    }
+    const items = [...byMint.values()].sort((a, b) => timestampValue(b.graduated_at) - timestampValue(a.graduated_at));
+    jupiterGraduatedCache = { at: Date.now(), items };
+    console.info("KEXIUM Jupiter graduated discovery", {
+      count: items.length,
+      launchpads: [...new Set(items.map(item => item.launchpad))]
+    });
+    return items;
+  })();
+  try { return await jupiterGraduatedInFlight; }
+  finally { jupiterGraduatedInFlight = null; }
+}
 function normalizeImageUrl(value) {
   if (typeof value !== "string" || !value.trim()) return null;
   const image = value.trim();
@@ -297,6 +388,9 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     created_at: created,
     graduated_at: graduatedAt,
     complete: category === "graduated",
+    launchpad: row.launchpad || market.launchpad || (category === "graduated" ? "Pump.fun" : null),
+    source: row.source || null,
+    graduated_pool_address: row.graduated_pool_address || null,
     graduation_progress: category === "graduated" ? 100 : Number(row._progress),
     market_cap_usd: market.market_cap_usd ?? row.market_cap_usd ?? row.market_cap ?? row.mc ?? details.market_cap_usd ?? null,
     fdv_usd: market.fdv_usd ?? row.fdv_usd ?? row.fdv ?? null,
@@ -304,8 +398,8 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     volume_24h_usd: market.volume_24h_usd ?? row.volume_24h_usd ?? row.volume_24h ?? row.volume ?? null,
     price_usd: market.price_usd ?? row.price_usd ?? row.price ?? details.price_usd ?? null,
     price_change_24h: market.price_change_24h ?? row.price_change_24h ?? row.price_change ?? null,
-    dex_id: market.dex_id || (category === "graduated" ? "pumpswap" : "pump.fun"),
-    pair_address: market.pair_address || null
+    dex_id: market.dex_id || null,
+    pair_address: market.pair_address || row.graduated_pool_address || null
   };
 }
 
@@ -328,15 +422,15 @@ export default async function handler(req, res) {
     // Graduated tokens are already migrated to PumpSwap, so enrich them with
     // real pair data (price, MC, FDV, liquidity, volume and image) as well as
     // PumpData's lifecycle price/MC fallback.
-    const [dexResult, pumpResult] = await Promise.allSettled([
-      fetchDexMetrics(mints),
+    const [jupiterResult, pumpResult] = await Promise.allSettled([
+      fetchJupiterTokenMetrics(mints),
       fetchPumpDataPrices(mints)
     ]);
-    const dexMetrics = dexResult.status === "fulfilled" ? dexResult.value : {};
+    const jupiterMetrics = jupiterResult.status === "fulfilled" ? jupiterResult.value : {};
     const pumpMetrics = pumpResult.status === "fulfilled" ? pumpResult.value : {};
     const metrics = {};
     for (const mint of mints) {
-      metrics[mint] = { ...(pumpMetrics[mint] || {}), ...(dexMetrics[mint] || {}) };
+      metrics[mint] = { ...(pumpMetrics[mint] || {}), ...(jupiterMetrics[mint] || {}) };
     }
     const metadataImages = {};
     const tokenDetails = {};
