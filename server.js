@@ -32,7 +32,8 @@ async function ensureHeliusLaunchWebhook(retryCount = 0) {
     "dbcij3LWUppWqq96dh6gJWwBifmcgFLS5B5D4DuSMaqN", // Meteora DBC
     "LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj" // Raydium LaunchLab
   ];
-  const endpoint = "https://api.helius.xyz/v0/webhooks?api-key=" + encodeURIComponent(apiKey);
+  const endpoint = "https://api-mainnet.helius-rpc.com/v0/webhooks";
+  const heliusHeaders = { accept: "application/json", authorization: "Bearer " + apiKey };
   const config = {
     webhookURL,
     accountAddresses: programs,
@@ -42,8 +43,13 @@ async function ensureHeliusLaunchWebhook(retryCount = 0) {
   };
 
   try {
-    const listResponse = await fetch(endpoint, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10000) });
-    if (!listResponse.ok) throw new Error("Helius webhook list returned HTTP " + listResponse.status);
+    const listResponse = await fetch(endpoint, { headers: heliusHeaders, signal: AbortSignal.timeout(10000) });
+    if (!listResponse.ok) {
+      const error = new Error("Helius webhook list returned HTTP " + listResponse.status);
+      const retryAfter = Number(listResponse.headers.get("retry-after"));
+      if (Number.isFinite(retryAfter) && retryAfter > 0) error.retryAfterMs = retryAfter * 1000;
+      throw error;
+    }
     const listed = await listResponse.json();
     const webhooks = Array.isArray(listed) ? listed : listed?.webhooks || [];
     const existing = webhooks.find(item => {
@@ -59,7 +65,7 @@ async function ensureHeliusLaunchWebhook(retryCount = 0) {
       : endpoint;
     const response = await fetch(target, {
       method,
-      headers: { "content-type": "application/json", accept: "application/json" },
+      headers: { ...heliusHeaders, "content-type": "application/json" },
       body: JSON.stringify(config),
       signal: AbortSignal.timeout(15000)
     });
@@ -74,7 +80,7 @@ async function ensureHeliusLaunchWebhook(retryCount = 0) {
     console.error("KEXIUM Helius webhook registration failed:", error?.message || error);
     // Helius can briefly rate-limit webhook management calls. Retry without
     // requiring a manual dashboard action or another Render deployment.
-    const delay = Math.min(120000, 15000 * (2 ** Math.min(retryCount, 3)));
+    const delay = error?.retryAfterMs || Math.min(3600000, 300000 * (2 ** Math.min(retryCount, 3)));
     console.info("KEXIUM will retry Helius webhook registration", { retryInMs: delay });
     setTimeout(() => { void ensureHeliusLaunchWebhook(retryCount + 1); }, delay).unref?.();
   }
