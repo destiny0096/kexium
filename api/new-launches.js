@@ -220,7 +220,8 @@ async function fetchPumpDataLaunches() {
       liquidity_usd: row.liquidity_usd ?? row.liquidity ?? null,
       volume_24h_usd: row.volume_24h_usd ?? row.volume_24h ?? row.volume ?? null,
       price_usd: row.price_usd ?? row.price ?? null,
-      source: "pumpdata-create-events"
+      source: "pumpdata-create-events",
+      launchpad: "Pump.fun"
     }))
     .filter(row => row.created_at)
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
@@ -545,7 +546,7 @@ async function fetchJupiterTokenData(mints) {
           market_cap_usd: number(token.mcap),
           fdv_usd: number(token.fdv),
           liquidity_usd: number(token.liquidity),
-          volume_24h_usd: number(stats24h.volume ?? stats24h.totalVolume ?? token.volume24h)
+          volume_24h_usd: number(stats24h.volume ?? stats24h.volumeUsd ?? stats24h.volume_usd ?? stats24h.totalVolume ?? stats24h.total_volume ?? token.volume24h ?? token.volume_24h ?? token.volume24hUsd)
         };
       }
       jupiterBatchCache = { at: Date.now(), value: mapped, key: batchKey };
@@ -589,7 +590,7 @@ async function fetchGeckoTerminalMetrics(mints) {
           market_cap_usd: pool.market_cap_usd ?? null,
           fdv_usd: pool.fdv_usd ?? null,
           liquidity_usd: pool.reserve_in_usd ?? null,
-          volume_24h_usd: pool.volume_usd?.h24 ?? null,
+          volume_24h_usd: pool.volume_usd?.h24 ?? pool.volume_usd?.["24h"] ?? pool.volume_usd?.["24_hour"] ?? null,
           price_change_24h: pool.price_change_percentage?.h24 ?? null
         };
       }
@@ -749,19 +750,17 @@ export default async function handler(req, res) {
         row.market_cap_usd == null || row.price_usd == null || row.liquidity_usd == null || row.volume_24h_usd == null));
       const launchpadCandidates = rows.slice(0, 20).filter(row => !isPumpLaunch(row) &&
         (!row.name || row.name === row.symbol || !row.image_url || !row.metadata_uri));
-      const pumpPrices = await fetchPumpDataPrices(rows.slice(0, 50).map(row => row.mint).filter(Boolean));
       const marketCandidates = rows.slice(0, 20).filter(row =>
         row.price_usd == null || row.market_cap_usd == null || row.fdv_usd == null ||
         row.liquidity_usd == null || row.volume_24h_usd == null);
-      const [pumpCoinMetrics, geckoMetrics, jupiterTokens] = await Promise.all([
+      // Run independent launchpad enrichers together instead of serially.
+      const [pumpPrices, pumpCoinMetrics, geckoMetrics, jupiterTokens, heliusAssets] = await Promise.all([
+        fetchPumpDataPrices(rows.slice(0, 50).map(row => row.mint).filter(Boolean)),
         fetchPumpFunCoinMetrics(pumpCandidates.map(row => row.mint)),
         fetchGeckoTerminalMetrics(marketCandidates.map(row => row.mint)),
-        fetchJupiterTokenData(rows.slice(0, 100).map(row => row.mint))
+        fetchJupiterTokenData(rows.slice(0, 100).map(row => row.mint)),
+        fetchHeliusAssets(launchpadCandidates.slice(0, 10).map(row => row.mint))
       ]);
-      // Helius is now reserved for non-Pump launchpads. Pump.fun's own coin
-      // endpoint supplies Pump metadata and avoids repeatedly hitting the
-      // rate-limited Helius metadata batch for every Pump.fun card.
-      const heliusAssets = await fetchHeliusAssets(launchpadCandidates.slice(0, 10).map(row => row.mint));
       // Persist the last enrichment attempt only for rows actually queried;
       // otherwise frequent UI polling would keep resetting the retry timer.
       const enrichmentAttemptedMints = new Set([...pumpCandidates, ...launchpadCandidates, ...marketCandidates].map(row => row.mint));
@@ -878,6 +877,7 @@ export default async function handler(req, res) {
       }));
       const items = rows.map(row => ({
         ...row,
+        launchpad: row.launchpad || (String(row.source || '').includes('meteora') ? 'Meteora DBC' : String(row.source || '').includes('raydium') ? 'Raydium LaunchLab' : isPumpLaunch(row) ? 'Pump.fun' : 'Other launchpad'),
         image_url: row.image_url || null,
         market_cap_usd: row.market_cap_usd ?? null,
         fdv_usd: row.fdv_usd ?? null,
@@ -913,7 +913,8 @@ export default async function handler(req, res) {
             symbol: "TOKEN",
             uri: null,
             timestamp: Number.isFinite(blockTimestamp) && blockTimestamp > 0 ? blockTimestamp : null,
-            source: "meteora-dbc"
+            source: "meteora-dbc",
+            launchpad: "Meteora DBC"
           });
         }
         for (const launch of findRaydiumLaunchLabLaunches(transaction)) {
