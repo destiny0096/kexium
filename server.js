@@ -1,4 +1,6 @@
 import express from "express";
+import { io as createSocket } from "socket.io-client";
+import { neon } from "@neondatabase/serverless";
 import newLaunchesHandler from "./api/new-launches.js";
 import tokenLifecycleHandler from "./api/token-lifecycle.js";
 import setupHeliusWebhookHandler from "./api/setup-helius-webhook.js";
@@ -13,6 +15,105 @@ app.all("/api/token-lifecycle", (req, res) => tokenLifecycleHandler(req, res));
 app.all("/api/setup-helius-webhook", (req, res) => setupHeliusWebhookHandler(req, res));
 
 app.get("/healthz", (_req, res) => res.status(200).json({ ok: true, service: "kexium" }));
+
+// Shrine's free, keyless launch and migration streams provide a live fallback
+// while Helius is halted. One Socket.IO connection is used for both event types.
+function startShrineStreams() {
+  if (!process.env.DATABASE_URL) {
+    console.warn("KEXIUM Shrine stream not started: DATABASE_URL is missing");
+    return;
+  }
+  const db = neon(process.env.DATABASE_URL);
+  const socket = createSocket("https://sol.shrine.trade", {
+    transports: ["websocket"],
+    reconnection: true,
+    reconnectionDelay: 2000,
+    reconnectionDelayMax: 30000,
+    timeout: 15000
+  });
+
+  const launchpadFor = protocol => {
+    const value = String(protocol || "").toUpperCase();
+    if (value.includes("METEORA")) return { source: "meteora-dbc", label: "Meteora DBC" };
+    if (value.includes("RAYDIUM") || value.includes("STONK")) return { source: "raydium-launchlab", label: "Raydium LaunchLab" };
+    if (value.includes("PUMP")) return { source: "pumpfun", label: "Pump.fun" };
+    if (value.includes("BONK")) return { source: "bonk", label: "Bonk" };
+    if (value.includes("ORCA")) return { source: "orca", label: "Orca" };
+    return { source: "shrine-" + value.toLowerCase().replace(/[^a-z0-9]+/g, "-"), label: protocol || "Solana" };
+  };
+  const toDate = value => {
+    if (value == null || value === "") return new Date();
+    const number = Number(value);
+    const date = Number.isFinite(number)
+      ? new Date(number < 1e12 ? number * 1000 : number)
+      : new Date(value);
+    return Number.isNaN(date.getTime()) ? new Date() : date;
+  };
+
+  socket.on("connect", () => {
+    console.info("KEXIUM Shrine stream connected", { socketId: socket.id });
+    socket.emit("subscribe_new_tokens", {
+      protocols: ["PUMPFUN", "PUMPSWAP", "METEORA", "RAYDIUM", "ORCA", "BONK", "STONKFUN"]
+    }, ack => console.info("KEXIUM Shrine new-token subscription", ack || { status: "sent" }));
+    socket.emit("subscribe_migrations", { protocols: ["PUMPFUN"] },
+      ack => console.info("KEXIUM Shrine migration subscription", ack || { status: "sent" }));
+  });
+  socket.on("connect_error", error => console.warn("KEXIUM Shrine connection error:", error?.message || error));
+  socket.on("disconnect", reason => console.warn("KEXIUM Shrine disconnected:", reason));
+  socket.on("subscription_error", error => console.warn("KEXIUM Shrine subscription error:", error));
+
+  socket.on("new_token", async event => {
+    const mint = event?.mint || event?.tokenMint || event?.address;
+    if (typeof mint !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return;
+    const launchpad = launchpadFor(event.protocol || event.launchpad);
+    const createdAt = toDate(event.time || event.timestamp || event.createdAt || event.created_at);
+    const name = event.name || event.tokenName || "Unknown token";
+    const symbol = event.symbol || event.ticker || "TOKEN";
+    const uri = event.uri || event.metadata_uri || event.metadataUri || null;
+    const creator = event.creator || event.deployer || null;
+    const signature = event.tx || event.signature || event.tx_signature || null;
+    const pool = event.pool || event.poolAddress || event.pool_address || null;
+    try {
+      await db`INSERT INTO pump_launches
+        (mint, name, symbol, metadata_uri, creator, signature, created_at, pair_address, source, updated_at)
+        VALUES (${mint}, ${name}, ${symbol}, ${uri}, ${creator}, ${signature},
+          ${createdAt.toISOString()}, ${pool}, ${launchpad.source}, NOW())
+        ON CONFLICT (mint) DO UPDATE SET
+          name = CASE WHEN pump_launches.name IS NULL OR pump_launches.name = '' OR pump_launches.name = 'Unknown token' THEN EXCLUDED.name ELSE pump_launches.name END,
+          symbol = CASE WHEN pump_launches.symbol IS NULL OR pump_launches.symbol = '' OR pump_launches.symbol = 'TOKEN' THEN EXCLUDED.symbol ELSE pump_launches.symbol END,
+          metadata_uri = COALESCE(NULLIF(EXCLUDED.metadata_uri, ''), pump_launches.metadata_uri),
+          creator = COALESCE(EXCLUDED.creator, pump_launches.creator),
+          signature = COALESCE(EXCLUDED.signature, pump_launches.signature),
+          pair_address = COALESCE(EXCLUDED.pair_address, pump_launches.pair_address),
+          source = CASE WHEN pump_launches.source IS NULL OR pump_launches.source = '' THEN EXCLUDED.source ELSE pump_launches.source END,
+          updated_at = NOW()`;
+      console.info("KEXIUM Shrine new token stored", { mint, launchpad: launchpad.label });
+    } catch (error) {
+      console.error("KEXIUM Shrine new-token database write failed:", error?.message || error);
+    }
+  });
+
+  socket.on("migration", async event => {
+    const mint = event?.mint;
+    if (typeof mint !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return;
+    const migratedAt = toDate(event.time || event.timestamp || event.createdAt);
+    const newPool = event.new_pool || event.newPool || event.pool || null;
+    try {
+      await db`INSERT INTO pump_launches
+        (mint, name, symbol, created_at, pair_address, source, lifecycle_status, graduation_progress, lifecycle_checked_at, updated_at)
+        VALUES (${mint}, 'Unknown token', 'TOKEN', ${migratedAt.toISOString()}, ${newPool}, 'pumpfun', 'graduated', 100, NOW(), NOW())
+        ON CONFLICT (mint) DO UPDATE SET
+          pair_address = COALESCE(EXCLUDED.pair_address, pump_launches.pair_address),
+          lifecycle_status = 'graduated',
+          graduation_progress = 100,
+          lifecycle_checked_at = NOW(),
+          updated_at = NOW()`;
+      console.info("KEXIUM Shrine migration stored", { mint, pool: newPool });
+    } catch (error) {
+      console.error("KEXIUM Shrine migration database write failed:", error?.message || error);
+    }
+  });
+}
 
 // Automatically keep the Helius raw-transaction webhook registered on Render.
 // This is idempotent: an existing KEXIUM webhook is updated, not duplicated.
