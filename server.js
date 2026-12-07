@@ -45,8 +45,10 @@ async function ensureHeliusLaunchWebhook(retryCount = 0) {
   try {
     const listResponse = await fetch(endpoint, { headers: heliusHeaders, signal: AbortSignal.timeout(10000) });
     if (!listResponse.ok) {
-      const error = new Error("Helius webhook list returned HTTP " + listResponse.status);
-      const retryAfter = Number(listResponse.headers.get("retry-after"));
+      const detail = (await listResponse.text()).slice(0, 500);
+      const error = new Error("Helius webhook list returned HTTP " + listResponse.status + (detail ? ": " + detail : ""));
+      const retryAfterHeader = listResponse.headers.get("retry-after");
+      const retryAfter = retryAfterHeader ? Number(retryAfterHeader) : NaN;
       if (Number.isFinite(retryAfter) && retryAfter > 0) error.retryAfterMs = retryAfter * 1000;
       throw error;
     }
