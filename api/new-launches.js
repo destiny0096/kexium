@@ -194,6 +194,71 @@ function normalizeLaunchTimestamp(value) {
   const date = Number.isFinite(numeric) ? new Date(numeric < 1e12 ? numeric * 1000 : numeric) : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
+
+// Jupiter's recent feed is a cross-launchpad discovery source. Unlike a
+// webhook-only flow, it continues to surface first pools even while webhook
+// management is unavailable. Its stats24h contains buy/sell volume and price change.
+let jupiterRecentCache = { at: 0, items: [] };
+let jupiterRecentInFlight = null;
+async function fetchJupiterRecentLaunches() {
+  if (Date.now() - jupiterRecentCache.at < 12000) return jupiterRecentCache.items;
+  if (jupiterRecentInFlight) return jupiterRecentInFlight;
+  jupiterRecentInFlight = (async () => {
+    try {
+      const headers = { accept: "application/json" };
+      if (process.env.JUPITER_API_KEY) headers["x-api-key"] = process.env.JUPITER_API_KEY;
+      const response = await fetch("https://api.jup.ag/tokens/v2/recent", {
+        headers, cache: "no-store", signal: AbortSignal.timeout(4500)
+      });
+      if (!response.ok) throw new Error("Jupiter recent feed returned HTTP " + response.status);
+      const payload = await response.json();
+      const items = (Array.isArray(payload) ? payload : []).map(token => {
+        const mint = token?.id;
+        if (!mint) return null;
+        const stats = token.stats24h || {};
+        const buyVolume = Number(stats.buyVolume);
+        const sellVolume = Number(stats.sellVolume);
+        const volume = Number.isFinite(buyVolume) && Number.isFinite(sellVolume)
+          ? buyVolume + sellVolume
+          : token.volume24h ?? token.volume_24h_usd ?? null;
+        const rawLaunchpad = String(token.launchpad || token.launchpadName || "").toLowerCase();
+        const isMeteora = rawLaunchpad.includes("meteora") || rawLaunchpad.includes("met-dbc");
+        const isRaydium = rawLaunchpad.includes("raydium") || rawLaunchpad.includes("launchlab");
+        const isPump = rawLaunchpad.includes("pump");
+        const source = isMeteora ? "meteora-dbc" : isRaydium ? "raydium-launchlab" : isPump ? "pumpfun" : "jupiter-recent";
+        const launchpad = isMeteora ? "Meteora DBC" : isRaydium ? "Raydium LaunchLab" : isPump ? "Pump.fun" : token.launchpad || "Solana";
+        return {
+          mint,
+          name: token.name || "Unknown token",
+          symbol: token.symbol || "TOKEN",
+          image_url: normalizeImageUri(token.icon || token.logoURI || null),
+          creator: token.dev || token.creator || null,
+          created_at: normalizeLaunchTimestamp(token.firstPool?.createdAt || token.createdAt || token.updatedAt),
+          market_cap_usd: token.mcap ?? null,
+          fdv_usd: token.fdv ?? null,
+          liquidity_usd: token.liquidity ?? null,
+          price_usd: token.usdPrice ?? null,
+          volume_24h_usd: Number.isFinite(Number(volume)) ? Number(volume) : null,
+          price_change_24h: stats.priceChange ?? null,
+          source,
+          launchpad
+        };
+      }).filter(row => row?.mint && row.created_at)
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+      jupiterRecentCache = { at: Date.now(), items };
+      console.info("KEXIUM Jupiter recent launch feed", {
+        received: items.length,
+        launchpads: [...new Set(items.map(item => item.launchpad))]
+      });
+      return items;
+    } catch (error) {
+      console.warn("KEXIUM Jupiter recent launch feed unavailable:", error?.message || error);
+      return jupiterRecentCache.items;
+    }
+  })();
+  try { return await jupiterRecentInFlight; }
+  finally { jupiterRecentInFlight = null; }
+}
 async function fetchPumpDataLaunches() {
   const since = Math.floor(Date.now() / 1000) - 600;
   const response = await fetch("https://pumpdata.fun/events/since.json?since=" + since + "&kinds=create", {
@@ -517,7 +582,7 @@ async function fetchJupiterTokenData(mints) {
   const unique = [...new Set(mints.filter(Boolean))].slice(0, 100);
   if (!unique.length) return {};
   const batchKey = unique.slice().sort().join(",");
-  if (jupiterBatchCache.key === batchKey && Date.now() - jupiterBatchCache.at < 15000) return jupiterBatchCache.value;
+  if (Date.now() - jupiterBatchCache.at < 30000 && Object.keys(jupiterBatchCache.value || {}).length) return jupiterBatchCache.value;
   if (jupiterBatchInFlight && jupiterBatchInFlightKey === batchKey) return jupiterBatchInFlight;
   jupiterBatchInFlightKey = batchKey;
   jupiterBatchInFlight = (async () => {
@@ -540,7 +605,10 @@ async function fetchJupiterTokenData(mints) {
       };
       for (const token of Array.isArray(payload) ? payload : []) {
         if (!token?.id) continue;
-        const stats24h = token.stats?.["24h"] || token.stats?.h24 || {};
+        const stats24h = token.stats24h || token.stats?.["24h"] || token.stats?.h24 || {};
+        const buyVolume = number(stats24h.buyVolume ?? stats24h.buy_volume);
+        const sellVolume = number(stats24h.sellVolume ?? stats24h.sell_volume);
+        const combinedVolume = buyVolume !== null && sellVolume !== null ? buyVolume + sellVolume : null;
         mapped[token.id] = {
           name: token.name || null,
           symbol: token.symbol || null,
@@ -549,7 +617,8 @@ async function fetchJupiterTokenData(mints) {
           market_cap_usd: number(token.mcap),
           fdv_usd: number(token.fdv),
           liquidity_usd: number(token.liquidity),
-          volume_24h_usd: number(stats24h.volume ?? stats24h.volumeUsd ?? stats24h.volume_usd ?? stats24h.totalVolume ?? stats24h.total_volume ?? token.volume24h ?? token.volume_24h ?? token.volume24hUsd)
+          volume_24h_usd: combinedVolume ?? number(stats24h.volume ?? stats24h.volumeUsd ?? stats24h.volume_usd ?? stats24h.totalVolume ?? stats24h.total_volume ?? token.volume24h ?? token.volume_24h ?? token.volume24hUsd),
+          price_change_24h: number(stats24h.priceChange ?? stats24h.price_change)
         };
       }
       jupiterBatchCache = { at: Date.now(), value: mapped, key: batchKey };
@@ -585,15 +654,19 @@ async function fetchGeckoTerminalMetrics(mints) {
       });
       if (response.ok) {
         const payload = await response.json();
-        const pools = Array.isArray(payload?.data) ? payload.data : [];
-        const pool = pools.map(item => item?.attributes || {}).filter(item => item.reserve_in_usd != null)
+        const pools = (Array.isArray(payload?.data) ? payload.data : [])
+          .map(item => item?.attributes || {});
+        const pool = pools.filter(item => item.reserve_in_usd != null)
           .sort((a, b) => Number(b.reserve_in_usd || 0) - Number(a.reserve_in_usd || 0))[0];
+        const volumes = pools.map(item => Number(item.volume_usd?.h24 ?? item.volume_usd?.["24h"] ?? item.volume_usd?.["24_hour"]))
+          .filter(value => Number.isFinite(value) && value >= 0);
+        const totalVolume = volumes.length ? volumes.reduce((sum, value) => sum + value, 0) : null;
         if (pool) metrics = {
           price_usd: pool.base_token_price_usd ?? null,
           market_cap_usd: pool.market_cap_usd ?? null,
           fdv_usd: pool.fdv_usd ?? null,
           liquidity_usd: pool.reserve_in_usd ?? null,
-          volume_24h_usd: pool.volume_usd?.h24 ?? pool.volume_usd?.["24h"] ?? pool.volume_usd?.["24_hour"] ?? null,
+          volume_24h_usd: totalVolume,
           price_change_24h: pool.price_change_percentage?.h24 ?? null
         };
       }
@@ -704,9 +777,10 @@ export default async function handler(req, res) {
       if (!requestedMint) {
         // Keep launchpad sources independent: one provider failing must never
         // prevent another provider (or the database cache) from rendering.
-        const [pumpResult, raydiumResult] = await Promise.allSettled([
+        const [pumpResult, raydiumResult, jupiterRecentResult] = await Promise.allSettled([
           fetchPumpDataLaunches(),
-          fetchRaydiumLaunchLabLaunches()
+          fetchRaydiumLaunchLabLaunches(),
+          fetchJupiterRecentLaunches()
         ]);
         const merged = new Map();
         if (pumpResult.status === "fulfilled") {
@@ -738,6 +812,22 @@ export default async function handler(req, res) {
           }
         } else {
           console.warn("KEXIUM Raydium LaunchLab feed unavailable:", raydiumResult.reason?.message || raydiumResult.reason);
+        }
+        if (jupiterRecentResult.status === "fulfilled") {
+          for (const row of jupiterRecentResult.value) {
+            const existing = merged.get(row.mint);
+            if (!existing) merged.set(row.mint, row);
+            else {
+              for (const [key, value] of Object.entries(row)) {
+                if ((existing[key] === null || existing[key] === undefined || existing[key] === "") &&
+                    value !== null && value !== undefined && value !== "") existing[key] = value;
+              }
+              existing.launchpad = existing.launchpad || row.launchpad;
+              existing.source = existing.source || row.source;
+            }
+          }
+        } else {
+          console.warn("KEXIUM Jupiter recent feed unavailable:", jupiterRecentResult.reason?.message || jupiterRecentResult.reason);
         }
         rows = [...merged.values()]
           .filter(row => row?.mint && row?.created_at)
