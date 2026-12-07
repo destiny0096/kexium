@@ -855,12 +855,12 @@ export default async function handler(req, res) {
       // Do not use updated_at to decide whether a brand-new launch needs its
       // first enrichment: webhook inserts set updated_at immediately, which
       // previously caused fresh tokens to skip metadata and market lookups.
-      const pumpCandidates = rows.slice(0, 20).filter(row => isPumpLaunch(row) &&
+      const pumpCandidates = rows.slice(0, 40).filter(row => isPumpLaunch(row) &&
         (!row.name || row.name === row.symbol || !row.image_url || !row.metadata_uri ||
         row.market_cap_usd == null || row.price_usd == null || row.liquidity_usd == null || row.volume_24h_usd == null));
-      const launchpadCandidates = rows.slice(0, 20).filter(row => !isPumpLaunch(row) &&
+      const launchpadCandidates = rows.slice(0, 40).filter(row => !isPumpLaunch(row) &&
         (!row.name || row.name === row.symbol || !row.image_url || !row.metadata_uri));
-      const marketCandidates = rows.slice(0, 20).filter(row =>
+      const marketCandidates = rows.slice(0, 40).filter(row =>
         row.price_usd == null || row.market_cap_usd == null || row.fdv_usd == null ||
         row.liquidity_usd == null || row.volume_24h_usd == null);
       // Run independent launchpad enrichers together instead of serially.
@@ -869,7 +869,7 @@ export default async function handler(req, res) {
         fetchPumpFunCoinMetrics(pumpCandidates.map(row => row.mint)),
         fetchGeckoTerminalMetrics(marketCandidates.map(row => row.mint)),
         fetchJupiterTokenData(rows.slice(0, 100).map(row => row.mint)),
-        fetchHeliusAssets(launchpadCandidates.slice(0, 10).map(row => row.mint))
+        fetchHeliusAssets(launchpadCandidates.slice(0, 20).map(row => row.mint))
       ]);
       // Persist the last enrichment attempt only for rows actually queried;
       // otherwise frequent UI polling would keep resetting the retry timer.
@@ -885,7 +885,7 @@ export default async function handler(req, res) {
       }));
       // A metadata URI does not guarantee its JSON image is reachable. Always
       // inspect the Pump.fun token page for rows still missing an avatar.
-      const pageCandidates = rows.filter(row => !row.image_url && (row.metadata_uri || isPumpLaunch(row))).slice(0, 20);
+      const pageCandidates = rows.filter(row => !row.image_url && (row.metadata_uri || isPumpLaunch(row))).slice(0, 30);
       await Promise.all(pageCandidates.map(async row => {
         // Pump.fun has a public coin-page fallback; other launchpads use their
         // on-chain metadata URI and the shared metadata resolver.
