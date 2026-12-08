@@ -11,7 +11,7 @@ async function fetchOtherLaunchpadGraduations() {
   // live migration events in server.js. Do not issue parallel REST scans here:
   // they compete with metadata enrichment and trigger Shrine HTTP 429 limits.
   return lifecycleDb`SELECT mint, name, symbol, image_url, metadata_uri, created_at,
-      lifecycle_checked_at AS graduated_at, market_cap_usd, fdv_usd, liquidity_usd,
+      graduated_at, market_cap_usd, fdv_usd, liquidity_usd,
       volume_24h_usd, price_usd, source, pair_address
     FROM pump_launches
     WHERE lifecycle_status = 'graduated'
@@ -399,6 +399,43 @@ async function fetchDexScreenerGraduatedMetrics(mints) {
     }
     if (offset + 30 < unique.length) await new Promise(resolve => setTimeout(resolve, 300));
   }
+  // If the batched endpoint has no pair for a mint, try DexScreener's
+  // single-token lookup. This is still free and avoids Jupiter/Helius quotas.
+  const missing = unique.filter(mint => !output[mint] ||
+    ["price_usd","market_cap_usd","fdv_usd","liquidity_usd","volume_24h_usd","image_url"].every(key => output[mint][key] == null));
+  let fallbackCursor = 0;
+  const fallbackWorker = async () => {
+    while (fallbackCursor < missing.length) {
+      const mint = missing[fallbackCursor++];
+      try {
+        const response = await fetch("https://api.dexscreener.com/latest/dex/tokens/" + encodeURIComponent(mint), {
+          headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(5000)
+        });
+        if (!response.ok) continue;
+        const payload = await response.json();
+        const pairs = Array.isArray(payload?.pairs) ? payload.pairs : [];
+        const pair = pairs.filter(item => String(item.chainId || "").toLowerCase() === "solana")
+          .sort((a,b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0];
+        if (!pair) continue;
+        const value = {
+          price_usd: pair.priceUsd == null ? null : Number(pair.priceUsd),
+          market_cap_usd: pair.marketCap ?? null,
+          fdv_usd: pair.fdv ?? null,
+          liquidity_usd: pair.liquidity?.usd ?? null,
+          volume_24h_usd: pair.volume?.h24 ?? null,
+          price_change_24h: pair.priceChange?.h24 ?? null,
+          image_url: normalizeImageUrl(pair.info?.imageUrl || pair.info?.header || null),
+          dex_id: pair.dexId || null,
+          pair_address: pair.pairAddress || null
+        };
+        output[mint] = { ...(output[mint] || {}), ...Object.fromEntries(Object.entries(value).filter(([,v]) => v != null)) };
+      } catch (error) {
+        console.warn("KEXIUM DexScreener single-token fallback failed:", mint, error?.message || error);
+      }
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, missing.length) }, fallbackWorker));
   for (const value of Object.values(output)) delete value._liquidity_rank;
   return output;
 }
@@ -411,8 +448,9 @@ const GECKO_RATE_LIMIT_COOLDOWN_MS = 120000;
 async function fetchGeckoGraduatedMetrics(rows) {
   const output = {};
   const candidates = rows.filter(row => row.pair_address && (
-    row.price_usd == null || row.market_cap_usd == null || row.fdv_usd == null
-  )).slice(0, 6);
+    row.price_usd == null || row.market_cap_usd == null || row.fdv_usd == null ||
+    row.liquidity_usd == null || row.volume_24h_usd == null
+  )).slice(0, 15);
   let cursor = 0;
   const worker = async () => {
     while (cursor < candidates.length) {
