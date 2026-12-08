@@ -158,7 +158,8 @@ async function fetchJupiterTokenMetrics(mints) {
           headers, cache: "no-store", signal: AbortSignal.timeout(5000)
         });
         if (response.status === 429) {
-          console.warn("KEXIUM Jupiter lifecycle metrics rate-limited; serving cached/database values");
+          console.warn("KEXIUM Jupiter lifecycle metrics rate-limited; cooling down and serving cached/database values");
+          for (const mint of batch) if (!jupiterTokenMetricsCache.has(mint)) jupiterTokenMetricsCache.set(mint, { at: Date.now(), value: {} });
           continue;
         }
         if (!response.ok) {
@@ -166,6 +167,7 @@ async function fetchJupiterTokenMetrics(mints) {
           continue;
         }
         const payload = await response.json();
+        const returnedMints = new Set();
         for (const token of Array.isArray(payload) ? payload : []) {
           const mint = token?.id;
           if (!mint) continue;
@@ -183,8 +185,10 @@ async function fetchJupiterTokenMetrics(mints) {
             graduated_pool: token.graduatedPool ?? null, graduated_at: token.graduatedAt ?? null,
             launchpad: token.launchpad ?? null
           };
+          returnedMints.add(mint);
           jupiterTokenMetricsCache.set(mint, { at: Date.now(), value });
         }
+        for (const mint of batch) if (!returnedMints.has(mint) && !jupiterTokenMetricsCache.has(mint)) jupiterTokenMetricsCache.set(mint, { at: Date.now(), value: {} });
       } catch (error) {
         console.warn("KEXIUM Jupiter lifecycle metrics failed:", error?.message || error);
       }
@@ -266,7 +270,7 @@ async function fetchJupiterGraduatedTokens() {
 function normalizeImageUrl(value) {
   if (typeof value !== "string" || !value.trim()) return null;
   const image = value.trim();
-  if (/^https?:\/\//i.test(image)) return image;
+  if (/^https?:\/\//i.test(image) && !/lens\.google\.com|google\.com\/uploadbyurl/i.test(image)) return image;
   if (image.startsWith("ipfs://")) return "https://ipfs.io/ipfs/" + image.slice(7).replace(/^ipfs\//, "");
   if (image.startsWith("ar://")) return "https://arweave.net/" + image.slice(5);
   return null;
@@ -501,11 +505,17 @@ export default async function handler(req, res) {
     const metadataImages = {};
     const tokenDetails = {};
     const enrichRows = selected;
-    const heliusAssets = await fetchHeliusAssets(enrichRows.map(row => row.mint || row.token_mint));
+    // Helius is a fallback only for genuinely incomplete token records.
+    // Do not spend requests on tokens whose database/Jupiter metadata is ready.
+    const missingMetadataMints = enrichRows.filter(row =>
+      !normalizeImageUrl(row.image_url || row.image_uri || row.image) ||
+      !row.name || row.name === "Unknown token" || !row.symbol || row.symbol === "TOKEN"
+    ).map(row => row.mint || row.token_mint).filter(Boolean).slice(0, 8);
+    const heliusAssets = missingMetadataMints.length ? await fetchHeliusAssets(missingMetadataMints) : {};
     for (const [mint, coin] of Object.entries(heliusAssets)) tokenDetails[mint] = coin;
     const pageCandidates = enrichRows.filter(row => {
       const mint = row.mint || row.token_mint;
-      return mint && !tokenDetails[mint]?.image_url && !tokenDetails[mint]?.metadata_uri &&
+      return row.source === "pumpfun" && mint && !tokenDetails[mint]?.image_url && !tokenDetails[mint]?.metadata_uri &&
         !normalizeImageUrl(row.image_url || row.image_uri || row.image);
     }).slice(0, 20);
     await Promise.all(pageCandidates.map(async row => {
