@@ -213,6 +213,7 @@ async function fetchJupiterGraduatedTokens() {
     const byMint = new Map();
     for (const url of endpoints) {
       if (Date.now() < jupiterRateLimitedUntil) break;
+      let payload;
       try {
         const response = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(5000) });
         if (response.status === 429) {
@@ -221,11 +222,13 @@ async function fetchJupiterGraduatedTokens() {
           break;
         }
         if (!response.ok) throw new Error("Jupiter graduated discovery returned HTTP " + response.status);
-        const payload = await response.json();
-        for (const token of Array.isArray(payload) ? payload : []) {
+        payload = await response.json();
+      } catch (error) {
+        console.warn("KEXIUM Jupiter graduated discovery unavailable:", error?.message || error);
+        continue;
+      }
+      for (const token of (Array.isArray(payload) ? payload : [])) {
         const mint = token?.id;
-        // Only classify tokens as graduated when Jupiter explicitly reports a
-        // graduation timestamp or destination pool. Never infer from DEX name.
         if (!mint || (!token.graduatedAt && !token.graduatedPool)) continue;
         const launchpad = String(token.launchpad || "").toLowerCase();
         const source = launchpad.includes("meteora") || launchpad.includes("met-dbc") ? "meteora-dbc"
@@ -252,18 +255,19 @@ async function fetchJupiterGraduatedTokens() {
           source,
           graduated_pool_address: typeof graduatedPool === "string" ? graduatedPool : graduatedPool?.id || graduatedPool?.address || null
         });
-        }
-      } catch (error) {
-        console.warn("KEXIUM Jupiter graduated discovery unavailable:", error?.message || error);
       }
     }
     const items = [...byMint.values()].sort((a, b) => timestampValue(b.graduated_at) - timestampValue(a.graduated_at));
-    if (items.length || !jupiterGraduatedCache.items.length) jupiterGraduatedCache = { at: Date.now(), items };
+    if (items.length || !jupiterGraduatedCache.items.length) {
+      jupiterGraduatedCache = { at: Date.now(), items };
+    } else {
+      jupiterGraduatedCache.at = Date.now();
+    }
     console.info("KEXIUM Jupiter graduated discovery", {
-      count: items.length,
-      launchpads: [...new Set(items.map(item => item.launchpad))]
+      count: jupiterGraduatedCache.items.length,
+      launchpads: [...new Set(jupiterGraduatedCache.items.map(item => item.launchpad))]
     });
-    return items;
+    return jupiterGraduatedCache.items;
   })();
   try { return await jupiterGraduatedInFlight; }
   finally { jupiterGraduatedInFlight = null; }
