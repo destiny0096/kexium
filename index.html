@@ -183,6 +183,19 @@ document.getElementById('discoveryFilterReset')?.addEventListener('click',()=>{d
 let pumpLaunchCache=null,pumpLaunchLoading=false,pumpLaunchFetchedAt=0;function mergePumpLaunches(previous,incoming){const byMint=new Map();for(const row of Array.isArray(previous)?previous:[]){if(row?.mint)byMint.set(row.mint,row)}for(const row of Array.isArray(incoming)?incoming:[]){if(!row?.mint)continue;const prior=byMint.get(row.mint)||{};const merged={...prior,...row};for(const key of ['price_usd','market_cap_usd','fdv_usd','liquidity_usd','volume_24h_usd','price_change_24h'])if(row[key]===null||row[key]===undefined||row[key]==='')merged[key]=prior[key]??null;if(!row.image_url)merged.image_url=prior.image_url||null;if(!row.narrative)merged.narrative=prior.narrative||null;byMint.set(row.mint,merged)}return [...byMint.values()].sort((a,b)=>(Date.parse(b.created_at||'')||0)-(Date.parse(a.created_at||'')||0)).slice(0,100)}
 function renderPumpLaunches(items){
 if(!Array.isArray(items)||!items.length){if(!discoveryFeed.querySelector('[data-launch-mint]'))discoveryState('Waiting for new launches','Newly detected launchpad tokens will appear here automatically.');return}
+// Keep a just-arrived card out of the visible feed until its first metadata
+// lookup has completed, so users never see a blank avatar/name that fills in
+// a few seconds later. Release after a short safety window if the provider has
+// no metadata for that mint.
+const metadataNow=Date.now();
+items=items.filter(row=>{
+ const hasName=Boolean(row.name&&row.name!=='Unknown token'&&row.name!=='TOKEN');
+ const hasSymbol=Boolean(row.symbol&&row.symbol!=='TOKEN');
+ const needsMetadata=!row.image_url||!hasName||!hasSymbol;
+ if(!needsMetadata||row.metadata_checked_at)return true;
+ const created=Date.parse(row.created_at||'');
+ return !Number.isFinite(created)||metadataNow-created>=10000;
+});
 items=discoveryApplyFilters(items,'launches');
 if(!items.length){if(!discoveryFeed.querySelector('[data-launch-mint]'))discoveryState('No launches match these filters','Change your values or reset the filters to see more launches.');return}
 discoveryFeed.className='discovery-list';
