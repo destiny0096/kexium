@@ -147,7 +147,9 @@ function startShrineStreams() {
           pair_address = COALESCE(EXCLUDED.pair_address, pump_launches.pair_address),
           source = EXCLUDED.source,
           updated_at = NOW()`;
-      enqueueShrineMetadata(mint, launchpad.source !== 'pumpfun');
+      // The free Shrine metadata endpoint is limited to one request per second.
+      // Put every fresh launch at the front so the newest visible cards are enriched first.
+      enqueueShrineMetadata(mint, true);
       console.info("KEXIUM Shrine new token stored", { mint, launchpad: launchpad.label });
     } catch (error) {
       console.error("KEXIUM Shrine new-token database write failed:", error?.message || error);
