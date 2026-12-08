@@ -20,9 +20,6 @@ async function fetchOtherLaunchpadGraduations() {
 const feedCache = new Map();
 const feedCacheAt = new Map();
 const feedInFlight = new Map();
-const heliusBatchCache = new Map(); // Per-mint cache prevents repeated batch lookups when the visible feed changes.
-const heliusBatchInFlight = new Map();
-let heliusRateLimitedUntil = 0;
 
 async function fetchJson(url, timeout = 5000) {
   const response = await fetch(url, {
@@ -314,18 +311,6 @@ async function fetchPumpFunPageCoin(mint) {
       metadata_uri: metadata || null
     };
   } catch { return null; }
-}
-async function fetchPumpFunImage(mint) {
-  const asset = await fetchHeliusAsset(mint);
-  if (asset?.image_url) return asset.image_url;
-  return asset?.metadata_uri ? await fetchMetadataImage(asset.metadata_uri) : null;
-}
-async function fetchPumpFunCoin(mint) {
-  const asset = await fetchHeliusAsset(mint);
-  if (!asset) return null;
-  if (!asset.image_url && asset.metadata_uri) asset.image_url = await fetchMetadataImage(asset.metadata_uri);
-  
-  return asset;
 }
 async function fetchPumpDataPrices(mints) {
   if (!mints.length) return {};
