@@ -127,6 +127,9 @@ async function fetchLifecycleFeeds(category) {
 // Solana launchpads. Use it instead of DexScreener for the Graduated feed.
 const jupiterTokenMetricsCache = new Map();
 const jupiterTokenMetricsInFlight = new Map();
+let jupiterRateLimitedUntil = 0;
+const JUPITER_CACHE_TTL_MS = 120000;
+const JUPITER_RATE_LIMIT_COOLDOWN_MS = 120000;
 async function fetchJupiterTokenMetrics(mints) {
   const unique = [...new Set(mints.filter(Boolean))];
   const metrics = {};
@@ -135,7 +138,11 @@ async function fetchJupiterTokenMetrics(mints) {
     while (cursor < unique.length) {
       const mint = unique[cursor++];
       const cached = jupiterTokenMetricsCache.get(mint);
-      if (cached && Date.now() - cached.at < 45000) { metrics[mint] = cached.value; continue; }
+      if (cached && Date.now() - cached.at < JUPITER_CACHE_TTL_MS) { metrics[mint] = cached.value; continue; }
+      if (Date.now() < jupiterRateLimitedUntil) {
+        if (cached?.value) metrics[mint] = cached.value;
+        continue;
+      }
       if (jupiterTokenMetricsInFlight.has(mint)) {
         const pending = await jupiterTokenMetricsInFlight.get(mint).catch(() => null);
         if (pending) metrics[mint] = pending;
@@ -149,8 +156,10 @@ async function fetchJupiterTokenMetrics(mints) {
             headers, cache: "no-store", signal: AbortSignal.timeout(5000)
           });
           if (!response.ok) {
-            if (response.status === 429) console.warn("KEXIUM Jupiter token lookup rate-limited");
-            else console.warn("KEXIUM Jupiter token lookup HTTP", response.status);
+            if (response.status === 429) {
+              jupiterRateLimitedUntil = Date.now() + JUPITER_RATE_LIMIT_COOLDOWN_MS;
+              console.warn("KEXIUM Jupiter token lookup rate-limited; cooling down for 120 seconds");
+            } else console.warn("KEXIUM Jupiter token lookup HTTP", response.status);
             return {};
           }
           const payload = await response.json();
@@ -180,17 +189,19 @@ async function fetchJupiterTokenMetrics(mints) {
         jupiterTokenMetricsCache.set(mint, { at: Date.now(), value });
         metrics[mint] = value;
       } finally { jupiterTokenMetricsInFlight.delete(mint); }
-      await new Promise(resolve => setTimeout(resolve, 180));
+      if (Date.now() < jupiterRateLimitedUntil) break;
+      await new Promise(resolve => setTimeout(resolve, 350));
     }
   };
-  await Promise.all(Array.from({ length: Math.min(3, unique.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(1, unique.length) }, worker));
   return metrics;
 }
 
 let jupiterGraduatedCache = { at: 0, items: [] };
 let jupiterGraduatedInFlight = null;
 async function fetchJupiterGraduatedTokens() {
-  if (Date.now() - jupiterGraduatedCache.at < 30000) return jupiterGraduatedCache.items;
+  if (Date.now() - jupiterGraduatedCache.at < 90000) return jupiterGraduatedCache.items;
+  if (Date.now() < jupiterRateLimitedUntil) return jupiterGraduatedCache.items;
   if (jupiterGraduatedInFlight) return jupiterGraduatedInFlight;
   jupiterGraduatedInFlight = (async () => {
     const headers = { accept: "application/json" };
@@ -199,18 +210,19 @@ async function fetchJupiterGraduatedTokens() {
       "https://api.jup.ag/tokens/v2/recent",
       "https://api.jup.ag/tokens/v2/toptraded/24h?limit=100"
     ];
-    const responses = await Promise.allSettled(endpoints.map(async url => {
-      const response = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(5000) });
-      if (!response.ok) throw new Error("Jupiter graduated discovery returned HTTP " + response.status);
-      return response.json();
-    }));
     const byMint = new Map();
-    for (const result of responses) {
-      if (result.status !== "fulfilled") {
-        console.warn("KEXIUM Jupiter graduated discovery unavailable:", result.reason?.message || result.reason);
-        continue;
-      }
-      for (const token of Array.isArray(result.value) ? result.value : []) {
+    for (const url of endpoints) {
+      if (Date.now() < jupiterRateLimitedUntil) break;
+      try {
+        const response = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(5000) });
+        if (response.status === 429) {
+          jupiterRateLimitedUntil = Date.now() + JUPITER_RATE_LIMIT_COOLDOWN_MS;
+          console.warn("KEXIUM Jupiter graduated discovery rate-limited; cooling down for 120 seconds");
+          break;
+        }
+        if (!response.ok) throw new Error("Jupiter graduated discovery returned HTTP " + response.status);
+        const payload = await response.json();
+        for (const token of Array.isArray(payload) ? payload : []) {
         const mint = token?.id;
         // Only classify tokens as graduated when Jupiter explicitly reports a
         // graduation timestamp or destination pool. Never infer from DEX name.
@@ -240,6 +252,8 @@ async function fetchJupiterGraduatedTokens() {
           source,
           graduated_pool_address: typeof graduatedPool === "string" ? graduatedPool : graduatedPool?.id || graduatedPool?.address || null
         });
+      } catch (error) {
+        console.warn("KEXIUM Jupiter graduated discovery unavailable:", error?.message || error);
       }
     }
     const items = [...byMint.values()].sort((a, b) => timestampValue(b.graduated_at) - timestampValue(a.graduated_at));
@@ -342,11 +356,14 @@ async function fetchPumpDataPrices(mints) {
 }
 const geckoPoolMetricsCache = new Map();
 const geckoPoolMetricsInFlight = new Map();
+let geckoRateLimitedUntil = 0;
+const GECKO_CACHE_TTL_MS = 120000;
+const GECKO_RATE_LIMIT_COOLDOWN_MS = 120000;
 async function fetchGeckoGraduatedMetrics(rows) {
   const output = {};
   const candidates = rows.filter(row => row.pair_address && (
     row.price_usd == null || row.market_cap_usd == null || row.fdv_usd == null
-  )).slice(0, 12);
+  )).slice(0, 6);
   let cursor = 0;
   const worker = async () => {
     while (cursor < candidates.length) {
@@ -355,8 +372,12 @@ async function fetchGeckoGraduatedMetrics(rows) {
       const pool = row.pair_address;
       if (!mint || !pool) continue;
       const cached = geckoPoolMetricsCache.get(pool);
-      if (cached && Date.now() - cached.at < 45000) {
-        output[mint] = cached.value;
+      if (cached && Date.now() - cached.at < GECKO_CACHE_TTL_MS) {
+        if (cached.value) output[mint] = cached.value;
+        continue;
+      }
+      if (Date.now() < geckoRateLimitedUntil) {
+        if (cached?.value) output[mint] = cached.value;
         continue;
       }
       if (geckoPoolMetricsInFlight.has(pool)) {
@@ -369,6 +390,12 @@ async function fetchGeckoGraduatedMetrics(rows) {
           const response = await fetch("https://api.geckoterminal.com/api/v2/networks/solana/pools/" + encodeURIComponent(pool), {
             headers: { accept: "application/json;version=20230302" }, cache: "no-store", signal: AbortSignal.timeout(4500)
           });
+          if (response.status === 429) {
+            geckoRateLimitedUntil = Date.now() + GECKO_RATE_LIMIT_COOLDOWN_MS;
+            geckoPoolMetricsCache.set(pool, { at: Date.now(), value: null });
+            console.warn("KEXIUM GeckoTerminal rate-limited; cooling down for 120 seconds");
+            return null;
+          }
           if (!response.ok) throw new Error("GeckoTerminal pool HTTP " + response.status);
           const payload = await response.json();
           const data = payload?.data || {};
@@ -389,6 +416,7 @@ async function fetchGeckoGraduatedMetrics(rows) {
           geckoPoolMetricsCache.set(pool, { at: Date.now(), value });
           return value;
         } catch (error) {
+          geckoPoolMetricsCache.set(pool, { at: Date.now(), value: null });
           console.warn("KEXIUM GeckoTerminal graduated pool fallback failed:", pool, error?.message || error);
           return null;
         }
@@ -400,9 +428,11 @@ async function fetchGeckoGraduatedMetrics(rows) {
       } finally {
         geckoPoolMetricsInFlight.delete(pool);
       }
+      if (Date.now() < geckoRateLimitedUntil) break;
+      await new Promise(resolve => setTimeout(resolve, 350));
     }
   };
-  await Promise.all(Array.from({ length: Math.min(3, candidates.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(1, candidates.length) }, worker));
   return output;
 }
 
