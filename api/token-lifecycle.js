@@ -128,78 +128,64 @@ async function fetchLifecycleFeeds(category) {
 // Jupiter Tokens V2 supplies token metadata and live market statistics across
 // Solana launchpads. Use it instead of DexScreener for the Graduated feed.
 const jupiterTokenMetricsCache = new Map();
-let jupiterTokenMetricsInFlight = null;
+const jupiterTokenMetricsInFlight = new Map();
 async function fetchJupiterTokenMetrics(mints) {
-  const now = Date.now();
   const unique = [...new Set(mints.filter(Boolean))];
   const metrics = {};
-  const missing = [];
-  for (const mint of unique) {
-    const cached = jupiterTokenMetricsCache.get(mint);
-    if (cached) metrics[mint] = cached.value;
-    if (!cached || now - cached.at > 60000) missing.push(mint);
-  }
-  if (!missing.length) return metrics;
-  if (jupiterTokenMetricsInFlight) {
-    await jupiterTokenMetricsInFlight.catch(() => {});
-    for (const mint of unique) {
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < unique.length) {
+      const mint = unique[cursor++];
       const cached = jupiterTokenMetricsCache.get(mint);
-      if (cached) metrics[mint] = cached.value;
-    }
-    return metrics;
-  }
-  jupiterTokenMetricsInFlight = (async () => {
-    const headers = { accept: "application/json" };
-    if (process.env.JUPITER_API_KEY) headers["x-api-key"] = process.env.JUPITER_API_KEY;
-    for (let offset = 0; offset < missing.length; offset += 100) {
-      const batch = missing.slice(offset, offset + 100);
-      try {
-        const response = await fetch("https://api.jup.ag/tokens/v2/search?query=" + encodeURIComponent(batch.join(",")), {
-          headers, cache: "no-store", signal: AbortSignal.timeout(5000)
-        });
-        if (response.status === 429) {
-          console.warn("KEXIUM Jupiter lifecycle metrics rate-limited; cooling down and serving cached/database values");
-          for (const mint of batch) if (!jupiterTokenMetricsCache.has(mint)) jupiterTokenMetricsCache.set(mint, { at: Date.now(), value: {} });
-          continue;
-        }
-        if (!response.ok) {
-          console.warn("KEXIUM Jupiter lifecycle metrics HTTP", response.status);
-          continue;
-        }
-        const payload = await response.json();
-        const returnedMints = new Set();
-        for (const token of Array.isArray(payload) ? payload : []) {
-          const mint = token?.id;
-          if (!mint) continue;
+      if (cached && Date.now() - cached.at < 45000) { metrics[mint] = cached.value; continue; }
+      if (jupiterTokenMetricsInFlight.has(mint)) {
+        const pending = await jupiterTokenMetricsInFlight.get(mint).catch(() => null);
+        if (pending) metrics[mint] = pending;
+        continue;
+      }
+      const request = (async () => {
+        const headers = { accept: "application/json" };
+        if (process.env.JUPITER_API_KEY) headers["x-api-key"] = process.env.JUPITER_API_KEY;
+        try {
+          const response = await fetch("https://api.jup.ag/tokens/v2/search?query=" + encodeURIComponent(mint), {
+            headers, cache: "no-store", signal: AbortSignal.timeout(5000)
+          });
+          if (!response.ok) {
+            if (response.status === 429) console.warn("KEXIUM Jupiter token lookup rate-limited");
+            else console.warn("KEXIUM Jupiter token lookup HTTP", response.status);
+            return {};
+          }
+          const payload = await response.json();
+          const token = (Array.isArray(payload) ? payload : []).find(item => item?.id === mint);
+          if (!token) return {};
           const stats = token.stats24h || {};
-          const buyVolume = stats.buyVolume == null ? NaN : Number(stats.buyVolume);
-          const sellVolume = stats.sellVolume == null ? NaN : Number(stats.sellVolume);
-          const combinedVolume = Number.isFinite(buyVolume) && Number.isFinite(sellVolume) ? buyVolume + sellVolume : null;
-          const value = {
+          const buy = Number(stats.buyVolume), sell = Number(stats.sellVolume);
+          return {
             name: token.name || null, symbol: token.symbol || null,
             market_cap_usd: token.mcap ?? null, fdv_usd: token.fdv ?? null,
             liquidity_usd: token.liquidity ?? null,
-            volume_24h_usd: combinedVolume ?? stats.volume ?? stats.volumeUsd ?? null,
+            volume_24h_usd: Number.isFinite(buy) && Number.isFinite(sell) ? buy + sell : stats.volume ?? stats.volumeUsd ?? null,
             price_usd: token.usdPrice ?? null, price_change_24h: stats.priceChange ?? null,
             image_url: normalizeImageUrl(token.icon || null),
-            graduated_pool: token.graduatedPool ?? null, graduated_at: token.graduatedAt ?? null,
+            graduated_pool: token.graduatedPool ?? null,
+            graduated_at: token.graduatedAt ?? null,
             launchpad: token.launchpad ?? null
           };
-          returnedMints.add(mint);
-          jupiterTokenMetricsCache.set(mint, { at: Date.now(), value });
+        } catch (error) {
+          console.warn("KEXIUM Jupiter token lookup failed", error?.message || error);
+          return {};
         }
-        for (const mint of batch) if (!returnedMints.has(mint) && !jupiterTokenMetricsCache.has(mint)) jupiterTokenMetricsCache.set(mint, { at: Date.now(), value: {} });
-      } catch (error) {
-        console.warn("KEXIUM Jupiter lifecycle metrics failed:", error?.message || error);
-      }
+      })();
+      jupiterTokenMetricsInFlight.set(mint, request);
+      try {
+        const value = await request;
+        jupiterTokenMetricsCache.set(mint, { at: Date.now(), value });
+        metrics[mint] = value;
+      } finally { jupiterTokenMetricsInFlight.delete(mint); }
+      await new Promise(resolve => setTimeout(resolve, 180));
     }
-  })();
-  try { await jupiterTokenMetricsInFlight; }
-  finally { jupiterTokenMetricsInFlight = null; }
-  for (const mint of unique) {
-    const cached = jupiterTokenMetricsCache.get(mint);
-    if (cached) metrics[mint] = cached.value;
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, unique.length) }, worker));
   return metrics;
 }
 
