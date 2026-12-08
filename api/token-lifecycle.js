@@ -498,7 +498,15 @@ export default async function handler(req, res) {
         return [];
       });
       const merged = new Map(sourceRows.map(row => [row.mint || row.token_mint, row]));
-      for (const row of otherLaunchpadRows) if (row?.mint) merged.set(row.mint, { ...(merged.get(row.mint) || {}), ...row });
+      for (const row of otherLaunchpadRows) {
+        if (!row?.mint) continue;
+        const saved = Object.fromEntries(Object.entries(row).filter(([key, value]) =>
+          value !== null && value !== undefined && value !== "" &&
+          !(key === "name" && value === "Unknown token") &&
+          !(key === "symbol" && value === "TOKEN")
+        ));
+        merged.set(row.mint, { ...(merged.get(row.mint) || {}), ...saved });
+      }
       sourceRows = [...merged.values()].sort((a,b) => timestampValue(b.graduated_at || b.graduatedAt || b.created_at) - timestampValue(a.graduated_at || a.graduatedAt || a.created_at));
     }
     const selected = sourceRows.slice(0, limit);
