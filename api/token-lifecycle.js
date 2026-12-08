@@ -358,6 +358,51 @@ async function fetchPumpDataPrices(mints) {
     return result;
   } catch { return {}; }
 }
+async function fetchDexScreenerGraduatedMetrics(mints) {
+  const unique = [...new Set(mints.filter(Boolean))];
+  const output = {};
+  // DexScreener accepts up to 30 Solana token addresses per request.
+  for (let offset = 0; offset < unique.length; offset += 30) {
+    const batch = unique.slice(offset, offset + 30);
+    try {
+      const response = await fetch(
+        "https://api.dexscreener.com/tokens/v1/solana/" + batch.map(encodeURIComponent).join(","),
+        { headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(6000) }
+      );
+      if (!response.ok) {
+        console.warn("KEXIUM DexScreener graduated lookup HTTP", response.status);
+        continue;
+      }
+      const pairs = await response.json();
+      if (!Array.isArray(pairs)) continue;
+      for (const pair of pairs) {
+        const mint = pair?.baseToken?.address;
+        if (!mint || !batch.includes(mint)) continue;
+        const liquidity = Number(pair.liquidity?.usd || 0);
+        const previous = output[mint];
+        if (previous && Number(previous._liquidity_rank || 0) > liquidity) continue;
+        output[mint] = {
+          price_usd: pair.priceUsd == null ? null : Number(pair.priceUsd),
+          market_cap_usd: pair.marketCap ?? null,
+          fdv_usd: pair.fdv ?? null,
+          liquidity_usd: pair.liquidity?.usd ?? null,
+          volume_24h_usd: pair.volume?.h24 ?? null,
+          price_change_24h: pair.priceChange?.h24 ?? null,
+          image_url: normalizeImageUrl(pair.info?.imageUrl || pair.info?.header || null),
+          dex_id: pair.dexId || null,
+          pair_address: pair.pairAddress || null,
+          _liquidity_rank: liquidity
+        };
+      }
+    } catch (error) {
+      console.warn("KEXIUM DexScreener graduated lookup failed:", error?.message || error);
+    }
+    if (offset + 30 < unique.length) await new Promise(resolve => setTimeout(resolve, 300));
+  }
+  for (const value of Object.values(output)) delete value._liquidity_rank;
+  return output;
+}
+
 const geckoPoolMetricsCache = new Map();
 const geckoPoolMetricsInFlight = new Map();
 let geckoRateLimitedUntil = 0;
@@ -511,23 +556,25 @@ export default async function handler(req, res) {
     }
     const selected = sourceRows.slice(0, limit);
     const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
-    // Graduated tokens use persisted Shrine migration records, PumpData lifecycle
-    // prices, and GeckoTerminal pool metrics. Jupiter is intentionally excluded
-    // from this category so its rate limits cannot empty or stall Graduated.
+    // Graduated tokens use persisted Shrine migration records, PumpData prices,
+    // GeckoTerminal pool metrics, and batched DexScreener token-pair data.
+    // Jupiter is intentionally excluded from this category.
     // Last Chance retains its existing Jupiter enrichment path.
-    const [jupiterResult, pumpResult, geckoResult] = await Promise.allSettled([
+    const [jupiterResult, pumpResult, geckoResult, dexResult] = await Promise.allSettled([
       category === "graduated" ? Promise.resolve({}) : fetchJupiterTokenMetrics(mints),
       fetchPumpDataPrices(mints),
-      category === "graduated" ? fetchGeckoGraduatedMetrics(selected) : Promise.resolve({})
+      category === "graduated" ? fetchGeckoGraduatedMetrics(selected) : Promise.resolve({}),
+      category === "graduated" ? fetchDexScreenerGraduatedMetrics(mints) : Promise.resolve({})
     ]);
     const jupiterMetrics = category === "graduated" ? {} :
       (jupiterResult.status === "fulfilled" ? jupiterResult.value : {});
     const pumpMetrics = pumpResult.status === "fulfilled" ? pumpResult.value : {};
     const geckoMetrics = geckoResult.status === "fulfilled" ? geckoResult.value : {};
+    const dexMetrics = dexResult.status === "fulfilled" ? dexResult.value : {};
     const metrics = {};
     for (const mint of mints) {
       metrics[mint] = {};
-      for (const source of [pumpMetrics[mint], geckoMetrics[mint], jupiterMetrics[mint]]) {
+      for (const source of [pumpMetrics[mint], geckoMetrics[mint], dexMetrics[mint], jupiterMetrics[mint]]) {
         if (!source) continue;
         for (const [key, value] of Object.entries(source)) {
           if (value !== null && value !== undefined && value !== "") metrics[mint][key] = value;
