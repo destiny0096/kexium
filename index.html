@@ -237,8 +237,10 @@ function renderLifecycleTokens(items,category){
 async function loadLifecycleTokens(category,force=false){
   if(lifecycleRequests.has(category))return;
   const cached=lifecycleCache.get(category);
-  if(cached&&!force){renderLifecycleTokens(cached,category);return}
-  if(!cached)discoveryState(category==='graduated'?'Loading graduated tokens…':'Loading active Solana tokens…','Retrieving verified token lifecycle data.');
+  // Always switch to already-loaded content immediately; refresh it in the background.
+  if(cached)renderLifecycleTokens(cached,category);
+  else discoveryState(category==='graduated'?'Loading graduated tokens…':'Loading active Solana tokens…','Retrieving verified token lifecycle data.');
+  if(cached&&!force)return;
   const request=(async()=>{
     try{
       const response=await fetch('/api/token-lifecycle?category='+encodeURIComponent(category)+'&limit=30',{headers:{accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(7000)});
@@ -272,7 +274,7 @@ async function loadDiscovery(category=discoveryCategory,force=false){
       if(discoveryCategory===category)discoveryRender(json,category);
     }catch(error){
       console.error('KEXIUM discovery feed refresh failed:',error);
-      if(discoveryCategory===category&&!discoveryCache.has(category))discoveryState('Market data temporarily unavailable','KEXIUM could not refresh Solana market data. Please try again shortly.');
+      // Keep the discovery panel clean when the upstream market-data provider is unavailable.
     }finally{discoveryRequests.delete(category)}
   })();
   discoveryRequests.set(category,request);
