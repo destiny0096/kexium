@@ -1,4 +1,66 @@
+import { neon } from "@neondatabase/serverless";
+
 const PUMPDATA = "https://pumpdata.fun";
+const lifecycleDb = process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null;
+let shrineGraduationScanAt = 0;
+let shrineGraduationScanPromise = null;
+
+async function fetchShrineGraduatedMetadata(mint) {
+  const response = await fetch("https://sol.shrine.trade/metadata?mint=" + encodeURIComponent(mint), {
+    headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(3500)
+  });
+  if (!response.ok) throw new Error("Shrine metadata HTTP " + response.status);
+  return response.json();
+}
+
+async function fetchOtherLaunchpadGraduations() {
+  if (!lifecycleDb) return [];
+  if (shrineGraduationScanPromise) return shrineGraduationScanPromise;
+  if (Date.now() - shrineGraduationScanAt < 12000) return [];
+  shrineGraduationScanPromise = (async () => {
+    const known = await lifecycleDb`SELECT mint, name, symbol, image_url, created_at, graduated_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, source, pair_address
+      FROM pump_launches WHERE lifecycle_status = 'graduated'
+      AND source IN ('meteora-dbc','bonk','stonkfun','raydium-launchlab')
+      ORDER BY lifecycle_checked_at DESC NULLS LAST, created_at DESC LIMIT 100`;
+    const candidates = await lifecycleDb`SELECT mint, name, symbol, image_url, created_at, source
+      FROM pump_launches
+      WHERE source IN ('meteora-dbc','bonk','stonkfun','raydium-launchlab')
+      AND COALESCE(lifecycle_status,'') <> 'graduated'
+      AND (lifecycle_checked_at IS NULL OR lifecycle_checked_at < NOW() - INTERVAL '10 minutes')
+      ORDER BY lifecycle_checked_at ASC NULLS FIRST, created_at DESC LIMIT 3`;
+    const newlyGraduated = [];
+    for (let index = 0; index < candidates.length; index++) {
+      const row = candidates[index];
+      try {
+        const meta = await fetchShrineGraduatedMetadata(row.mint);
+        const isGraduated = meta.graduated === true || Boolean(meta.graduated_pool);
+        const image = normalizeImageUrl(meta.image || meta.image_url || meta.image_uri);
+        await lifecycleDb`UPDATE pump_launches SET
+          name = COALESCE(NULLIF(name,'Unknown token'), NULLIF(${meta.name || row.name || null},''), name),
+          symbol = COALESCE(NULLIF(symbol,'TOKEN'), NULLIF(${meta.symbol || row.symbol || null},''), symbol),
+          image_url = COALESCE(image_url, ${image}),
+          pair_address = COALESCE(${meta.graduated_pool || null}, pair_address),
+          lifecycle_status = CASE WHEN ${isGraduated} THEN 'graduated' ELSE lifecycle_status END,
+          graduation_progress = CASE WHEN ${isGraduated} THEN 100 ELSE graduation_progress END,
+          lifecycle_checked_at = NOW(), updated_at = NOW()
+          WHERE mint = ${row.mint}`;
+        if (isGraduated) newlyGraduated.push({
+          mint: row.mint, name: meta.name || row.name, symbol: meta.symbol || row.symbol,
+          image_url: image || row.image_url, created_at: asTimestamp(meta.created_at) || asTimestamp(row.created_at),
+          graduated_at: asTimestamp(meta.graduated_at), launchpad: meta.launchpad || row.source,
+          source: row.source, graduated_pool_address: meta.graduated_pool || null
+        });
+      } catch (error) {
+        console.warn("KEXIUM Shrine graduation check failed:", row.mint, error?.message || error);
+      }
+      if (index < candidates.length - 1) await new Promise(resolve => setTimeout(resolve, 1100));
+    }
+    shrineGraduationScanAt = Date.now();
+    return [...known, ...newlyGraduated];
+  })();
+  try { return await shrineGraduationScanPromise; }
+  finally { shrineGraduationScanPromise = null; }
+}
 const feedCache = new Map();
 const feedCacheAt = new Map();
 const feedInFlight = new Map();
@@ -422,7 +484,16 @@ export default async function handler(req, res) {
   res.setHeader("Cache-Control", "public, max-age=5, s-maxage=10, stale-while-revalidate=15");
   try {
     const feeds = await fetchLifecycleFeeds(category);
-    const sourceRows = category === "graduated" ? feeds.graduated : feeds.lastChance;
+    let sourceRows = category === "graduated" ? feeds.graduated : feeds.lastChance;
+    if (category === "graduated") {
+      const otherLaunchpadRows = await fetchOtherLaunchpadGraduations().catch(error => {
+        console.warn("KEXIUM other-launchpad graduation scan unavailable:", error?.message || error);
+        return [];
+      });
+      const merged = new Map(sourceRows.map(row => [row.mint || row.token_mint, row]));
+      for (const row of otherLaunchpadRows) if (row?.mint) merged.set(row.mint, { ...(merged.get(row.mint) || {}), ...row });
+      sourceRows = [...merged.values()].sort((a,b) => timestampValue(b.graduated_at || b.graduatedAt || b.created_at) - timestampValue(a.graduated_at || a.graduatedAt || a.created_at));
+    }
     const selected = sourceRows.slice(0, limit);
     const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
     // Graduated tokens are already migrated to PumpSwap, so enrich them with
