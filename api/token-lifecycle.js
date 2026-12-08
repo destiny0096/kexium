@@ -288,88 +288,6 @@ async function fetchMetadataImage(uri) {
   } catch { return null; }
 }
 
-function normalizeHeliusAsset(asset) {
-  if (!asset) return null;
-  const content = asset.content || {};
-  const metadata = content.metadata || {};
-  const links = content.links || {};
-  const tokenInfo = asset.token_info || {};
-  const priceInfo = tokenInfo.price_info || {};
-  const price = Number(priceInfo.price_per_token ?? priceInfo.pricePerToken);
-  const rawSupply = tokenInfo.supply?.amount ?? tokenInfo.supply?.uiAmount ?? tokenInfo.supply;
-  const decimals = Number(tokenInfo.decimals ?? tokenInfo.supply?.decimals ?? 0);
-  const supply = Number(rawSupply);
-  const marketCap = Number.isFinite(price) && price > 0 && Number.isFinite(supply) && supply > 0
-    ? price * (rawSupply === tokenInfo.supply?.amount && decimals >= 0 ? supply / (10 ** decimals) : supply)
-    : null;
-  return {
-    name: metadata.name || null,
-    symbol: metadata.symbol || tokenInfo.symbol || null,
-    image_url: normalizeImageUrl(links.image || content.files?.find(file => file?.mime?.startsWith("image/"))?.uri || metadata.image || null),
-    metadata_uri: content.json_uri || asset.metadata?.uri || null,
-    narrative: metadata.description || null,
-    price_usd: Number.isFinite(price) && price > 0 ? price : null,
-    market_cap_usd: marketCap
-  };
-}
-async function fetchHeliusAssets(mints) {
-  const rpcUrl = process.env.HELIUS_RPC_URL;
-  const unique = [...new Set(mints.filter(Boolean))];
-  if (!unique.length || !rpcUrl) return {};
-  const now = Date.now();
-  const mapped = {};
-  const missing = [];
-  for (const mint of unique) {
-    const cached = heliusBatchCache.get(mint);
-    if (cached && now - cached.at < 5 * 60 * 1000) mapped[mint] = cached.value;
-    else missing.push(mint);
-  }
-  if (!missing.length || now < heliusRateLimitedUntil) return mapped;
-  const cacheKey = missing.slice().sort().join(",");
-  if (heliusBatchInFlight.has(cacheKey)) {
-    const pending = await heliusBatchInFlight.get(cacheKey);
-    return { ...mapped, ...pending };
-  }
-  const request = (async () => {
-    const resultMap = {};
-    try {
-      const response = await fetch(rpcUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: "kexium-token-metadata-batch", method: "getAssetBatch", params: { ids: missing } }),
-        signal: AbortSignal.timeout(5000)
-      });
-      if (response.status === 429) {
-        heliusRateLimitedUntil = Date.now() + 60 * 1000;
-        console.warn("KEXIUM Helius metadata batch rate-limited; cooling down for 60 seconds");
-      } else if (response.ok) {
-        const payload = await response.json();
-        const assets = Array.isArray(payload?.result) ? payload.result : Array.isArray(payload?.result?.items) ? payload.result.items : [];
-        assets.forEach((asset, index) => {
-          const mint = asset?.id || missing[index];
-          const normalized = normalizeHeliusAsset(asset);
-          if (mint && normalized) {
-            resultMap[mint] = normalized;
-            heliusBatchCache.set(mint, { at: Date.now(), value: normalized });
-          }
-        });
-        console.info("KEXIUM Helius metadata batch", { requested: missing.length, returned: assets.length, withImages: Object.values(resultMap).filter(asset => asset.image_url).length });
-      } else {
-        console.warn("KEXIUM Helius metadata batch HTTP", response.status);
-      }
-    } catch (error) {
-      console.warn("KEXIUM Helius metadata batch failed", error?.message || error);
-    }
-    return resultMap;
-  })();
-  heliusBatchInFlight.set(cacheKey, request);
-  try { return { ...mapped, ...await request }; }
-  finally { heliusBatchInFlight.delete(cacheKey); }
-}
-async function fetchHeliusAsset(mint) {
-  const assets = await fetchHeliusAssets([mint]);
-  return assets[mint] || null;
-}
 async function fetchPumpFunPageCoin(mint) {
   if (!mint) return null;
   try {
@@ -590,14 +508,20 @@ export default async function handler(req, res) {
     const metadataImages = {};
     const tokenDetails = {};
     const enrichRows = selected;
-    // Enrich every incomplete visible card in one Helius batch (maximum 30).
-    // Previously only the first eight missing records were attempted, leaving later cards permanently blank.
-    const missingMetadataMints = enrichRows.filter(row =>
-      !normalizeImageUrl(row.image_url || row.image_uri || row.image) ||
-      !row.name || row.name === "Unknown token" || !row.symbol || row.symbol === "TOKEN"
-    ).map(row => row.mint || row.token_mint).filter(Boolean).slice(0, 30);
-    const heliusAssets = missingMetadataMints.length ? await fetchHeliusAssets(missingMetadataMints) : {};
-    for (const [mint, coin] of Object.entries(heliusAssets)) tokenDetails[mint] = coin;
+    // Do not call Helius for token metadata: its account is rate-limited.
+    // Jupiter Tokens V2 results are already included in metrics; use stored launchpad
+    // metadata URIs as the independent image fallback for every supported launchpad.
+    for (const row of enrichRows) {
+      const mint = row.mint || row.token_mint;
+      if (!mint) continue;
+      const market = metrics[mint] || {};
+      tokenDetails[mint] = {
+        name: market.name || row.name || null,
+        symbol: market.symbol || row.symbol || null,
+        image_url: normalizeImageUrl(market.image_url || row.image_url || row.image_uri || row.image),
+        metadata_uri: row.uri || row.metadata_uri || row.metadataUri || row.token_uri || null
+      };
+    }
     const pageCandidates = enrichRows.filter(row => {
       const mint = row.mint || row.token_mint;
       return row.source === "pumpfun" && mint && !tokenDetails[mint]?.image_url && !tokenDetails[mint]?.metadata_uri &&
