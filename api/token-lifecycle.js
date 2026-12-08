@@ -252,12 +252,13 @@ async function fetchJupiterGraduatedTokens() {
           source,
           graduated_pool_address: typeof graduatedPool === "string" ? graduatedPool : graduatedPool?.id || graduatedPool?.address || null
         });
+        }
       } catch (error) {
         console.warn("KEXIUM Jupiter graduated discovery unavailable:", error?.message || error);
       }
     }
     const items = [...byMint.values()].sort((a, b) => timestampValue(b.graduated_at) - timestampValue(a.graduated_at));
-    jupiterGraduatedCache = { at: Date.now(), items };
+    if (items.length || !jupiterGraduatedCache.items.length) jupiterGraduatedCache = { at: Date.now(), items };
     console.info("KEXIUM Jupiter graduated discovery", {
       count: items.length,
       launchpads: [...new Set(items.map(item => item.launchpad))]
