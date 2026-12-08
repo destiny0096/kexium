@@ -14,7 +14,7 @@ async function fetchOtherLaunchpadGraduations() {
       market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, source, pair_address
     FROM pump_launches
     WHERE lifecycle_status = 'graduated'
-      AND source IN ('meteora-dbc','bonk','stonkfun','raydium-launchlab')
+      AND source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab')
     ORDER BY lifecycle_checked_at DESC NULLS LAST, created_at DESC LIMIT 100`;
 }
 const feedCache = new Map();
@@ -219,7 +219,9 @@ async function fetchJupiterGraduatedTokens() {
         if (!mint || (!token.graduatedAt && !token.graduatedPool)) continue;
         const launchpad = String(token.launchpad || "").toLowerCase();
         const source = launchpad.includes("meteora") || launchpad.includes("met-dbc") ? "meteora-dbc"
-          : launchpad.includes("raydium") || launchpad.includes("launchlab") || launchpad.includes("letsbonk") ? "raydium-launchlab"
+          : launchpad.includes("stonk") ? "stonkfun"
+          : launchpad.includes("bonk") || launchpad.includes("letsbonk") ? "bonk"
+          : launchpad.includes("raydium") || launchpad.includes("launchlab") ? "raydium-launchlab"
           : launchpad.includes("pump") ? "pumpfun" : "other-launchpad";
         const graduatedPool = token.graduatedPool;
         const graduatedAt = asTimestamp(token.graduatedAt || graduatedPool?.createdAt || null);
