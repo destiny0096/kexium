@@ -24,6 +24,8 @@ function startShrineStreams() {
     return;
   }
   const db = neon(process.env.DATABASE_URL);
+  // Store the actual migration timestamp independently from metadata-check time.
+  const schemaReady = db`ALTER TABLE pump_launches ADD COLUMN IF NOT EXISTS graduated_at TIMESTAMPTZ`;
   const socket = createSocket("https://sol.shrine.trade", {
     transports: ["websocket"],
     reconnection: true,
@@ -64,6 +66,7 @@ function startShrineStreams() {
     if (shrineMetadataWorkerRunning) return;
     shrineMetadataWorkerRunning = true;
     try {
+      await schemaReady;
       while (shrineMetadataQueue.length) {
         const mint = shrineMetadataQueue.shift();
         try {
@@ -114,6 +117,7 @@ function startShrineStreams() {
   // metadata worker. Shrine's metadata endpoint is limited to one request/sec.
   const seedGraduationChecks = async () => {
     try {
+      await schemaReady;
       const rows = await db`SELECT mint FROM pump_launches
         WHERE source IN ('meteora-dbc','bonk','stonkfun','raydium-launchlab')
         AND lifecycle_status IS DISTINCT FROM 'graduated'
@@ -186,10 +190,12 @@ function startShrineStreams() {
     const protocol = String(event.protocol || event.launchpad || "").toUpperCase();
     const launchpad = launchpadFor(protocol);
     try {
+      await schemaReady;
       await db`INSERT INTO pump_launches
-        (mint, name, symbol, created_at, pair_address, source, lifecycle_status, graduation_progress, lifecycle_checked_at, updated_at)
-        VALUES (${mint}, 'Unknown token', 'TOKEN', ${migratedAt.toISOString()}, ${newPool}, ${launchpad.source}, 'graduated', 100, NOW(), NOW())
+        (mint, name, symbol, created_at, graduated_at, pair_address, source, lifecycle_status, graduation_progress, lifecycle_checked_at, updated_at)
+        VALUES (${mint}, 'Unknown token', 'TOKEN', ${migratedAt.toISOString()}, ${migratedAt.toISOString()}, ${newPool}, ${launchpad.source}, 'graduated', 100, NOW(), NOW())
         ON CONFLICT (mint) DO UPDATE SET
+          graduated_at = COALESCE(pump_launches.graduated_at, EXCLUDED.graduated_at),
           pair_address = COALESCE(EXCLUDED.pair_address, pump_launches.pair_address),
           source = CASE WHEN pump_launches.source IS NULL OR pump_launches.source = '' THEN EXCLUDED.source ELSE pump_launches.source END,
           lifecycle_status = 'graduated',
