@@ -531,7 +531,7 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     graduated_pool_address: row.graduated_pool_address || null,
     graduation_progress: category === "graduated" ? 100 : Number(row._progress),
     market_cap_usd: market.market_cap_usd ?? row.market_cap_usd ?? row.market_cap ?? row.mc ?? details.market_cap_usd ?? null,
-    fdv_usd: market.fdv_usd ?? row.fdv_usd ?? row.fdv ?? details.market_cap_usd ?? null,
+    fdv_usd: market.fdv_usd ?? row.fdv_usd ?? row.fdv ?? null,
     liquidity_usd: market.liquidity_usd ?? row.liquidity_usd ?? row.liquidity ?? null,
     volume_24h_usd: market.volume_24h_usd ?? row.volume_24h_usd ?? row.volume_24h ?? row.volume ?? null,
     price_usd: market.price_usd ?? row.price_usd ?? row.price ?? details.price_usd ?? null,
