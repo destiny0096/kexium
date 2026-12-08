@@ -252,7 +252,7 @@ async function loadLifecycleTokens(category,force=false){
   // Always switch to already-loaded content immediately; refresh it in the background.
   if(cached)renderLifecycleTokens(cached,category);
   else discoveryState(category==='graduated'?'Loading graduated tokens…':'Loading active Solana tokens…','Retrieving verified token lifecycle data.');
-  if(cached&&!force)return;
+  if(cached&&cached.length&&!force)return;
   const request=(async()=>{
     try{
       const response=await fetch('/api/token-lifecycle?category='+encodeURIComponent(category)+'&limit=30',{headers:{accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(15000)});
