@@ -86,6 +86,10 @@ function startShrineStreams() {
             metadata_uri = COALESCE(NULLIF(metadata_uri, ''), NULLIF(${metadata.uri || null}, '')),
             image_url = COALESCE(NULLIF(image_url, ''), NULLIF(${image || null}, '')),
             creator = COALESCE(creator, ${metadata.creator || null}),
+            pair_address = COALESCE(${metadata.graduated_pool || null}, pair_address),
+            lifecycle_status = CASE WHEN ${Boolean(metadata.graduated || metadata.graduated_pool)} THEN 'graduated' ELSE lifecycle_status END,
+            graduation_progress = CASE WHEN ${Boolean(metadata.graduated || metadata.graduated_pool)} THEN 100 ELSE graduation_progress END,
+            lifecycle_checked_at = NOW(),
             metadata_checked_at = NOW(),
             updated_at = NOW()
             WHERE mint = ${mint}`;
@@ -105,6 +109,24 @@ function startShrineStreams() {
       if (shrineMetadataQueue.length) void drainShrineMetadataQueue();
     }
   }
+
+  // Backfill already-discovered non-Pump launches through the same paced
+  // metadata worker. Shrine's metadata endpoint is limited to one request/sec.
+  const seedGraduationChecks = async () => {
+    try {
+      const rows = await db`SELECT mint FROM pump_launches
+        WHERE source IN ('meteora-dbc','bonk','stonkfun','raydium-launchlab')
+        AND lifecycle_status IS DISTINCT FROM 'graduated'
+        AND (lifecycle_checked_at IS NULL OR lifecycle_checked_at < NOW() - INTERVAL '10 minutes')
+        ORDER BY lifecycle_checked_at ASC NULLS FIRST, created_at DESC LIMIT 250`;
+      rows.forEach(row => enqueueShrineMetadata(row.mint));
+      if (rows.length) console.info("KEXIUM queued launchpad graduation checks", { count: rows.length });
+    } catch (error) {
+      console.warn("KEXIUM graduation backfill query failed:", error?.message || error);
+    }
+  };
+  void seedGraduationChecks();
+  setInterval(() => { void seedGraduationChecks(); }, 5 * 60 * 1000).unref?.();
 
   socket.on("connect", () => {
     console.info("KEXIUM Shrine stream connected", { socketId: socket.id });
@@ -160,18 +182,22 @@ function startShrineStreams() {
     const mint = event?.mint;
     if (typeof mint !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return;
     const migratedAt = toDate(event.time || event.timestamp || event.createdAt);
-    const newPool = event.new_pool || event.newPool || event.pool || null;
+    const newPool = event.new_pool || event.newPool || event.toPool || event.pool || null;
+    const protocol = String(event.protocol || event.launchpad || "").toUpperCase();
+    const launchpad = launchpadFor(protocol);
     try {
       await db`INSERT INTO pump_launches
         (mint, name, symbol, created_at, pair_address, source, lifecycle_status, graduation_progress, lifecycle_checked_at, updated_at)
-        VALUES (${mint}, 'Unknown token', 'TOKEN', ${migratedAt.toISOString()}, ${newPool}, 'pumpfun', 'graduated', 100, NOW(), NOW())
+        VALUES (${mint}, 'Unknown token', 'TOKEN', ${migratedAt.toISOString()}, ${newPool}, ${launchpad.source}, 'graduated', 100, NOW(), NOW())
         ON CONFLICT (mint) DO UPDATE SET
           pair_address = COALESCE(EXCLUDED.pair_address, pump_launches.pair_address),
+          source = CASE WHEN pump_launches.source IS NULL OR pump_launches.source = '' THEN EXCLUDED.source ELSE pump_launches.source END,
           lifecycle_status = 'graduated',
           graduation_progress = 100,
           lifecycle_checked_at = NOW(),
           updated_at = NOW()`;
-      console.info("KEXIUM Shrine migration stored", { mint, pool: newPool });
+      console.info("KEXIUM Shrine migration stored", { mint, pool: newPool, launchpad: launchpad.label });
+      enqueueShrineMetadata(mint, true);
     } catch (error) {
       console.error("KEXIUM Shrine migration database write failed:", error?.message || error);
     }
