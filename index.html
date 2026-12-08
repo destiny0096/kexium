@@ -199,6 +199,10 @@ items=items.filter(row=>{
 items=discoveryApplyFilters(items,'launches');
 if(!items.length){if(!discoveryFeed.querySelector('[data-launch-mint]'))discoveryState('No launches match these filters','Change your values or reset the filters to see more launches.');return}
 discoveryFeed.className='discovery-list';
+// A previous tab may have left an empty-state message in the shared feed.
+// Remove non-launch nodes before adding launch cards so messages never sit
+// above or become concatenated with the New Launches results.
+discoveryFeed.querySelectorAll(':scope > :not([data-launch-mint])').forEach(node=>node.remove());
 const existing=new Map([...discoveryFeed.querySelectorAll('[data-launch-mint]')].map(node=>[node.dataset.launchMint,node]));
 const freshRows=[];
 for(const row of items.slice(0,30)){
