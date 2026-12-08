@@ -519,7 +519,7 @@ async function fetchPumpFunCoinMetrics(mints) {
   const results = {};
   const pending = unique.filter(mint => {
     const cached = pumpCoinMetricsCache.get(mint);
-    if (cached && Date.now() - cached.at < 30000) {
+    if (cached && Date.now() - cached.at < (cached.ttl || 30000)) {
       results[mint] = cached.value;
       return false;
     }
@@ -569,7 +569,7 @@ async function fetchPumpFunCoinMetrics(mints) {
           Object.keys(metrics).forEach(key => { if (metrics[key] === null || metrics[key] === undefined || metrics[key] === "") delete metrics[key]; });
         }
       } catch {}
-      pumpCoinMetricsCache.set(mint, { at: Date.now(), value: metrics });
+      pumpCoinMetricsCache.set(mint, { at: Date.now(), value: metrics, ttl: Object.keys(metrics).length ? 30000 : 8000 });
       results[mint] = metrics;
     }));
   }
@@ -639,7 +639,7 @@ async function fetchGeckoTerminalMetrics(mints) {
   const now = Date.now();
   for (const mint of unique) {
     const cached = geckoTokenMetricsCache.get(mint);
-    if (cached && now - cached.at < 30000) results[mint] = cached.value;
+    if (cached && now - cached.at < (cached.ttl || 30000)) results[mint] = cached.value;
     else pending.push(mint);
   }
   // Query the existing GeckoTerminal market-data source concurrently. This
@@ -673,7 +673,7 @@ async function fetchGeckoTerminalMetrics(mints) {
     } catch (error) {
       console.warn("KEXIUM GeckoTerminal launch metrics unavailable:", mint, error?.message || error);
     }
-    geckoTokenMetricsCache.set(mint, { at: Date.now(), value: metrics });
+    geckoTokenMetricsCache.set(mint, { at: Date.now(), value: metrics, ttl: Object.keys(metrics).length ? 30000 : 8000 });
     results[mint] = metrics;
   }));
   return results;
