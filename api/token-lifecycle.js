@@ -565,12 +565,12 @@ export default async function handler(req, res) {
     const metadataImages = {};
     const tokenDetails = {};
     const enrichRows = selected;
-    // Helius is a fallback only for genuinely incomplete token records.
-    // Do not spend requests on tokens whose database/Jupiter metadata is ready.
+    // Enrich every incomplete visible card in one Helius batch (maximum 30).
+    // Previously only the first eight missing records were attempted, leaving later cards permanently blank.
     const missingMetadataMints = enrichRows.filter(row =>
       !normalizeImageUrl(row.image_url || row.image_uri || row.image) ||
       !row.name || row.name === "Unknown token" || !row.symbol || row.symbol === "TOKEN"
-    ).map(row => row.mint || row.token_mint).filter(Boolean).slice(0, 8);
+    ).map(row => row.mint || row.token_mint).filter(Boolean).slice(0, 30);
     const heliusAssets = missingMetadataMints.length ? await fetchHeliusAssets(missingMetadataMints) : {};
     for (const [mint, coin] of Object.entries(heliusAssets)) tokenDetails[mint] = coin;
     const pageCandidates = enrichRows.filter(row => {
