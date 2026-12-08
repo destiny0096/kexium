@@ -20,8 +20,9 @@ async function fetchOtherLaunchpadGraduations() {
 const feedCache = new Map();
 const feedCacheAt = new Map();
 const feedInFlight = new Map();
-const heliusBatchCache = new Map();
+const heliusBatchCache = new Map(); // Per-mint cache prevents repeated batch lookups when the visible feed changes.
 const heliusBatchInFlight = new Map();
+let heliusRateLimitedUntil = 0;
 
 async function fetchJson(url, timeout = 5000) {
   const response = await fetch(url, {
@@ -292,55 +293,77 @@ function normalizeHeliusAsset(asset) {
   const content = asset.content || {};
   const metadata = content.metadata || {};
   const links = content.links || {};
+  const tokenInfo = asset.token_info || {};
+  const priceInfo = tokenInfo.price_info || {};
+  const price = Number(priceInfo.price_per_token ?? priceInfo.pricePerToken);
+  const rawSupply = tokenInfo.supply?.amount ?? tokenInfo.supply?.uiAmount ?? tokenInfo.supply;
+  const decimals = Number(tokenInfo.decimals ?? tokenInfo.supply?.decimals ?? 0);
+  const supply = Number(rawSupply);
+  const marketCap = Number.isFinite(price) && price > 0 && Number.isFinite(supply) && supply > 0
+    ? price * (rawSupply === tokenInfo.supply?.amount && decimals >= 0 ? supply / (10 ** decimals) : supply)
+    : null;
   return {
     name: metadata.name || null,
-    symbol: metadata.symbol || asset.token_info?.symbol || null,
+    symbol: metadata.symbol || tokenInfo.symbol || null,
     image_url: normalizeImageUrl(links.image || content.files?.find(file => file?.mime?.startsWith("image/"))?.uri || metadata.image || null),
     metadata_uri: content.json_uri || asset.metadata?.uri || null,
-    narrative: metadata.description || null
+    narrative: metadata.description || null,
+    price_usd: Number.isFinite(price) && price > 0 ? price : null,
+    market_cap_usd: marketCap
   };
 }
 async function fetchHeliusAssets(mints) {
   const rpcUrl = process.env.HELIUS_RPC_URL;
   const unique = [...new Set(mints.filter(Boolean))];
   if (!unique.length || !rpcUrl) return {};
-  // Cache identical metadata batches briefly. The browser refreshes feeds often;
-  // without this, each refresh can trigger another burst against Helius.
-  const cacheKey = unique.slice().sort().join(",");
-  const cached = heliusBatchCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < 90000) return cached.value;
-  if (heliusBatchInFlight.has(cacheKey)) return heliusBatchInFlight.get(cacheKey);
+  const now = Date.now();
+  const mapped = {};
+  const missing = [];
+  for (const mint of unique) {
+    const cached = heliusBatchCache.get(mint);
+    if (cached && now - cached.at < 5 * 60 * 1000) mapped[mint] = cached.value;
+    else missing.push(mint);
+  }
+  if (!missing.length || now < heliusRateLimitedUntil) return mapped;
+  const cacheKey = missing.slice().sort().join(",");
+  if (heliusBatchInFlight.has(cacheKey)) {
+    const pending = await heliusBatchInFlight.get(cacheKey);
+    return { ...mapped, ...pending };
+  }
   const request = (async () => {
-    let mapped = {};
+    const resultMap = {};
     try {
       const response = await fetch(rpcUrl, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: "kexium-token-metadata-batch", method: "getAssetBatch", params: { ids: unique } }),
+        body: JSON.stringify({ jsonrpc: "2.0", id: "kexium-token-metadata-batch", method: "getAssetBatch", params: { ids: missing } }),
         signal: AbortSignal.timeout(5000)
       });
       if (response.status === 429) {
-        console.warn("KEXIUM Helius metadata batch rate-limited; skipping per-token retries");
+        heliusRateLimitedUntil = Date.now() + 60 * 1000;
+        console.warn("KEXIUM Helius metadata batch rate-limited; cooling down for 60 seconds");
       } else if (response.ok) {
         const payload = await response.json();
         const assets = Array.isArray(payload?.result) ? payload.result : Array.isArray(payload?.result?.items) ? payload.result.items : [];
         assets.forEach((asset, index) => {
-          const mint = asset?.id || unique[index];
+          const mint = asset?.id || missing[index];
           const normalized = normalizeHeliusAsset(asset);
-          if (mint && normalized) mapped[mint] = normalized;
+          if (mint && normalized) {
+            resultMap[mint] = normalized;
+            heliusBatchCache.set(mint, { at: Date.now(), value: normalized });
+          }
         });
-        console.info("KEXIUM Helius metadata batch", { requested: unique.length, returned: assets.length, withImages: Object.values(mapped).filter(asset => asset.image_url).length });
+        console.info("KEXIUM Helius metadata batch", { requested: missing.length, returned: assets.length, withImages: Object.values(resultMap).filter(asset => asset.image_url).length });
       } else {
         console.warn("KEXIUM Helius metadata batch HTTP", response.status);
       }
     } catch (error) {
       console.warn("KEXIUM Helius metadata batch failed", error?.message || error);
     }
-    heliusBatchCache.set(cacheKey, { at: Date.now(), value: mapped });
-    return mapped;
+    return resultMap;
   })();
   heliusBatchInFlight.set(cacheKey, request);
-  try { return await request; }
+  try { return { ...mapped, ...await request }; }
   finally { heliusBatchInFlight.delete(cacheKey); }
 }
 async function fetchHeliusAsset(mint) {
@@ -508,7 +531,7 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     graduated_pool_address: row.graduated_pool_address || null,
     graduation_progress: category === "graduated" ? 100 : Number(row._progress),
     market_cap_usd: market.market_cap_usd ?? row.market_cap_usd ?? row.market_cap ?? row.mc ?? details.market_cap_usd ?? null,
-    fdv_usd: market.fdv_usd ?? row.fdv_usd ?? row.fdv ?? null,
+    fdv_usd: market.fdv_usd ?? row.fdv_usd ?? row.fdv ?? details.market_cap_usd ?? null,
     liquidity_usd: market.liquidity_usd ?? row.liquidity_usd ?? row.liquidity ?? null,
     volume_24h_usd: market.volume_24h_usd ?? row.volume_24h_usd ?? row.volume_24h ?? row.volume ?? null,
     price_usd: market.price_usd ?? row.price_usd ?? row.price ?? details.price_usd ?? null,
