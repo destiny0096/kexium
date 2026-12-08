@@ -18,7 +18,7 @@ async function fetchOtherLaunchpadGraduations() {
   if (shrineGraduationScanPromise) return shrineGraduationScanPromise;
   if (Date.now() - shrineGraduationScanAt < 12000) return [];
   shrineGraduationScanPromise = (async () => {
-    const known = await lifecycleDb`SELECT mint, name, symbol, image_url, created_at, graduated_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, source, pair_address
+    const known = await lifecycleDb`SELECT mint, name, symbol, image_url, metadata_uri, created_at, market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, source, pair_address
       FROM pump_launches WHERE lifecycle_status = 'graduated'
       AND source IN ('meteora-dbc','bonk','stonkfun','raydium-launchlab')
       ORDER BY lifecycle_checked_at DESC NULLS LAST, created_at DESC LIMIT 100`;
@@ -456,7 +456,7 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     created_at: created,
     graduated_at: graduatedAt,
     complete: category === "graduated",
-    launchpad: row.launchpad || market.launchpad || (category === "graduated" ? "Pump.fun" : null),
+    launchpad: row.launchpad || market.launchpad || (row.source === "meteora-dbc" ? "Meteora DBC" : row.source === "bonk" ? "Bonk" : row.source === "stonkfun" ? "StonkFun" : row.source === "raydium-launchlab" ? "Raydium LaunchLab" : category === "graduated" ? "Pump.fun" : null),
     source: row.source || null,
     graduated_pool_address: row.graduated_pool_address || null,
     graduation_progress: category === "graduated" ? 100 : Number(row._progress),
