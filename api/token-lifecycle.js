@@ -11,7 +11,8 @@ async function fetchOtherLaunchpadGraduations() {
   // live migration events in server.js. Do not issue parallel REST scans here:
   // they compete with metadata enrichment and trigger Shrine HTTP 429 limits.
   return lifecycleDb`SELECT mint, name, symbol, image_url, metadata_uri, created_at,
-      market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd, source, pair_address
+      lifecycle_checked_at AS graduated_at, market_cap_usd, fdv_usd, liquidity_usd,
+      volume_24h_usd, price_usd, source, pair_address
     FROM pump_launches
     WHERE lifecycle_status = 'graduated'
       AND source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab')
@@ -79,19 +80,17 @@ async function fetchLifecycleFeeds(category) {
   const request = (async () => {
     const now = Math.floor(Date.now() / 1000);
     if (category === "graduated") {
-      const [pumpResult, jupiterResult] = await Promise.allSettled([
-        fetchJson(PUMPDATA + "/graduations/since.json?since=" + (now - 3600)),
-        fetchJupiterGraduatedTokens()
-      ]);
+      const pumpResult = await Promise.allSettled([
+        fetchJson(PUMPDATA + "/graduations/since.json?since=" + (now - 3600))
+      ]).then(results => results[0]);
       const pumpGraduated = pumpResult.status === "fulfilled"
         ? rowsFrom(pumpResult.value, ["graduations", "events", "items"])
             .filter(row => row && (row.mint || row.token_mint))
             .map(row => ({ ...row, launchpad: "Pump.fun", source: "pumpfun" }))
         : [];
       if (pumpResult.status === "rejected") console.warn("KEXIUM Pump.fun graduation feed unavailable:", pumpResult.reason?.message || pumpResult.reason);
-      const jupiterGraduated = jupiterResult.status === "fulfilled" ? jupiterResult.value : [];
       const byMint = new Map();
-      for (const row of [...pumpGraduated, ...jupiterGraduated]) {
+      for (const row of pumpGraduated) {
         const mint = row.mint || row.token_mint;
         if (!mint) continue;
         const previous = byMint.get(mint);
@@ -504,15 +503,17 @@ export default async function handler(req, res) {
     }
     const selected = sourceRows.slice(0, limit);
     const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
-    // Graduated tokens are already migrated to PumpSwap, so enrich them with
-    // real pair data (price, MC, FDV, liquidity, volume and image) as well as
-    // PumpData's lifecycle price/MC fallback.
+    // Graduated tokens use persisted Shrine migration records, PumpData lifecycle
+    // prices, and GeckoTerminal pool metrics. Jupiter is intentionally excluded
+    // from this category so its rate limits cannot empty or stall Graduated.
+    // Last Chance retains its existing Jupiter enrichment path.
     const [jupiterResult, pumpResult, geckoResult] = await Promise.allSettled([
-      fetchJupiterTokenMetrics(mints),
+      category === "graduated" ? Promise.resolve({}) : fetchJupiterTokenMetrics(mints),
       fetchPumpDataPrices(mints),
       category === "graduated" ? fetchGeckoGraduatedMetrics(selected) : Promise.resolve({})
     ]);
-    const jupiterMetrics = jupiterResult.status === "fulfilled" ? jupiterResult.value : {};
+    const jupiterMetrics = category === "graduated" ? {} :
+      (jupiterResult.status === "fulfilled" ? jupiterResult.value : {});
     const pumpMetrics = pumpResult.status === "fulfilled" ? pumpResult.value : {};
     const geckoMetrics = geckoResult.status === "fulfilled" ? geckoResult.value : {};
     const metrics = {};
@@ -528,9 +529,8 @@ export default async function handler(req, res) {
     const metadataImages = {};
     const tokenDetails = {};
     const enrichRows = selected;
-    // Do not call Helius for token metadata: its account is rate-limited.
-    // Jupiter Tokens V2 results are already included in metrics; use stored launchpad
-    // metadata URIs as the independent image fallback for every supported launchpad.
+    // Do not call Helius or Jupiter for Graduated metadata. Use the saved
+    // launchpad metadata and image URI as the independent fallback.
     for (const row of enrichRows) {
       const mint = row.mint || row.token_mint;
       if (!mint) continue;
@@ -566,7 +566,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       success: true,
       category,
-      source: "pumpdata-onchain-lifecycle",
+      source: category === "graduated" ? "shrine-migrations+pumpdata" : "pumpdata-onchain-lifecycle",
       data_as_of: category === "graduated" ? null : feeds.lastChance[0]?.created || null,
       items
     });
