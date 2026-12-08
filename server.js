@@ -135,7 +135,7 @@ function startShrineStreams() {
     socket.emit("subscribe_new_tokens", {
       protocols: ["PUMPFUN", "METEORA", "BONK", "STONKFUN"]
     }, ack => console.info("KEXIUM Shrine new-token subscription", ack || { status: "sent" }));
-    socket.emit("subscribe_migrations", { protocols: ["PUMPFUN"] },
+    socket.emit("subscribe_migrations", { protocols: ["PUMPFUN", "METEORA", "BONK", "STONKFUN", "RAYDIUM_LAUNCHLAB"] },
       ack => console.info("KEXIUM Shrine migration subscription", ack || { status: "sent" }));
   });
   socket.on("connect_error", error => console.warn("KEXIUM Shrine connection error:", error?.message || error));
@@ -182,7 +182,7 @@ function startShrineStreams() {
     const mint = event?.mint;
     if (typeof mint !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return;
     const migratedAt = toDate(event.time || event.timestamp || event.createdAt);
-    const newPool = event.new_pool || event.newPool || event.toPool || event.pool || null;
+    const newPool = event.new_pool || event.newPool || event.toPool || event.pool || event.pool_address || event.poolAddress || null;
     const protocol = String(event.protocol || event.launchpad || "").toUpperCase();
     const launchpad = launchpadFor(protocol);
     try {
