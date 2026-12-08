@@ -426,6 +426,72 @@ async function fetchPumpDataPrices(mints) {
     return result;
   } catch { return {}; }
 }
+const geckoPoolMetricsCache = new Map();
+const geckoPoolMetricsInFlight = new Map();
+async function fetchGeckoGraduatedMetrics(rows) {
+  const output = {};
+  const candidates = rows.filter(row => row.pair_address && (
+    row.price_usd == null || row.market_cap_usd == null || row.fdv_usd == null
+  )).slice(0, 12);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < candidates.length) {
+      const row = candidates[cursor++];
+      const mint = row.mint || row.token_mint;
+      const pool = row.pair_address;
+      if (!mint || !pool) continue;
+      const cached = geckoPoolMetricsCache.get(pool);
+      if (cached && Date.now() - cached.at < 45000) {
+        output[mint] = cached.value;
+        continue;
+      }
+      if (geckoPoolMetricsInFlight.has(pool)) {
+        const pending = await geckoPoolMetricsInFlight.get(pool).catch(() => null);
+        if (pending) output[mint] = pending;
+        continue;
+      }
+      const request = (async () => {
+        try {
+          const response = await fetch("https://api.geckoterminal.com/api/v2/networks/solana/pools/" + encodeURIComponent(pool), {
+            headers: { accept: "application/json;version=20230302" }, cache: "no-store", signal: AbortSignal.timeout(4500)
+          });
+          if (!response.ok) throw new Error("GeckoTerminal pool HTTP " + response.status);
+          const payload = await response.json();
+          const data = payload?.data || {};
+          const attr = data.attributes || {};
+          const baseId = data.relationships?.base_token?.data?.id || "";
+          const quoteId = data.relationships?.quote_token?.data?.id || "";
+          const isBase = baseId.endsWith("_" + mint) || baseId === "solana_" + mint;
+          const isQuote = quoteId.endsWith("_" + mint) || quoteId === "solana_" + mint;
+          if (!isBase && !isQuote) return null;
+          const value = {
+            price_usd: isBase ? (attr.base_token_price_usd == null ? null : Number(attr.base_token_price_usd)) : (attr.quote_token_price_usd == null ? null : Number(attr.quote_token_price_usd)),
+            market_cap_usd: isBase && attr.market_cap_usd != null ? Number(attr.market_cap_usd) : null,
+            fdv_usd: isBase && attr.fdv_usd != null ? Number(attr.fdv_usd) : null,
+            liquidity_usd: attr.reserve_in_usd == null ? null : Number(attr.reserve_in_usd),
+            volume_24h_usd: attr.volume_usd?.h24 == null ? null : Number(attr.volume_usd.h24),
+            price_change_24h: attr.price_change_percentage?.h24 == null ? null : Number(attr.price_change_percentage.h24)
+          };
+          geckoPoolMetricsCache.set(pool, { at: Date.now(), value });
+          return value;
+        } catch (error) {
+          console.warn("KEXIUM GeckoTerminal graduated pool fallback failed:", pool, error?.message || error);
+          return null;
+        }
+      })();
+      geckoPoolMetricsInFlight.set(pool, request);
+      try {
+        const value = await request;
+        if (value) output[mint] = value;
+      } finally {
+        geckoPoolMetricsInFlight.delete(pool);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, candidates.length) }, worker));
+  return output;
+}
+
 function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails = {}) {
   const mint = row.mint || row.token_mint;
   const market = metrics[mint] || {};
@@ -492,15 +558,23 @@ export default async function handler(req, res) {
     // Graduated tokens are already migrated to PumpSwap, so enrich them with
     // real pair data (price, MC, FDV, liquidity, volume and image) as well as
     // PumpData's lifecycle price/MC fallback.
-    const [jupiterResult, pumpResult] = await Promise.allSettled([
+    const [jupiterResult, pumpResult, geckoResult] = await Promise.allSettled([
       fetchJupiterTokenMetrics(mints),
-      fetchPumpDataPrices(mints)
+      fetchPumpDataPrices(mints),
+      category === "graduated" ? fetchGeckoGraduatedMetrics(selected) : Promise.resolve({})
     ]);
     const jupiterMetrics = jupiterResult.status === "fulfilled" ? jupiterResult.value : {};
     const pumpMetrics = pumpResult.status === "fulfilled" ? pumpResult.value : {};
+    const geckoMetrics = geckoResult.status === "fulfilled" ? geckoResult.value : {};
     const metrics = {};
     for (const mint of mints) {
-      metrics[mint] = { ...(pumpMetrics[mint] || {}), ...(jupiterMetrics[mint] || {}) };
+      metrics[mint] = {};
+      for (const source of [pumpMetrics[mint], geckoMetrics[mint], jupiterMetrics[mint]]) {
+        if (!source) continue;
+        for (const [key, value] of Object.entries(source)) {
+          if (value !== null && value !== undefined && value !== "") metrics[mint][key] = value;
+        }
+      }
     }
     const metadataImages = {};
     const tokenDetails = {};
