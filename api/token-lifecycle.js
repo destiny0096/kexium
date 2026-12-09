@@ -12,8 +12,8 @@ async function fetchOtherLaunchpadGraduations() {
   // they compete with metadata enrichment and trigger Shrine HTTP 429 limits.
   return lifecycleDb`SELECT mint, name, symbol, image_url, metadata_uri, created_at,
       graduated_at, market_cap_usd, fdv_usd, liquidity_usd,
-      volume_24h_usd, price_usd, source, pair_address
-      , launchpad_name AS launchpad
+      volume_24h_usd, price_usd, source, pair_address, token_supply,
+      launchpad_name AS launchpad
     FROM pump_launches
     WHERE lifecycle_status = 'graduated'
       AND source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab')
@@ -89,7 +89,7 @@ async function fetchLifecycleFeeds(category) {
       const rows = await lifecycleDb`SELECT mint, name, symbol, image_url, metadata_uri,
           created_at, graduated_at, graduation_progress, lifecycle_status,
           market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd,
-          source, pair_address, launchpad_name AS launchpad
+          source, pair_address, token_supply, launchpad_name AS launchpad
         FROM pump_launches
         WHERE source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab')
           AND graduated_at IS NULL
@@ -968,6 +968,20 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
   // as if the token had just launched.
   const created = asTimestamp(details.created_at || row.created || row.created_at || row.launch_time || market.created_at);
   const graduatedAt = asTimestamp(row.graduated_at || row.migrated_at || row.completed_at);
+  const priceCandidate = Number(market.price_usd ?? row.price_usd ?? row.price ?? details.price_usd);
+  const supplyCandidate = Number(row.token_supply);
+  const derivedCap = Number.isFinite(priceCandidate) && priceCandidate > 0 &&
+    Number.isFinite(supplyCandidate) && supplyCandidate > 0 ? priceCandidate * supplyCandidate : null;
+  const reportedCap = Number(market.market_cap_usd ?? row.market_cap_usd ?? row.market_cap ?? row.mc ?? details.market_cap_usd);
+  // New-launch feeds occasionally expose a unit-scaled cap (for example price
+  // multiplied by 1,000 instead of the token's full supply). When the saved
+  // launch supply proves a discrepancy greater than 10x, use price × supply.
+  const marketCap = derivedCap != null && Number.isFinite(reportedCap) && reportedCap > 0 &&
+    (reportedCap < derivedCap / 10 || reportedCap > derivedCap * 10)
+      ? derivedCap
+      : (Number.isFinite(reportedCap) && reportedCap > 0 ? reportedCap : derivedCap);
+  const reportedFdv = Number(market.fdv_usd ?? row.fdv_usd ?? row.fdv);
+  const fdv = Number.isFinite(reportedFdv) && reportedFdv > 0 ? reportedFdv : derivedCap;
   return {
     mint,
     name: market.name || details.name || (row.name && row.name !== "Unknown token" ? row.name : null) || row.symbol || "Unknown token",
@@ -989,8 +1003,8 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     source: row.source || null,
     graduated_pool_address: row.graduated_pool_address || null,
     graduation_progress: category === "graduated" ? 100 : ((market.graduation_progress ?? row._progress ?? row.graduation_progress) == null || !Number.isFinite(Number(market.graduation_progress ?? row._progress ?? row.graduation_progress)) ? null : Math.max(0, Math.min(100, Number(market.graduation_progress ?? row._progress ?? row.graduation_progress)))),
-    market_cap_usd: market.market_cap_usd ?? row.market_cap_usd ?? row.market_cap ?? row.mc ?? details.market_cap_usd ?? null,
-    fdv_usd: market.fdv_usd ?? row.fdv_usd ?? row.fdv ?? null,
+    market_cap_usd: marketCap,
+    fdv_usd: fdv,
     liquidity_usd: market.liquidity_usd ?? row.liquidity_usd ?? row.liquidity ?? null,
     volume_24h_usd: market.volume_24h_usd ?? row.volume_24h_usd ?? row.volume_24h ?? row.volume ?? null,
     price_usd: market.price_usd ?? row.price_usd ?? row.price ?? details.price_usd ?? null,
