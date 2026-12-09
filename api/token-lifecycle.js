@@ -748,6 +748,54 @@ async function fetchCachedPumpCoinDetails(mint) {
   return value;
 }
 
+const shrineTokenInfoCache = new Map();
+const shrineTokenInfoInFlight = new Map();
+async function fetchShrineTokenInfo(mint) {
+  const cached = shrineTokenInfoCache.get(mint);
+  if (cached && Date.now() - cached.at < 60000) return cached.value;
+  if (shrineTokenInfoInFlight.has(mint)) return shrineTokenInfoInFlight.get(mint);
+  const request = (async () => {
+    try {
+      const response = await fetch("https://sol.shrine.trade/api/token-info?mint=" + encodeURIComponent(mint), {
+        headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(3500)
+      });
+      if (!response.ok) return cached?.value || null;
+      const item = await response.json();
+      const value = {
+        name: item.name || null,
+        symbol: item.symbol || null,
+        image_url: normalizeImageUrl(item.image || item.imageUrl || item.icon || null),
+        created_at: asTimestamp(item.created_at || item.createdAt || item.timestamp),
+        price_usd: item.priceUSD ?? item.price_usd ?? null,
+        market_cap_usd: item.marketCapUSD ?? item.market_cap_usd ?? null,
+        launchpad: item.launchpad || item.protocol || null,
+        pair_address: item.pool || item.pair || null
+      };
+      shrineTokenInfoCache.set(mint, { at: Date.now(), value });
+      return value;
+    } catch (error) {
+      console.warn("KEXIUM Last Chance Shrine token info unavailable:", mint, error?.message || error);
+      return cached?.value || null;
+    }
+  })().finally(() => shrineTokenInfoInFlight.delete(mint));
+  shrineTokenInfoInFlight.set(mint, request);
+  return request;
+}
+async function fetchShrineTokenInfoBatch(mints) {
+  const output = {};
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < mints.length) {
+      const mint = mints[cursor++];
+      const value = await fetchShrineTokenInfo(mint);
+      if (value) output[mint] = value;
+      await new Promise(resolve => setTimeout(resolve, 350));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, mints.length) }, worker));
+  return output;
+}
+
 const pumpProgressCache = { at: 0, value: {} };
 let pumpProgressInFlight = null;
 async function fetchPumpDataLastProgress() {
@@ -793,20 +841,23 @@ function refreshLastChanceFastCache(rows) {
     const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
     const pumpMints = selected.filter(row => String(row.source || "").toLowerCase().includes("pump") || String(row.mint || "").endsWith("pump"))
       .map(row => row.mint || row.token_mint).filter(Boolean).slice(0, 12);
-    const [gecko, dex, curve, pumpCoins] = await Promise.allSettled([
+    const [gecko, dex, curve, pumpCoins, shrineInfo] = await Promise.allSettled([
       fetchGeckoLastMetrics(selected),
       fetchDexScreenerLastMetrics(mints),
       fetchPumpDataLastProgress(),
-      Promise.all(pumpMints.map(async mint => [mint, await fetchCachedPumpCoinDetails(mint)]))
+      Promise.all(pumpMints.map(async mint => [mint, await fetchCachedPumpCoinDetails(mint)])),
+      fetchShrineTokenInfoBatch(mints.slice(0, 15))
     ]);
     const pumpCoinMap = pumpCoins.status === "fulfilled" ? Object.fromEntries(pumpCoins.value.filter(([, value]) => value)) : {};
+    const shrineInfoMap = shrineInfo.status === "fulfilled" ? shrineInfo.value : {};
     const metrics = {};
     for (const mint of mints) {
       metrics[mint] = {};
       for (const source of [
         dex.status === "fulfilled" ? dex.value[mint] : null,
         gecko.status === "fulfilled" ? gecko.value[mint] : null,
-        pumpCoinMap[mint] || null
+        pumpCoinMap[mint] || null,
+        shrineInfoMap[mint] || null
       ]) {
         if (!source) continue;
         for (const [key, value] of Object.entries(source)) {
@@ -816,12 +867,14 @@ function refreshLastChanceFastCache(rows) {
       const liveProgress = curve.status === "fulfilled" ? curve.value[mint] : null;
       if (liveProgress != null) metrics[mint].graduation_progress = liveProgress;
       if (pumpCoinMap[mint]?.graduation_progress != null) metrics[mint].graduation_progress = pumpCoinMap[mint].graduation_progress;
+      if (shrineInfoMap[mint]?.graduation_progress != null) metrics[mint].graduation_progress = shrineInfoMap[mint].graduation_progress;
     }
     const images = {};
     await Promise.all(selected.map(async row => {
       const mint = row.mint || row.token_mint;
       if (!mint) return;
       if (pumpCoinMap[mint]?.image_url) images[mint] = pumpCoinMap[mint].image_url;
+      if (shrineInfoMap[mint]?.image_url) images[mint] = shrineInfoMap[mint].image_url;
       if (normalizeImageUrl(row.image_url || row.image_uri || row.image) || images[mint]) return;
       const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri;
       const image = await fetchMetadataImage(uri);
