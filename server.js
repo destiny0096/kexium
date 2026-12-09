@@ -71,11 +71,27 @@ function startShrineStreams() {
   const subscribedLastChanceMints = new Set();
   const lastChancePoolToMint = new Map();
   const subscribeLastChanceMint = (mint, pool = null) => {
-    if (!mint || subscribedLastChanceMints.has(mint) || subscribedLastChanceMints.size >= 45) return;
+    // Shrine enforces a lower per-connection price-subscription quota than the
+    // launch stream. Keep a small rolling window of newest tokens and rely on
+    // the independent market-data providers for the rest.
+    if (!mint || subscribedLastChanceMints.has(mint)) return;
+    if (subscribedLastChanceMints.size >= 15) {
+      const oldest = subscribedLastChanceMints.values().next().value;
+      if (oldest) {
+        subscribedLastChanceMints.delete(oldest);
+        socket.emit("unsubscribe", { mint: oldest });
+        for (const [address, subscribedMint] of lastChancePoolToMint.entries()) {
+          if (subscribedMint === oldest) lastChancePoolToMint.delete(address);
+        }
+      }
+    }
     subscribedLastChanceMints.add(mint);
     if (pool) lastChancePoolToMint.set(pool, mint);
     socket.emit("subscribe", { mint }, ack => {
-      if (ack?.error) console.warn("KEXIUM Last Chance price subscription rejected", { mint, error: ack.error });
+      if (ack?.error) {
+        console.warn("KEXIUM Last Chance price subscription rejected", { mint, error: ack.error });
+        subscribedLastChanceMints.delete(mint);
+      }
     });
   };
   let shrineMetadataWorkerRunning = false;
@@ -175,7 +191,7 @@ function startShrineStreams() {
     // Keep this feed limited to actual launchpad launches. Plain AMM pool
     // creations (PumpSwap/Raydium/Orca) are not new token launches.
     socket.emit("subscribe_new_tokens", {
-      protocols: ["PUMPFUN", "METEORA", "BONK", "STONKFUN", "RAYDIUM"]
+      protocols: ["PUMPFUN", "METEORA", "BONK", "STONKFUN", "RAYDIUM_LAUNCHLAB"]
     }, ack => console.info("KEXIUM Shrine new-token subscription", ack || { status: "sent" }));
     socket.emit("subscribe_migrations", { protocols: ["PUMPFUN", "METEORA", "BONK", "STONKFUN", "RAYDIUM_LAUNCHLAB"] },
       ack => console.info("KEXIUM Shrine migration subscription", ack || { status: "sent" }));
@@ -226,9 +242,12 @@ function startShrineStreams() {
     const protocol = String(event.protocol || event.launchpad || "").toUpperCase();
     const launchpadHint = String(event.launchpad || event.platform || event.source || "").trim();
     const raydiumLaunchLab = protocol.includes("RAYDIUM_LAUNCHLAB") ||
-      (protocol === "RAYDIUM" && launchpadHint.toUpperCase().includes("LAUNCHLAB"));
-    if (!(protocol.includes("PUMPFUN") || protocol.includes("BONK") || protocol.includes("STONKFUN") ||
-      protocol.includes("METEORA_DBC") || raydiumLaunchLab)) return;
+      (protocol.includes("RAYDIUM") && launchpadHint.toUpperCase().includes("LAUNCHLAB")) ||
+      (protocol.includes("LAUNCHLAB") && !protocol.includes("METEORA"));
+    // Shrine has emitted both canonical protocol IDs and short aliases
+    // (for example METEORA as well as METEORA_DBC).
+    if (!(protocol.includes("PUMP") || protocol.includes("BONK") || protocol.includes("STONK") ||
+      protocol.includes("METEORA") || raydiumLaunchLab)) return;
     const launchpad = launchpadFor(protocol, launchpadHint);
     const createdAt = toDate(event.time || event.timestamp || event.createdAt || event.created_at ||
       event.blockTime || event.block_time || event.blockTimestamp || event.block_timestamp);
