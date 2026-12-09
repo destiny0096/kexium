@@ -25,7 +25,10 @@ function startShrineStreams() {
   }
   const db = neon(process.env.DATABASE_URL);
   // Store the actual migration timestamp independently from metadata-check time.
-  const schemaReady = db`ALTER TABLE pump_launches ADD COLUMN IF NOT EXISTS graduated_at TIMESTAMPTZ`;
+  const schemaReady = Promise.all([
+    db`ALTER TABLE pump_launches ADD COLUMN IF NOT EXISTS graduated_at TIMESTAMPTZ`,
+    db`ALTER TABLE pump_launches ADD COLUMN IF NOT EXISTS launchpad_name TEXT`
+  ]);
   const socket = createSocket("https://sol.shrine.trade", {
     transports: ["websocket"],
     reconnection: true,
@@ -34,9 +37,17 @@ function startShrineStreams() {
     timeout: 15000
   });
 
-  const launchpadFor = protocol => {
+  const launchpadFor = (protocol, hint = "") => {
     const value = String(protocol || "").toUpperCase();
-    if (value.includes("METEORA")) return { source: "meteora-dbc", label: "Meteora DBC" };
+    const brand = String(hint || "").toUpperCase();
+    if (value.includes("METEORA")) {
+      if (brand.includes("BAGS")) return { source: "meteora-dbc", label: "Bags" };
+      if (brand.includes("BELIEVE")) return { source: "meteora-dbc", label: "Believe" };
+      if (brand.includes("JUPITER")) return { source: "meteora-dbc", label: "Jupiter Studio" };
+      if (brand.includes("MOON")) return { source: "meteora-dbc", label: "Moonshot" };
+      if (brand.includes("BOOP")) return { source: "meteora-dbc", label: "Boop" };
+      return { source: "meteora-dbc", label: "Meteora DBC" };
+    }
     if (value.includes("STONK")) return { source: "stonkfun", label: "StonkFun · Raydium LaunchLab" };
     if (value.includes("RAYDIUM")) return { source: "raydium-launchlab", label: "Raydium LaunchLab" };
     if (value.includes("PUMP")) return { source: "pumpfun", label: "Pump.fun" };
@@ -158,7 +169,7 @@ function startShrineStreams() {
     // Keep this feed limited to actual launchpad launches. Plain AMM pool
     // creations (PumpSwap/Raydium/Orca) are not new token launches.
     socket.emit("subscribe_new_tokens", {
-      protocols: ["PUMPFUN", "METEORA", "BONK", "STONKFUN"]
+      protocols: ["PUMPFUN", "METEORA", "BONK", "STONKFUN", "RAYDIUM"]
     }, ack => console.info("KEXIUM Shrine new-token subscription", ack || { status: "sent" }));
     socket.emit("subscribe_migrations", { protocols: ["PUMPFUN", "METEORA", "BONK", "STONKFUN", "RAYDIUM_LAUNCHLAB"] },
       ack => console.info("KEXIUM Shrine migration subscription", ack || { status: "sent" }));
@@ -207,8 +218,12 @@ function startShrineStreams() {
     const mint = event?.mint || event?.tokenMint || event?.address;
     if (typeof mint !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return;
     const protocol = String(event.protocol || event.launchpad || "").toUpperCase();
-    if (!(protocol.includes("PUMPFUN") || protocol.includes("BONK") || protocol.includes("STONKFUN") || protocol.includes("METEORA_DBC"))) return;
-    const launchpad = launchpadFor(protocol);
+    const launchpadHint = String(event.launchpad || event.platform || event.source || "").trim();
+    const raydiumLaunchLab = protocol.includes("RAYDIUM_LAUNCHLAB") ||
+      (protocol === "RAYDIUM" && launchpadHint.toUpperCase().includes("LAUNCHLAB"));
+    if (!(protocol.includes("PUMPFUN") || protocol.includes("BONK") || protocol.includes("STONKFUN") ||
+      protocol.includes("METEORA_DBC") || raydiumLaunchLab)) return;
+    const launchpad = launchpadFor(protocol, launchpadHint);
     const createdAt = toDate(event.time || event.timestamp || event.createdAt || event.created_at ||
       event.blockTime || event.block_time || event.blockTimestamp || event.block_timestamp);
     const name = event.name || event.tokenName || "Unknown token";
@@ -218,10 +233,11 @@ function startShrineStreams() {
     const signature = event.tx || event.signature || event.tx_signature || null;
     const pool = event.pool || event.poolAddress || event.pool_address || null;
     try {
+      await schemaReady;
       await db`INSERT INTO pump_launches
-        (mint, name, symbol, metadata_uri, creator, signature, created_at, pair_address, source, updated_at)
+        (mint, name, symbol, metadata_uri, creator, signature, created_at, pair_address, source, launchpad_name, updated_at)
         VALUES (${mint}, ${name}, ${symbol}, ${uri}, ${creator}, ${signature},
-          ${createdAt.toISOString()}, ${pool}, ${launchpad.source}, NOW())
+          ${createdAt.toISOString()}, ${pool}, ${launchpad.source}, ${launchpad.label}, NOW())
         ON CONFLICT (mint) DO UPDATE SET
           name = CASE WHEN pump_launches.name IS NULL OR pump_launches.name = '' OR pump_launches.name = 'Unknown token' THEN EXCLUDED.name ELSE pump_launches.name END,
           symbol = CASE WHEN pump_launches.symbol IS NULL OR pump_launches.symbol = '' OR pump_launches.symbol = 'TOKEN' THEN EXCLUDED.symbol ELSE pump_launches.symbol END,
@@ -230,6 +246,7 @@ function startShrineStreams() {
           signature = COALESCE(EXCLUDED.signature, pump_launches.signature),
           pair_address = COALESCE(EXCLUDED.pair_address, pump_launches.pair_address),
           source = EXCLUDED.source,
+          launchpad_name = COALESCE(EXCLUDED.launchpad_name, pump_launches.launchpad_name),
           updated_at = NOW()`;
       // The free Shrine metadata endpoint is limited to one request per second.
       // Put every fresh launch at the front so the newest visible cards are enriched first.
