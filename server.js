@@ -218,7 +218,7 @@ function startShrineStreams() {
         await schemaReady;
         const active = await db`SELECT mint, pair_address FROM pump_launches
           WHERE graduated_at IS NULL AND lifecycle_status IS DISTINCT FROM 'graduated'
-          AND source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab')
+          AND source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab','bags','believe','jupiter-studio','moonshot','boop')
           ORDER BY created_at DESC NULLS LAST LIMIT 30`;
         active.forEach(row => subscribeLastChanceMint(row.mint, row.pair_address));
         console.info("KEXIUM Last Chance live price subscriptions", { count: subscribedLastChanceMints.size });
