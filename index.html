@@ -229,7 +229,14 @@ if(freshRows.length){const anchor=discoveryFeed.querySelector('[data-launch-mint
 function renderLifecycleTokens(items,category){
   if(!Array.isArray(items)||!items.length){discoveryState(category==='graduated'?'No recently graduated tokens':'No active Solana tokens found',category==='graduated'?'Recently graduated Solana tokens will appear here.':'Active Solana tokens will appear here regardless of graduation progress.');return}
   const normalized=items.map(row=>({...row,address:row.mint,marketCap:row.market_cap_usd,fdv:row.fdv_usd,liquidity:row.liquidity_usd,volume:row.volume_24h_usd,change:row.price_change_24h,createdAt:row.created_at}));
-  const filtered=discoveryApplyFilters(normalized,category);
+  const uniqueByMint=new Map();
+  for(const row of normalized){
+    const mint=String(row.mint||'').trim();
+    if(!mint)continue;
+    const prior=uniqueByMint.get(mint)||{};
+    uniqueByMint.set(mint,{...prior,...row});
+  }
+  const filtered=discoveryApplyFilters([...uniqueByMint.values()],category);
   if(!filtered.length){discoveryState('No tokens match these filters','Change your values or reset the filters to see more tokens.');return}
   filtered.slice(0,15).forEach(row=>queueDiscoveryNarrative(row.mint));
   discoveryFeed.className='discovery-list';
