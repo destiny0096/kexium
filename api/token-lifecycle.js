@@ -926,7 +926,9 @@ function refreshLastChanceFastCache(rows) {
           if (value !== null && value !== undefined && value !== "" && metrics[mint][key] == null) metrics[mint][key] = value;
         }
       }
-      // Prefer Chord's supply-derived market cap over stale or mis-scaled cached values.\n      if (chordInfoMap[mint]?.market_cap_usd != null) metrics[mint].market_cap_usd = chordInfoMap[mint].market_cap_usd;\n      const liveProgress = curve.status === "fulfilled" ? curve.value[mint] : null;
+      // Prefer Chord's supply-derived market cap over stale or mis-scaled cached values.
+      if (chordInfoMap[mint]?.market_cap_usd != null) metrics[mint].market_cap_usd = chordInfoMap[mint].market_cap_usd;
+      const liveProgress = curve.status === "fulfilled" ? curve.value[mint] : null;
       if (liveProgress != null) metrics[mint].graduation_progress = liveProgress;
       if (pumpCoinMap[mint]?.graduation_progress != null) metrics[mint].graduation_progress = pumpCoinMap[mint].graduation_progress;
       if (shrineInfoMap[mint]?.graduation_progress != null) metrics[mint].graduation_progress = shrineInfoMap[mint].graduation_progress;
@@ -936,7 +938,8 @@ function refreshLastChanceFastCache(rows) {
       const mint = row.mint || row.token_mint;
       if (!mint) return;
       if (pumpCoinMap[mint]?.image_url) images[mint] = pumpCoinMap[mint].image_url;
-      if (chordInfoMap[mint]?.image_url) images[mint] = chordInfoMap[mint].image_url;\n      if (shrineInfoMap[mint]?.image_url) images[mint] = shrineInfoMap[mint].image_url;
+      if (chordInfoMap[mint]?.image_url) images[mint] = chordInfoMap[mint].image_url;
+      if (shrineInfoMap[mint]?.image_url) images[mint] = shrineInfoMap[mint].image_url;
       if (normalizeImageUrl(row.image_url || row.image_uri || row.image) || images[mint]) return;
       const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri;
       const image = await fetchMetadataImage(uri);
