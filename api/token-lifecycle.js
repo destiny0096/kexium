@@ -992,13 +992,21 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     graduated_at: graduatedAt,
     complete: category === "graduated",
     launchpad: (() => {
-      const raw = String(row.launchpad || market.launchpad || row.source || "").toLowerCase();
+      const stored = String(row.launchpad || "").trim();
+      const live = String(market.launchpad || "").trim();
+      const chosen = stored && stored.toLowerCase() !== "meteora dbc" ? stored : (live || stored || row.source || "");
+      const raw = String(chosen).toLowerCase();
+      if (raw.includes("bags")) return "Bags";
+      if (raw.includes("believe")) return "Believe";
+      if (raw.includes("jupiter")) return "Jupiter Studio";
+      if (raw.includes("moon")) return "Moonshot";
+      if (raw.includes("boop")) return "Boop";
       if (raw.includes("met-dbc") || raw.includes("meteora")) return "Meteora DBC";
-      if (raw.includes("bonk")) return "Bonk";
-      if (raw.includes("stonk")) return "StonkFun";
+      if (raw.includes("bonk")) return "Bonk · Raydium LaunchLab";
+      if (raw.includes("stonk")) return "StonkFun · Raydium LaunchLab";
       if (raw.includes("launchlab") || raw.includes("raydium")) return "Raydium LaunchLab";
       if (raw.includes("pump")) return "Pump.fun";
-      return row.launchpad || market.launchpad || (raw.includes("met-dbc") || raw.includes("meteora") ? "Meteora DBC" : raw.includes("bonk") ? "Bonk" : raw.includes("stonk") ? "StonkFun" : raw.includes("launchlab") || raw.includes("raydium") ? "Raydium LaunchLab" : raw.includes("pump") ? "Pump.fun" : "Solana launchpad");
+      return chosen || "Solana launchpad";
     })(),
     source: row.source || null,
     graduated_pool_address: row.graduated_pool_address || null,
