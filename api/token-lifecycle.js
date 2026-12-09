@@ -739,6 +739,64 @@ async function fetchGeckoLastMetrics(rows) {
   finally { geckoLastInFlight = null; }
 }
 
+// Chord is a separate keyless Solana token endpoint. It returns supply-derived USD
+// market cap plus token image/identity and 24h pool aggregates; use it as a fallback
+// when DexScreener/Gecko are rate-limited, and prefer its supply-derived cap.
+const chordTokenCache = new Map();
+const chordTokenInFlight = new Map();
+async function fetchChordTokenInfo(mint) {
+  const cached = chordTokenCache.get(mint);
+  if (cached && Date.now() - cached.at < 60000) return cached.value;
+  if (chordTokenInFlight.has(mint)) return chordTokenInFlight.get(mint);
+  const request = (async () => {
+    try {
+      const response = await fetch("https://api.getchord.xyz/v1/chains/solana/token/" + encodeURIComponent(mint), {
+        headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(4500)
+      });
+      if (!response.ok) return cached?.value || null;
+      const item = await response.json();
+      const price = Number(item.priceUsd);
+      const supply = Number(item.supply);
+      const fdv = Number.isFinite(price) && price > 0 && Number.isFinite(supply) && supply > 0 ? price * supply : null;
+      const value = {
+        name: item.name || null,
+        symbol: item.symbol || null,
+        image_url: normalizeImageUrl(item.image || null),
+        created_at: asTimestamp(item.firstSeen),
+        price_usd: Number.isFinite(price) && price > 0 ? price : null,
+        market_cap_usd: Number(item.marketCapUsd) > 0 ? Number(item.marketCapUsd) : null,
+        fdv_usd: fdv,
+        liquidity_usd: Number(item.liquidityUsd) > 0 ? Number(item.liquidityUsd) : null,
+        volume_24h_usd: Number(item.volume24hUsd) >= 0 ? Number(item.volume24hUsd) : null,
+        price_change_24h: Number.isFinite(Number(item.change24hPct)) ? Number(item.change24hPct) : null
+      };
+      if (Object.values(value).some(v => v !== null && v !== undefined && v !== "")) {
+        chordTokenCache.set(mint, { at: Date.now(), value });
+        return value;
+      }
+      return cached?.value || null;
+    } catch (error) {
+      console.warn("KEXIUM Last Chance Chord token lookup unavailable:", mint, error?.message || error);
+      return cached?.value || null;
+    }
+  })().finally(() => chordTokenInFlight.delete(mint));
+  chordTokenInFlight.set(mint, request);
+  return request;
+}
+async function fetchChordTokenInfoBatch(mints) {
+  const output = {};
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < mints.length) {
+      const mint = mints[cursor++];
+      const value = await fetchChordTokenInfo(mint);
+      if (value) output[mint] = value;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, mints.length) }, worker));
+  return output;
+}
+
 const pumpCoinCache = new Map();
 async function fetchCachedPumpCoinDetails(mint) {
   const cached = pumpCoinCache.get(mint);
@@ -841,15 +899,17 @@ function refreshLastChanceFastCache(rows) {
     const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
     const pumpMints = selected.filter(row => String(row.source || "").toLowerCase().includes("pump") || String(row.mint || "").endsWith("pump"))
       .map(row => row.mint || row.token_mint).filter(Boolean).slice(0, 12);
-    const [gecko, dex, curve, pumpCoins, shrineInfo] = await Promise.allSettled([
+    const [gecko, dex, curve, pumpCoins, shrineInfo, chordInfo] = await Promise.allSettled([
       fetchGeckoLastMetrics(selected),
       fetchDexScreenerLastMetrics(mints),
       fetchPumpDataLastProgress(),
       Promise.all(pumpMints.map(async mint => [mint, await fetchCachedPumpCoinDetails(mint)])),
-      fetchShrineTokenInfoBatch(mints.slice(0, 15))
+      fetchShrineTokenInfoBatch(mints.slice(0, 15)),
+      fetchChordTokenInfoBatch(mints)
     ]);
     const pumpCoinMap = pumpCoins.status === "fulfilled" ? Object.fromEntries(pumpCoins.value.filter(([, value]) => value)) : {};
     const shrineInfoMap = shrineInfo.status === "fulfilled" ? shrineInfo.value : {};
+    const chordInfoMap = chordInfo.status === "fulfilled" ? chordInfo.value : {};
     const metrics = {};
     for (const mint of mints) {
       metrics[mint] = {};
@@ -857,6 +917,7 @@ function refreshLastChanceFastCache(rows) {
         dex.status === "fulfilled" ? dex.value[mint] : null,
         gecko.status === "fulfilled" ? gecko.value[mint] : null,
         pumpCoinMap[mint] || null,
+        chordInfoMap[mint] || null,
         shrineInfoMap[mint] || null
       ]) {
         if (!source) continue;
@@ -864,7 +925,7 @@ function refreshLastChanceFastCache(rows) {
           if (value !== null && value !== undefined && value !== "" && metrics[mint][key] == null) metrics[mint][key] = value;
         }
       }
-      const liveProgress = curve.status === "fulfilled" ? curve.value[mint] : null;
+      // Prefer Chord's supply-derived market cap over stale or mis-scaled cached values.\n      if (chordInfoMap[mint]?.market_cap_usd != null) metrics[mint].market_cap_usd = chordInfoMap[mint].market_cap_usd;\n      const liveProgress = curve.status === "fulfilled" ? curve.value[mint] : null;
       if (liveProgress != null) metrics[mint].graduation_progress = liveProgress;
       if (pumpCoinMap[mint]?.graduation_progress != null) metrics[mint].graduation_progress = pumpCoinMap[mint].graduation_progress;
       if (shrineInfoMap[mint]?.graduation_progress != null) metrics[mint].graduation_progress = shrineInfoMap[mint].graduation_progress;
@@ -874,7 +935,7 @@ function refreshLastChanceFastCache(rows) {
       const mint = row.mint || row.token_mint;
       if (!mint) return;
       if (pumpCoinMap[mint]?.image_url) images[mint] = pumpCoinMap[mint].image_url;
-      if (shrineInfoMap[mint]?.image_url) images[mint] = shrineInfoMap[mint].image_url;
+      if (chordInfoMap[mint]?.image_url) images[mint] = chordInfoMap[mint].image_url;\n      if (shrineInfoMap[mint]?.image_url) images[mint] = shrineInfoMap[mint].image_url;
       if (normalizeImageUrl(row.image_url || row.image_uri || row.image) || images[mint]) return;
       const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri;
       const image = await fetchMetadataImage(uri);
