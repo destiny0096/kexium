@@ -946,20 +946,17 @@ function refreshLastChanceFastCache(rows) {
 
     // Fast market sources are the critical path. Do not let Shrine's paced,
     // one-token-at-a-time metadata endpoint hold back prices or images.
-    const [gecko, dex, curve, pumpCoins, chordInfo] = await Promise.allSettled([
+    const [gecko, dex, curve, pumpCoins] = await Promise.allSettled([
       fetchGeckoLastMetrics(selected),
       fetchDexScreenerLastMetrics(mints),
       fetchPumpDataLastProgress(),
-      Promise.all(pumpMints.map(async mint => [mint, await fetchCachedPumpCoinDetails(mint)])),
-      fetchChordTokenInfoBatch(mints)
+      Promise.all(pumpMints.map(async mint => [mint, await fetchCachedPumpCoinDetails(mint)]))
     ]);
     const pumpCoinMap = pumpCoins.status === "fulfilled" ? Object.fromEntries(pumpCoins.value.filter(([, value]) => value)) : {};
-    const chordInfoMap = chordInfo.status === "fulfilled" ? chordInfo.value : {};
     const metrics = {};
     for (const mint of mints) {
       metrics[mint] = {};
       for (const source of [
-        chordInfoMap[mint] || null,
         pumpCoinMap[mint] || null,
         gecko.status === "fulfilled" ? gecko.value[mint] : null,
         dex.status === "fulfilled" ? dex.value[mint] : null
@@ -981,16 +978,28 @@ function refreshLastChanceFastCache(rows) {
       const mint = row.mint || row.token_mint;
       if (!mint) return;
       if (pumpCoinMap[mint]?.image_url) images[mint] = pumpCoinMap[mint].image_url;
-      if (chordInfoMap[mint]?.image_url) images[mint] = chordInfoMap[mint].image_url;
       if (normalizeImageUrl(row.image_url || row.image_uri || row.image) || images[mint]) return;
-      const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri ||
-        chordInfoMap[mint]?.metadata_uri || pumpCoinMap[mint]?.metadata_uri;
+      const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri || pumpCoinMap[mint]?.metadata_uri;
       const image = await fetchMetadataImage(uri);
       if (image) images[mint] = image;
     }));
     lastChanceFastCache.metrics = { ...lastChanceFastCache.metrics, ...metrics };
     lastChanceFastCache.images = { ...lastChanceFastCache.images, ...images };
     lastChanceFastCache.at = Date.now();
+
+    // Chord metadata can be slower than the live curve and market feeds. Run
+    // it after the first response and merge only missing fields when it lands.
+    void fetchChordTokenInfoBatch(mints).then(chordInfoMap => {
+      for (const [mint, info] of Object.entries(chordInfoMap)) {
+        const current = lastChanceFastCache.metrics[mint] || {};
+        const merged = { ...current };
+        for (const [key, value] of Object.entries(info || {})) {
+          if (merged[key] == null && value != null && value !== "") merged[key] = value;
+        }
+        lastChanceFastCache.metrics[mint] = merged;
+        if (!lastChanceFastCache.images[mint] && info?.image_url) lastChanceFastCache.images[mint] = info.image_url;
+      }
+    }).catch(error => console.warn("KEXIUM Last Chance secondary metadata enrichment failed:", error?.message || error));
     console.info("KEXIUM Last Chance fast enrichment", {
       tokens: selected.length,
       marketData: Object.values(metrics).filter(value => Object.values(value).some(item => item != null)).length,
@@ -1186,7 +1195,7 @@ export default async function handler(req, res) {
       const refresh = refreshLastChanceFastCache(selected);
       await Promise.race([
         refresh,
-        new Promise(resolve => setTimeout(resolve, 2500))
+        new Promise(resolve => setTimeout(resolve, 3200))
       ]);
       const fastMetrics = lastChanceFastCache.metrics;
       const fastImages = lastChanceFastCache.images;
