@@ -83,6 +83,10 @@ function startShrineStreams() {
           const metadata = await response.json();
           const image = metadata.image || metadata.image_url || metadata.image_uri || null;
           const created = metadata.created_at ? toDate(metadata.created_at) : null;
+          const rawProgress = metadata.graduation_progress ?? metadata.graduationProgress ??
+            metadata.bonding_curve_progress ?? metadata.bondingCurveProgress ?? metadata.curve_progress ?? metadata.progress;
+          const parsedProgress = rawProgress == null || rawProgress === "" ? NaN : Number(rawProgress);
+          const curveProgress = Number.isFinite(parsedProgress) ? Math.max(0, Math.min(100, parsedProgress <= 1 ? parsedProgress * 100 : parsedProgress)) : null;
           await db`UPDATE pump_launches SET
             name = CASE WHEN name IS NULL OR name = '' OR name = 'Unknown token' THEN NULLIF(${metadata.name || null}, '') ELSE name END,
             symbol = CASE WHEN symbol IS NULL OR symbol = '' OR symbol = 'TOKEN' THEN NULLIF(${metadata.symbol || null}, '') ELSE symbol END,
@@ -91,7 +95,8 @@ function startShrineStreams() {
             creator = COALESCE(creator, ${metadata.creator || null}),
             pair_address = COALESCE(${metadata.graduated_pool || null}, pair_address),
             lifecycle_status = CASE WHEN ${Boolean(metadata.graduated || metadata.graduated_pool)} THEN 'graduated' ELSE lifecycle_status END,
-            graduation_progress = CASE WHEN ${Boolean(metadata.graduated || metadata.graduated_pool)} THEN 100 ELSE graduation_progress END,
+            graduation_progress = CASE WHEN ${Boolean(metadata.graduated || metadata.graduated_pool)} THEN 100
+              WHEN ${curveProgress != null} THEN ${curveProgress} ELSE graduation_progress END,
             lifecycle_checked_at = NOW(),
             metadata_checked_at = NOW(),
             updated_at = NOW()
@@ -152,7 +157,8 @@ function startShrineStreams() {
     const protocol = String(event.protocol || event.launchpad || "").toUpperCase();
     if (!(protocol.includes("PUMPFUN") || protocol.includes("BONK") || protocol.includes("STONKFUN") || protocol.includes("METEORA_DBC"))) return;
     const launchpad = launchpadFor(protocol);
-    const createdAt = toDate(event.time || event.timestamp || event.createdAt || event.created_at);
+    const createdAt = toDate(event.time || event.timestamp || event.createdAt || event.created_at ||
+      event.blockTime || event.block_time || event.blockTimestamp || event.block_timestamp);
     const name = event.name || event.tokenName || "Unknown token";
     const symbol = event.symbol || event.ticker || "TOKEN";
     const uri = event.uri || event.metadata_uri || event.metadataUri || null;
