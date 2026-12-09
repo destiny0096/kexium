@@ -123,7 +123,13 @@ function startShrineStreams() {
           const image = metadata.image || metadata.image_url || metadata.image_uri || null;
           const created = metadata.created_at ? toDate(metadata.created_at) : null;
           const rawProgress = metadata.graduation_progress ?? metadata.graduationProgress ??
-            metadata.bonding_curve_progress ?? metadata.bondingCurveProgress ?? metadata.curve_progress ?? metadata.progress;
+            metadata.bonding_curve_progress ?? metadata.bondingCurveProgress ?? metadata.curve_progress ??
+            metadata.curveProgress ?? metadata.progress ?? metadata.launchpad?.graduation_progress ??
+            metadata.launchpad?.progress ?? metadata.meteora?.graduation_progress ?? metadata.meteora?.progress ??
+            metadata.bonk?.graduation_progress ?? metadata.bonk?.progress ??
+            metadata.stonkfun?.graduation_progress ?? metadata.stonkfun?.progress ??
+            metadata.raydium?.graduation_progress ?? metadata.raydium?.progress ??
+            metadata.bonding_curve?.progress ?? metadata.curve?.progress ?? metadata.graduation?.progress;
           const parsedProgress = rawProgress == null || rawProgress === "" ? NaN : Number(rawProgress);
           const pumpRealTokens = metadata.pumpfun?.real_token_reserves == null ? NaN :
             Number(metadata.pumpfun.real_token_reserves) / Math.pow(10, Number(metadata.decimals || 6));
