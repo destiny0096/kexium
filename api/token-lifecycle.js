@@ -83,15 +83,15 @@ async function fetchLifecycleFeeds(category) {
     const now = Math.floor(Date.now() / 1000);
     if (category === "last") {
       if (!lifecycleDb) throw new Error("KEXIUM database is unavailable for the active-token feed");
-      // Keep the feed populated from Shrine's live launch/migration records.
-      // The PumpData launches endpoint is not a reliable source of per-token
-      // bonding-curve progress, so do not filter all tokens out on missing data.
+      // Last Chance is intentionally Pump.fun-only for now. Its graduation
+      // percentage comes from Pump.fun curve data; other launchpads stay out
+      // until their own graduation metrics can be verified.
       const rows = await lifecycleDb`SELECT mint, name, symbol, image_url, metadata_uri,
           created_at, graduated_at, graduation_progress, lifecycle_status,
           market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd,
           source, pair_address, token_supply, launchpad_name AS launchpad
         FROM pump_launches
-        WHERE source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab','bags','believe','jupiter-studio','moonshot','boop')
+        WHERE source = 'pumpfun'
           AND graduated_at IS NULL
           AND lifecycle_status IS DISTINCT FROM 'graduated'
           AND (graduation_progress IS NULL OR graduation_progress < 100)
