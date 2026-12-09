@@ -590,6 +590,64 @@ async function fetchGeckoGraduatedMetrics(rows) {
   return output;
 }
 
+
+const geckoLastCache = { at: 0, value: {} };
+let geckoLastInFlight = null;
+let geckoLastRateLimitedUntil = 0;
+async function fetchGeckoLastMetrics(rows) {
+  if (Date.now() - geckoLastCache.at < 90000) return geckoLastCache.value;
+  if (Date.now() < geckoLastRateLimitedUntil) return geckoLastCache.value;
+  if (geckoLastInFlight) return geckoLastInFlight;
+  const mints = [...new Set(rows.map(row => row.mint || row.token_mint).filter(Boolean))].slice(0, 30);
+  if (!mints.length) return {};
+  geckoLastInFlight = (async () => {
+    const headers = { accept: "application/json;version=20230302" };
+    const base = "https://api.geckoterminal.com/api/v2/networks/solana/tokens/multi/";
+    const requests = await Promise.allSettled([
+      fetch(base + mints.map(encodeURIComponent).join(","), { headers, cache: "no-store", signal: AbortSignal.timeout(6000) }),
+      fetch(base + mints.map(encodeURIComponent).join(",") + "/info", { headers, cache: "no-store", signal: AbortSignal.timeout(6000) })
+    ]);
+    const output = {};
+    for (const result of requests) {
+      if (result.status !== "fulfilled") continue;
+      const response = result.value;
+      if (response.status === 429) {
+        geckoLastRateLimitedUntil = Date.now() + 120000;
+        console.warn("KEXIUM Final Stretch GeckoTerminal rate-limited; cooling down for 120 seconds");
+        continue;
+      }
+      if (!response.ok) continue;
+      let payload;
+      try { payload = await response.json(); } catch { continue; }
+      for (const item of (Array.isArray(payload?.data) ? payload.data : [])) {
+        const attr = item?.attributes || {};
+        const mint = attr.address || String(item?.id || "").replace(/^solana_/, "");
+        if (!mint) continue;
+        const current = output[mint] || {};
+        const volume = attr.volume_usd || {};
+        const image = attr.image_url || attr.image?.large || attr.image?.small || attr.image?.thumb;
+        output[mint] = {
+          ...current,
+          name: attr.name || current.name || null,
+          symbol: attr.symbol || current.symbol || null,
+          image_url: normalizeImageUrl(image || current.image_url),
+          price_usd: attr.price_usd == null ? current.price_usd ?? null : Number(attr.price_usd),
+          market_cap_usd: attr.market_cap_usd == null ? current.market_cap_usd ?? null : Number(attr.market_cap_usd),
+          fdv_usd: attr.fdv_usd == null ? current.fdv_usd ?? null : Number(attr.fdv_usd),
+          liquidity_usd: attr.total_reserve_in_usd == null ? current.liquidity_usd ?? null : Number(attr.total_reserve_in_usd),
+          volume_24h_usd: volume.h24 == null ? current.volume_24h_usd ?? null : Number(volume.h24)
+        };
+      }
+    }
+    geckoLastCache.at = Date.now();
+    geckoLastCache.value = output;
+    console.info("KEXIUM Final Stretch GeckoTerminal metadata/market enrichment", { requested: mints.length, enriched: Object.keys(output).length });
+    return output;
+  })();
+  try { return await geckoLastInFlight; }
+  finally { geckoLastInFlight = null; }
+}
+
 function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails = {}) {
   const mint = row.mint || row.token_mint;
   const market = metrics[mint] || {};
@@ -691,7 +749,7 @@ export default async function handler(req, res) {
     const [jupiterResult, pumpResult, geckoResult, dexResult] = await Promise.allSettled([
       Promise.resolve({}),
       fetchPumpDataPrices(mints),
-      category === "graduated" ? fetchGeckoGraduatedMetrics(selected) : Promise.resolve({}),
+      category === "graduated" ? fetchGeckoGraduatedMetrics(selected) : fetchGeckoLastMetrics(selected),
       category === "graduated" ? fetchDexScreenerGraduatedMetrics(mints) : Promise.resolve({})
     ]);
     const jupiterMetrics = category === "graduated" ? {} :
