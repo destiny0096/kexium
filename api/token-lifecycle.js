@@ -704,6 +704,54 @@ async function fetchGeckoLastMetrics(rows) {
   finally { geckoLastInFlight = null; }
 }
 
+const lastChanceFastCache = { at: 0, metrics: {}, images: {} };
+let lastChanceRefreshInFlight = null;
+function refreshLastChanceFastCache(rows) {
+  if (lastChanceRefreshInFlight) return lastChanceRefreshInFlight;
+  lastChanceRefreshInFlight = (async () => {
+    const selected = rows.slice(0, 30);
+    const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
+    const [pump, gecko, dex] = await Promise.allSettled([
+      fetchPumpDataPrices(mints),
+      fetchGeckoLastMetrics(selected),
+      fetchDexScreenerLastMetrics(mints)
+    ]);
+    const metrics = {};
+    for (const mint of mints) {
+      metrics[mint] = {};
+      for (const source of [
+        dex.status === "fulfilled" ? dex.value[mint] : null,
+        gecko.status === "fulfilled" ? gecko.value[mint] : null,
+        pump.status === "fulfilled" ? pump.value[mint] : null
+      ]) {
+        if (!source) continue;
+        for (const [key, value] of Object.entries(source)) {
+          if (value !== null && value !== undefined && value !== "" && metrics[mint][key] == null) metrics[mint][key] = value;
+        }
+      }
+    }
+    const images = {};
+    await Promise.all(selected.map(async row => {
+      const mint = row.mint || row.token_mint;
+      if (!mint || normalizeImageUrl(row.image_url || row.image_uri || row.image)) return;
+      const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri;
+      const image = await fetchMetadataImage(uri);
+      if (image) images[mint] = image;
+    }));
+    lastChanceFastCache.metrics = { ...lastChanceFastCache.metrics, ...metrics };
+    lastChanceFastCache.images = { ...lastChanceFastCache.images, ...images };
+    lastChanceFastCache.at = Date.now();
+    console.info("KEXIUM Last Chance background refresh", {
+      tokens: selected.length,
+      marketData: Object.keys(metrics).length,
+      images: Object.keys(images).length
+    });
+  })().catch(error => {
+    console.warn("KEXIUM Last Chance background refresh failed:", error?.message || error);
+  }).finally(() => { lastChanceRefreshInFlight = null; });
+  return lastChanceRefreshInFlight;
+}
+
 function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails = {}) {
   const mint = row.mint || row.token_mint;
   const market = metrics[mint] || {};
@@ -796,6 +844,22 @@ export default async function handler(req, res) {
       sourceRows = [...merged.values()].sort((a,b) => timestampValue(b.graduated_at || b.graduatedAt || b.created_at) - timestampValue(a.graduated_at || a.graduatedAt || a.created_at));
     }
     const selected = sourceRows.slice(0, limit);
+    if (category === "last") {
+      // Return the live database rows immediately. Market data and missing
+      // metadata images refresh off the request path so cards never wait on
+      // multiple upstream APIs before appearing.
+      void refreshLastChanceFastCache(selected);
+      const fastMetrics = lastChanceFastCache.metrics;
+      const fastImages = lastChanceFastCache.images;
+      const items = selected.map(row => normalizeItem(row, "last", fastMetrics, fastImages, {}));
+      return res.status(200).json({
+        success: true,
+        category: "last",
+        source: "shrine-live-launch-feed",
+        data_as_of: new Date().toISOString(),
+        items
+      });
+    }
     const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
     // Graduated tokens use persisted Shrine migration records, PumpData prices,
     // GeckoTerminal pool metrics, and batched DexScreener token-pair data.
