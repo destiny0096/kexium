@@ -831,28 +831,47 @@ async function fetchShrineTokenInfo(mint) {
   const request = (async () => {
     try {
       const response = await fetch("https://sol.shrine.trade/api/token-info?mint=" + encodeURIComponent(mint), {
-        headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(3500)
+        headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(6000)
       });
       if (!response.ok) return cached?.value || null;
-      const item = await response.json();
+      const payload = await response.json();
+      // Shrine has returned token data in both flat and wrapped response shapes.
+      // Normalize the wrapper first; otherwise valid nested images/progress are
+      // silently discarded and the UI can only show partial launch-event fields.
+      const item = payload?.token || payload?.data?.token || payload?.data ||
+        payload?.result?.token || payload?.result || payload;
+      const metadata = item?.metadata || item?.tokenMetadata || item?.token_metadata || {};
+      const launchpad = item?.launchpad && typeof item.launchpad === "object" ? item.launchpad : {};
+      const bonding = item?.bonding_curve || item?.bondingCurve || item?.curve || {};
       const rawProgress = item.graduation_progress ?? item.graduationProgress ??
         item.bonding_curve_progress ?? item.bondingCurveProgress ?? item.curve_progress ??
-        item.curveProgress ?? item.progress ?? item.launchpad?.graduation_progress ??
-        item.launchpad?.progress ?? item.meteora?.graduation_progress ?? item.meteora?.progress ??
-        item.bonk?.graduation_progress ?? item.bonk?.progress ?? item.stonkfun?.graduation_progress ??
-        item.stonkfun?.progress ?? item.raydium?.graduation_progress ?? item.raydium?.progress;
+        item.curveProgress ?? item.progress ?? launchpad.graduation_progress ??
+        launchpad.graduationProgress ?? launchpad.progress ?? item.meteora?.graduation_progress ??
+        item.meteora?.progress ?? item.bonk?.graduation_progress ?? item.bonk?.progress ??
+        item.stonkfun?.graduation_progress ?? item.stonkfun?.progress ??
+        item.raydium?.graduation_progress ?? item.raydium?.progress ??
+        bonding.graduation_progress ?? bonding.progress ?? bonding.completion;
       const parsedProgress = rawProgress == null || rawProgress === "" ? NaN : Number(rawProgress);
+      const imageValue = item.image || item.image_url || item.imageUrl || item.image_uri ||
+        item.imageUri || item.icon || item.logo || metadata.image || metadata.image_url ||
+        metadata.imageUri || metadata.image_uri || metadata.properties?.image ||
+        item.extensions?.image || null;
       const value = {
-        name: item.name || null,
-        symbol: item.symbol || null,
-        image_url: normalizeImageUrl(item.image || item.image_url || item.imageUrl || item.icon || item.logo || null),
-        created_at: asTimestamp(item.created_at || item.createdAt || item.timestamp),
-        price_usd: item.priceUSD ?? item.price_usd ?? null,
-        market_cap_usd: item.marketCapUSD ?? item.market_cap_usd ?? null,
+        name: item.name || metadata.name || null,
+        symbol: item.symbol || metadata.symbol || null,
+        image_url: normalizeImageUrl(typeof imageValue === "string" ? imageValue :
+          (imageValue?.uri || imageValue?.url || imageValue?.src || null)),
+        metadata_uri: item.metadata_uri || item.metadataUri || item.uri || metadata.uri || null,
+        created_at: asTimestamp(item.created_at || item.createdAt || item.timestamp || item.firstSeen),
+        price_usd: item.priceUSD ?? item.price_usd ?? item.priceUsd ?? null,
+        market_cap_usd: item.marketCapUSD ?? item.market_cap_usd ?? item.marketCapUsd ?? null,
+        liquidity_usd: item.liquidityUSD ?? item.liquidity_usd ?? item.liquidityUsd ?? null,
+        volume_24h_usd: item.volume24hUSD ?? item.volume_24h_usd ?? item.volume24hUsd ?? null,
         graduation_progress: Number.isFinite(parsedProgress)
           ? Math.max(0, Math.min(100, parsedProgress <= 1 ? parsedProgress * 100 : parsedProgress)) : null,
-        launchpad: item.launchpad || item.protocol || null,
-        pair_address: item.pool || item.pair || null
+        launchpad: typeof item.launchpad === "string" ? item.launchpad :
+          (item.protocol || launchpad.name || launchpad.protocol || null),
+        pair_address: item.pool || item.pair || item.pair_address || null
       };
       shrineTokenInfoCache.set(mint, { at: Date.now(), value });
       return value;
@@ -923,7 +942,7 @@ function refreshLastChanceFastCache(rows) {
     const selected = rows.slice(0, 30);
     const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
     const pumpMints = selected.filter(row => String(row.source || "").toLowerCase().includes("pump") || String(row.mint || "").endsWith("pump"))
-      .map(row => row.mint || row.token_mint).filter(Boolean).slice(0, 12);
+      .map(row => row.mint || row.token_mint).filter(Boolean).slice(0, 30);
 
     // Fast market sources are the critical path. Do not let Shrine's paced,
     // one-token-at-a-time metadata endpoint hold back prices or images.
@@ -963,7 +982,8 @@ function refreshLastChanceFastCache(rows) {
       if (pumpCoinMap[mint]?.image_url) images[mint] = pumpCoinMap[mint].image_url;
       if (chordInfoMap[mint]?.image_url) images[mint] = chordInfoMap[mint].image_url;
       if (normalizeImageUrl(row.image_url || row.image_uri || row.image) || images[mint]) return;
-      const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri;
+      const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri ||
+        chordInfoMap[mint]?.metadata_uri || pumpCoinMap[mint]?.metadata_uri;
       const image = await fetchMetadataImage(uri);
       if (image) images[mint] = image;
     }));
@@ -983,8 +1003,8 @@ function refreshLastChanceFastCache(rows) {
       const shrineImages = {};
       for (const [mint, info] of Object.entries(shrineInfoMap)) {
         shrineMetrics[mint] = {};
-        if (info.graduation_progress != null) shrineMetrics[mint].graduation_progress = info.graduation_progress;
-        for (const key of ["name", "symbol", "price_usd", "market_cap_usd", "launchpad", "pair_address"]) {
+        for (const key of ["graduation_progress", "name", "symbol", "price_usd", "market_cap_usd",
+          "liquidity_usd", "volume_24h_usd", "launchpad", "pair_address", "metadata_uri"]) {
           if (info[key] != null && info[key] !== "") shrineMetrics[mint][key] = info[key];
         }
         if (info.image_url) shrineImages[mint] = info.image_url;
