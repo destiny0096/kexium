@@ -328,6 +328,47 @@ async function fetchMetadataImage(uri) {
   } catch { return null; }
 }
 
+
+async function fetchPumpFunCoinDetails(mint) {
+  if (!mint) return null;
+  const endpoints = [
+    "https://frontend-api-v3.pump.fun/coins/" + encodeURIComponent(mint),
+    "https://frontend-api-v2.pump.fun/coins/" + encodeURIComponent(mint)
+  ];
+  for (const url of endpoints) {
+    try {
+      const response = await fetch(url, {
+        headers: { accept: "application/json", origin: "https://pump.fun", referer: "https://pump.fun/" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(4500)
+      });
+      if (!response.ok) continue;
+      const payload = await response.json();
+      const coin = payload?.coin || payload?.data || payload;
+      if (!coin || typeof coin !== "object") continue;
+      const image = normalizeImageUrl(coin.image_uri || coin.image_url || coin.image || coin.uri_image);
+      const created = asTimestamp(coin.created_timestamp ?? coin.created_at ?? coin.createdAt ?? coin.creation_time);
+      const value = {
+        name: coin.name || null,
+        symbol: coin.symbol || null,
+        image_url: image,
+        metadata_uri: coin.metadata_uri || coin.metadataUri || null,
+        created_at: created,
+        market_cap_usd: coin.usd_market_cap ?? coin.market_cap_usd ?? null,
+        fdv_usd: coin.fdv_usd ?? null,
+        liquidity_usd: coin.liquidity_usd ?? null,
+        volume_24h_usd: coin.volume_24h_usd ?? coin.volume_24h ?? null,
+        price_usd: coin.price_usd ?? null,
+        description: coin.description || null
+      };
+      if (Object.values(value).some(item => item !== null && item !== undefined && item !== "")) return value;
+    } catch (error) {
+      console.warn("KEXIUM Pump.fun coin metadata fallback failed:", mint, error?.message || error);
+    }
+  }
+  return null;
+}
+
 async function fetchPumpFunPageCoin(mint) {
   if (!mint) return null;
   try {
@@ -552,7 +593,7 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
   const mint = row.mint || row.token_mint;
   const market = metrics[mint] || {};
   const details = tokenDetails[mint] || {};
-  const created = asTimestamp(row.created || row.created_at || row.launch_time);
+  const created = asTimestamp(row.created || row.created_at || row.launch_time || details.created_at);
   const graduatedAt = asTimestamp(row.graduated_at || row.migrated_at || row.completed_at);
   return {
     mint,
@@ -635,13 +676,27 @@ export default async function handler(req, res) {
     const pumpMetrics = pumpResult.status === "fulfilled" ? pumpResult.value : {};
     const geckoMetrics = geckoResult.status === "fulfilled" ? geckoResult.value : {};
     const dexMetrics = dexResult.status === "fulfilled" ? dexResult.value : {};
+    const pumpCoinDetails = {};
+    if (category === "last") {
+      const pumpRows = selected.filter(row => row.source === "pumpfun" && (row.mint || row.token_mint)).slice(0, 15);
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < pumpRows.length) {
+          const row = pumpRows[cursor++];
+          const mint = row.mint || row.token_mint;
+          const detail = await fetchPumpFunCoinDetails(mint);
+          if (detail) pumpCoinDetails[mint] = detail;
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, pumpRows.length) }, worker));
+    }
     const metrics = {};
     for (const mint of mints) {
       metrics[mint] = {};
-      for (const source of [pumpMetrics[mint], geckoMetrics[mint], dexMetrics[mint], jupiterMetrics[mint]]) {
+      for (const source of [pumpMetrics[mint], geckoMetrics[mint], dexMetrics[mint], jupiterMetrics[mint], pumpCoinDetails[mint]]) {
         if (!source) continue;
         for (const [key, value] of Object.entries(source)) {
-          if (value !== null && value !== undefined && value !== "") metrics[mint][key] = value;
+          if (value !== null && value !== undefined && value !== "" && metrics[mint][key] == null) metrics[mint][key] = value;
         }
       }
     }
@@ -655,10 +710,12 @@ export default async function handler(req, res) {
       if (!mint) continue;
       const market = metrics[mint] || {};
       tokenDetails[mint] = {
-        name: market.name || row.name || null,
-        symbol: market.symbol || row.symbol || null,
-        image_url: normalizeImageUrl(market.image_url || row.image_url || row.image_uri || row.image),
-        metadata_uri: row.uri || row.metadata_uri || row.metadataUri || row.token_uri || null
+        name: market.name || pumpCoinDetails[mint]?.name || row.name || null,
+        symbol: market.symbol || pumpCoinDetails[mint]?.symbol || row.symbol || null,
+        image_url: normalizeImageUrl(market.image_url || pumpCoinDetails[mint]?.image_url || row.image_url || row.image_uri || row.image),
+        metadata_uri: row.uri || row.metadata_uri || row.metadataUri || row.token_uri || pumpCoinDetails[mint]?.metadata_uri || null,
+        created_at: pumpCoinDetails[mint]?.created_at || null,
+        description: pumpCoinDetails[mint]?.description || null
       };
     }
     const pageCandidates = enrichRows.filter(row => {
