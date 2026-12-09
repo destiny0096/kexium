@@ -86,12 +86,18 @@ function startShrineStreams() {
           const rawProgress = metadata.graduation_progress ?? metadata.graduationProgress ??
             metadata.bonding_curve_progress ?? metadata.bondingCurveProgress ?? metadata.curve_progress ?? metadata.progress;
           const parsedProgress = rawProgress == null || rawProgress === "" ? NaN : Number(rawProgress);
-          const curveProgress = Number.isFinite(parsedProgress) ? Math.max(0, Math.min(100, parsedProgress <= 1 ? parsedProgress * 100 : parsedProgress)) : null;
+          const pumpRealTokens = metadata.pumpfun?.real_token_reserves == null ? NaN :
+            Number(metadata.pumpfun.real_token_reserves) / Math.pow(10, Number(metadata.decimals || 6));
+          const pumpProgress = Number.isFinite(pumpRealTokens) ? 100 * (1 - pumpRealTokens / 793100000) : null;
+          const curveProgress = Number.isFinite(parsedProgress)
+            ? Math.max(0, Math.min(100, parsedProgress <= 1 ? parsedProgress * 100 : parsedProgress))
+            : (pumpProgress == null ? null : Math.max(0, Math.min(100, pumpProgress)));
           await db`UPDATE pump_launches SET
             name = CASE WHEN name IS NULL OR name = '' OR name = 'Unknown token' THEN NULLIF(${metadata.name || null}, '') ELSE name END,
             symbol = CASE WHEN symbol IS NULL OR symbol = '' OR symbol = 'TOKEN' THEN NULLIF(${metadata.symbol || null}, '') ELSE symbol END,
             metadata_uri = COALESCE(NULLIF(metadata_uri, ''), NULLIF(${metadata.uri || null}, '')),
             image_url = COALESCE(NULLIF(image_url, ''), NULLIF(${image || null}, '')),
+            created_at = COALESCE(${created?.toISOString() || null}, created_at),
             creator = COALESCE(creator, ${metadata.creator || null}),
             pair_address = COALESCE(${metadata.graduated_pool || null}, pair_address),
             lifecycle_status = CASE WHEN ${Boolean(metadata.graduated || metadata.graduated_pool)} THEN 'graduated' ELSE lifecycle_status END,
