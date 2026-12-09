@@ -42,6 +42,12 @@ function startShrineStreams() {
   const launchpadFor = (protocol, hint = "") => {
     const value = String(protocol || "").toUpperCase();
     const brand = String(hint || "").toUpperCase();
+    const named = value + " " + brand;
+    if (named.includes("BAGS")) return { source: "bags", label: "Bags" };
+    if (named.includes("BELIEVE")) return { source: "believe", label: "Believe" };
+    if (named.includes("JUPITER")) return { source: "jupiter-studio", label: "Jupiter Studio" };
+    if (named.includes("MOON")) return { source: "moonshot", label: "Moonshot" };
+    if (named.includes("BOOP")) return { source: "boop", label: "Boop" };
     if (value.includes("METEORA")) {
       if (brand.includes("BAGS")) return { source: "bags", label: "Bags" };
       if (brand.includes("BELIEVE")) return { source: "believe", label: "Believe" };
@@ -185,7 +191,7 @@ function startShrineStreams() {
     try {
       await schemaReady;
       const rows = await db`SELECT mint FROM pump_launches
-        WHERE source IN ('meteora-dbc','bonk','stonkfun','raydium-launchlab')
+        WHERE source IN ('meteora-dbc','bonk','stonkfun','raydium-launchlab','bags','believe','jupiter-studio','moonshot','boop')
         AND lifecycle_status IS DISTINCT FROM 'graduated'
         AND (lifecycle_checked_at IS NULL OR lifecycle_checked_at < NOW() - INTERVAL '10 minutes')
         ORDER BY lifecycle_checked_at ASC NULLS FIRST, created_at DESC LIMIT 250`;
@@ -203,9 +209,9 @@ function startShrineStreams() {
     // Keep this feed limited to actual launchpad launches. Plain AMM pool
     // creations (PumpSwap/Raydium/Orca) are not new token launches.
     socket.emit("subscribe_new_tokens", {
-      protocols: ["PUMPFUN", "METEORA", "BONK", "STONKFUN", "RAYDIUM_LAUNCHLAB"]
+      protocols: ["PUMPFUN", "METEORA", "BONK", "STONKFUN", "RAYDIUM_LAUNCHLAB", "BAGS", "BELIEVE", "JUPITER", "MOONSHOT", "BOOP"]
     }, ack => console.info("KEXIUM Shrine new-token subscription", ack || { status: "sent" }));
-    socket.emit("subscribe_migrations", { protocols: ["PUMPFUN", "METEORA", "BONK", "STONKFUN", "RAYDIUM_LAUNCHLAB"] },
+    socket.emit("subscribe_migrations", { protocols: ["PUMPFUN", "METEORA", "BONK", "STONKFUN", "RAYDIUM_LAUNCHLAB", "BAGS", "BELIEVE", "JUPITER", "MOONSHOT", "BOOP"] },
       ack => console.info("KEXIUM Shrine migration subscription", ack || { status: "sent" }));
     void (async () => {
       try {
