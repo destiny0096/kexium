@@ -58,17 +58,7 @@ function startShrineStreams() {
   const subscribedLastChanceMints = new Set();
   const lastChancePoolToMint = new Map();
   const subscribeLastChanceMint = (mint, pool = null) => {
-    if (!mint || subscribedLastChanceMints.has(mint)) return;
-    if (subscribedLastChanceMints.size >= 30) {
-      const oldest = subscribedLastChanceMints.values().next().value;
-      if (oldest) {
-        socket.emit("unsubscribe", { mint: oldest });
-        subscribedLastChanceMints.delete(oldest);
-        for (const [poolAddress, tokenMint] of lastChancePoolToMint) {
-          if (tokenMint === oldest) lastChancePoolToMint.delete(poolAddress);
-        }
-      }
-    }
+    if (!mint || subscribedLastChanceMints.has(mint) || subscribedLastChanceMints.size >= 45) return;
     subscribedLastChanceMints.add(mint);
     if (pool) lastChancePoolToMint.set(pool, mint);
     socket.emit("subscribe", { mint }, ack => {
