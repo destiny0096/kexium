@@ -81,81 +81,28 @@ async function fetchLifecycleFeeds(category) {
   const request = (async () => {
     const now = Math.floor(Date.now() / 1000);
     if (category === "last") {
-      if (!lifecycleDb) throw new Error("KEXIUM database is unavailable for Final Stretch metadata");
-      // Axiom-style Final Stretch: only tokens with a verified bonding-curve
-      // completion level near migration belong here. PumpData supplies the
-      // live curve fraction; Shrine's database supplies saved launch metadata.
-      const [launchResult, savedRows] = await Promise.allSettled([
-        fetchJson(PUMPDATA + "/launches/since.json?t=" + (now - 7 * 86400), 3500),
-        lifecycleDb`SELECT mint, name, symbol, image_url, metadata_uri, created_at,
-            graduated_at, graduation_progress, lifecycle_status,
-            market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd,
-            source, pair_address
-          FROM pump_launches
-          WHERE graduated_at IS NULL
-            AND lifecycle_status IS DISTINCT FROM 'graduated'
-          ORDER BY lifecycle_checked_at DESC NULLS LAST, created_at DESC
-          LIMIT 1000`
-      ]);
-      const savedByMint = new Map();
-      if (savedRows.status === "fulfilled") {
-        for (const row of savedRows.value) if (row?.mint) savedByMint.set(row.mint, row);
-      }
-      const launchRows = launchResult.status === "fulfilled"
-        ? rowsFrom(launchResult.value, ["launches", "events", "items"]) : [];
-      if (launchResult.status === "rejected") {
-        console.warn("KEXIUM PumpData Final Stretch feed unavailable:", launchResult.reason?.message || launchResult.reason);
-      }
-      const byMint = new Map();
-      for (const row of launchRows) {
-        const mint = row?.mint || row?.token_mint;
-        const curve = Number(row?.curve ?? row?.bonding_curve_progress);
-        if (!mint || row.migrated_at || row.graduated_at || row.graduated === true ||
-            !Number.isFinite(curve) || curve < 0.70 || curve >= 1) continue;
-        const saved = savedByMint.get(mint) || {};
-        const rawLaunchpad = String(row.protocol || row.launchpad || row.source || saved.source || "").toLowerCase();
-        const source = rawLaunchpad.includes("meteora") ? "meteora-dbc"
-          : rawLaunchpad.includes("bonk") ? "bonk"
-          : rawLaunchpad.includes("stonk") ? "stonkfun"
-          : rawLaunchpad.includes("raydium") || rawLaunchpad.includes("launchlab") ? "raydium-launchlab"
-          : rawLaunchpad.includes("pump") ? "pumpfun" : saved.source || "pumpfun";
-        byMint.set(mint, {
-          ...saved, ...row, mint,
-          name: saved.name && saved.name !== "Unknown token" ? saved.name : row.name || row.token_name || saved.name,
-          symbol: saved.symbol && saved.symbol !== "TOKEN" ? saved.symbol : row.symbol || row.ticker || saved.symbol,
-          image_url: row.image_url || row.image || saved.image_url || null,
-          metadata_uri: row.metadata_uri || row.uri || saved.metadata_uri || null,
-          created_at: asTimestamp(row.created || row.created_at || row.launch_time || row.timestamp) || asTimestamp(saved.created_at),
-          source,
-          launchpad: row.protocol || row.launchpad || saved.source || source,
-          market_cap_usd: row.market_cap_usd ?? row.market_cap ?? saved.market_cap_usd ?? null,
-          fdv_usd: row.fdv_usd ?? row.fdv ?? saved.fdv_usd ?? null,
-          liquidity_usd: row.liquidity_usd ?? row.liquidity ?? saved.liquidity_usd ?? null,
-          volume_24h_usd: row.volume_24h_usd ?? row.volume_24h ?? saved.volume_24h_usd ?? null,
-          price_usd: row.price_usd ?? row.price ?? saved.price_usd ?? null,
-          _progress: Math.max(0, Math.min(100, curve * 100))
-        });
-      }
-      // Keep a saved-feed fallback only when Shrine itself has a real progress
-      // value. Never turn an unknown progress value into a guessed Final Stretch.
-      for (const [mint, row] of savedByMint) {
-        if (byMint.has(mint)) continue;
+      if (!lifecycleDb) throw new Error("KEXIUM database is unavailable for the active-token feed");
+      // Keep the feed populated from Shrine's live launch/migration records.
+      // The PumpData launches endpoint is not a reliable source of per-token
+      // bonding-curve progress, so do not filter all tokens out on missing data.
+      const rows = await lifecycleDb`SELECT mint, name, symbol, image_url, metadata_uri,
+          created_at, graduated_at, graduation_progress, lifecycle_status,
+          market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd,
+          source, pair_address
+        FROM pump_launches
+        WHERE source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab')
+          AND graduated_at IS NULL
+          AND lifecycle_status IS DISTINCT FROM 'graduated'
+        ORDER BY created_at DESC NULLS LAST
+        LIMIT 500`;
+      const lastChance = rows.map(row => {
         const progress = Number(row.graduation_progress);
-        if (!Number.isFinite(progress) || progress < 70 || progress >= 100) continue;
-        byMint.set(mint, { ...row, mint, _progress: progress, launchpad: row.source });
-      }
-      const lastChance = [...byMint.values()]
-        .filter(row => !row.graduated_at && row.lifecycle_status !== "graduated")
-        .sort((a, b) => b._progress - a._progress)
-        .slice(0, 500);
+        return { ...row, _progress: Number.isFinite(progress) ? Math.max(0, Math.min(100, progress)) : null };
+      });
       const result = { graduated: [], lastChance };
       feedCache.set(category, result);
       feedCacheAt.set(category, Date.now());
-      console.info("KEXIUM Final Stretch feed", {
-        count: lastChance.length,
-        pumpDataRows: launchRows.length,
-        nearGraduation: lastChance.filter(row => row._progress >= 90).length
-      });
+      console.info("KEXIUM Final Stretch active-token feed", { count: lastChance.length });
       return result;
     }
     if (category === "graduated") {
