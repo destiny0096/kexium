@@ -340,7 +340,7 @@ async function fetchPumpFunCoinDetails(mint) {
       const response = await fetch(url, {
         headers: { accept: "application/json", origin: "https://pump.fun", referer: "https://pump.fun/" },
         cache: "no-store",
-        signal: AbortSignal.timeout(4500)
+        signal: AbortSignal.timeout(2800)
       });
       if (!response.ok) continue;
       const payload = await response.json();
@@ -709,7 +709,7 @@ export default async function handler(req, res) {
           if (detail) pumpCoinDetails[mint] = detail;
         }
       };
-      await Promise.all(Array.from({ length: Math.min(3, pumpRows.length) }, worker));
+      await Promise.all(Array.from({ length: Math.min(8, pumpRows.length) }, worker));
     }
     const metrics = {};
     for (const mint of mints) {
