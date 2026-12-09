@@ -110,7 +110,8 @@ async function fetchLifecycleFeeds(category) {
       for (const row of launchRows) {
         const mint = row?.mint || row?.token_mint;
         const curve = Number(row?.curve ?? row?.bonding_curve_progress);
-        if (!mint || !Number.isFinite(curve) || curve < 0.70 || curve >= 1) continue;
+        if (!mint || row.migrated_at || row.graduated_at || row.graduated === true ||
+            !Number.isFinite(curve) || curve < 0.70 || curve >= 1) continue;
         const saved = savedByMint.get(mint) || {};
         const rawLaunchpad = String(row.protocol || row.launchpad || row.source || saved.source || "").toLowerCase();
         const source = rawLaunchpad.includes("meteora") ? "meteora-dbc"
