@@ -75,10 +75,35 @@ function asTimestamp(value) {
 
 async function fetchLifecycleFeeds(category) {
   const cached = feedCache.get(category);
-  if (cached && Date.now() - (feedCacheAt.get(category) || 0) < 45000) return cached;
+  const cacheTtl = category === "last" ? 15000 : 45000;
+  if (cached && Date.now() - (feedCacheAt.get(category) || 0) < cacheTtl) return cached;
   if (feedInFlight.has(category)) return feedInFlight.get(category);
   const request = (async () => {
     const now = Math.floor(Date.now() / 1000);
+    if (category === "last") {
+      if (!lifecycleDb) throw new Error("KEXIUM database is unavailable for the active-token feed");
+      // Last Chance is the live active-token view, not a Pump.fun-only curve feed.
+      // Shrine already records launches and migration events for supported launchpads.
+      const rows = await lifecycleDb`SELECT mint, name, symbol, image_url, metadata_uri,
+          created_at, graduated_at, graduation_progress, lifecycle_status,
+          market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd,
+          price_change_24h, source, pair_address
+        FROM pump_launches
+        WHERE source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab')
+          AND graduated_at IS NULL
+          AND lifecycle_status IS DISTINCT FROM 'graduated'
+        ORDER BY created_at DESC NULLS LAST
+        LIMIT 500`;
+      const lastChance = rows.map(row => {
+        const progress = Number(row.graduation_progress);
+        return { ...row, _progress: Number.isFinite(progress) ? Math.max(0, Math.min(100, progress)) : null };
+      });
+      const result = { graduated: [], lastChance };
+      feedCache.set(category, result);
+      feedCacheAt.set(category, Date.now());
+      console.info("KEXIUM Last Chance active-token feed", { count: lastChance.length });
+      return result;
+    }
     if (category === "graduated") {
       const pumpResult = await Promise.allSettled([
         fetchJson(PUMPDATA + "/graduations/since.json?since=" + (now - 3600))
@@ -597,9 +622,10 @@ export default async function handler(req, res) {
     // Graduated tokens use persisted Shrine migration records, PumpData prices,
     // GeckoTerminal pool metrics, and batched DexScreener token-pair data.
     // Jupiter is intentionally excluded from this category.
-    // Last Chance retains its existing Jupiter enrichment path.
+    // Last Chance uses saved Shrine metadata and one batched PumpData price request.
+    // Do not make sequential per-token Jupiter calls when opening the active feed.
     const [jupiterResult, pumpResult, geckoResult, dexResult] = await Promise.allSettled([
-      category === "graduated" ? Promise.resolve({}) : fetchJupiterTokenMetrics(mints),
+      Promise.resolve({}),
       fetchPumpDataPrices(mints),
       category === "graduated" ? fetchGeckoGraduatedMetrics(selected) : Promise.resolve({}),
       category === "graduated" ? fetchDexScreenerGraduatedMetrics(mints) : Promise.resolve({})
