@@ -699,7 +699,7 @@ export default async function handler(req, res) {
     const dexMetrics = dexResult.status === "fulfilled" ? dexResult.value : {};
     const pumpCoinDetails = {};
     if (category === "last") {
-      const pumpRows = selected.filter(row => row.source === "pumpfun" && (row.mint || row.token_mint)).slice(0, 15);
+      const pumpRows = selected.filter(row => row.source === "pumpfun" && (row.mint || row.token_mint));
       let cursor = 0;
       const worker = async () => {
         while (cursor < pumpRows.length) {
@@ -709,7 +709,13 @@ export default async function handler(req, res) {
           if (detail) pumpCoinDetails[mint] = detail;
         }
       };
-      await Promise.all(Array.from({ length: Math.min(8, pumpRows.length) }, worker));
+      await Promise.all(Array.from({ length: Math.min(10, pumpRows.length) }, worker));
+      console.info("KEXIUM Last Chance Pump.fun enrichment", {
+        selected: pumpRows.length,
+        detailsFound: Object.keys(pumpCoinDetails).length,
+        withImage: Object.values(pumpCoinDetails).filter(detail => Boolean(detail.image_url)).length,
+        withCreationTime: Object.values(pumpCoinDetails).filter(detail => Boolean(detail.created_at)).length
+      });
     }
     const metrics = {};
     for (const mint of mints) {
