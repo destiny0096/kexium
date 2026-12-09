@@ -16,7 +16,7 @@ async function fetchOtherLaunchpadGraduations() {
       launchpad_name AS launchpad
     FROM pump_launches
     WHERE lifecycle_status = 'graduated'
-      AND source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab')
+      AND source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab','bags','believe','jupiter-studio','moonshot','boop')
     ORDER BY lifecycle_checked_at DESC NULLS LAST, created_at DESC LIMIT 100`;
 }
 const feedCache = new Map();
@@ -91,7 +91,7 @@ async function fetchLifecycleFeeds(category) {
           market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd,
           source, pair_address, token_supply, launchpad_name AS launchpad
         FROM pump_launches
-        WHERE source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab')
+        WHERE source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab','bags','believe','jupiter-studio','moonshot','boop')
           AND graduated_at IS NULL
           AND lifecycle_status IS DISTINCT FROM 'graduated'
           AND (graduation_progress IS NULL OR graduation_progress < 100)
@@ -1116,10 +1116,15 @@ export default async function handler(req, res) {
     }
     const selected = sourceRows.slice(0, limit);
     if (category === "last") {
-      // Return the live database rows immediately. Market data and missing
-      // metadata images refresh off the request path so cards never wait on
-      // multiple upstream APIs before appearing.
-      void refreshLastChanceFastCache(selected);
+      // Give the fast, independent providers a short first-response window.
+      // Previously the endpoint always returned before enrichment, so new cards
+      // repeatedly rendered with blank metrics/images while the cache warmed.
+      // Shrine's paced metadata worker remains detached and never blocks this.
+      const refresh = refreshLastChanceFastCache(selected);
+      await Promise.race([
+        refresh,
+        new Promise(resolve => setTimeout(resolve, 6500))
+      ]);
       const fastMetrics = lastChanceFastCache.metrics;
       const fastImages = lastChanceFastCache.images;
       const items = selected.map(row => normalizeItem(row, "last", fastMetrics, fastImages, {}));
