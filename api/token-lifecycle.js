@@ -96,13 +96,14 @@ async function fetchLifecycleFeeds(category) {
         ORDER BY created_at DESC NULLS LAST
         LIMIT 500`;
       const lastChance = rows.map(row => {
-        const progress = Number(row.graduation_progress);
+        const rawProgress = row.graduation_progress;
+        const progress = rawProgress == null || rawProgress === '' ? NaN : Number(rawProgress);
         return { ...row, _progress: Number.isFinite(progress) ? Math.max(0, Math.min(100, progress)) : null };
       });
       const result = { graduated: [], lastChance };
       feedCache.set(category, result);
       feedCacheAt.set(category, Date.now());
-      console.info("KEXIUM Final Stretch active-token feed", { count: lastChance.length });
+      console.info("KEXIUM Last Chance active-token feed", { count: lastChance.length });
       return result;
     }
     if (category === "graduated") {
@@ -591,6 +592,61 @@ async function fetchGeckoGraduatedMetrics(rows) {
 }
 
 
+const dexLastCache = { at: 0, value: {} };
+let dexLastInFlight = null;
+async function fetchDexScreenerLastMetrics(mints) {
+  if (Date.now() - dexLastCache.at < 60000) return dexLastCache.value;
+  if (dexLastInFlight) return dexLastInFlight;
+  const unique = [...new Set(mints.filter(Boolean))].slice(0, 30);
+  if (!unique.length) return {};
+  dexLastInFlight = (async () => {
+    try {
+      const response = await fetch(
+        "https://api.dexscreener.com/tokens/v1/solana/" + unique.map(encodeURIComponent).join(","),
+        { headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(6500) }
+      );
+      if (!response.ok) {
+        console.warn("KEXIUM Last Chance DexScreener batch lookup HTTP", response.status);
+        return dexLastCache.value;
+      }
+      const pairs = await response.json();
+      const output = {};
+      if (!Array.isArray(pairs)) return dexLastCache.value;
+      for (const pair of pairs) {
+        const mint = pair?.baseToken?.address;
+        if (!mint || !unique.includes(mint)) continue;
+        const liquidity = Number(pair.liquidity?.usd || 0);
+        const prior = output[mint];
+        if (prior && Number(prior._liquidity_rank || 0) >= liquidity) continue;
+        output[mint] = {
+          name: pair.baseToken?.name || null,
+          symbol: pair.baseToken?.symbol || null,
+          price_usd: pair.priceUsd == null ? null : Number(pair.priceUsd),
+          market_cap_usd: pair.marketCap ?? null,
+          fdv_usd: pair.fdv ?? null,
+          liquidity_usd: pair.liquidity?.usd ?? null,
+          volume_24h_usd: pair.volume?.h24 ?? null,
+          price_change_24h: pair.priceChange?.h24 ?? null,
+          image_url: normalizeImageUrl(pair.info?.imageUrl || pair.info?.header || null),
+          dex_id: pair.dexId || null,
+          pair_address: pair.pairAddress || null,
+          _liquidity_rank: liquidity
+        };
+      }
+      for (const value of Object.values(output)) delete value._liquidity_rank;
+      dexLastCache.at = Date.now();
+      dexLastCache.value = output;
+      console.info("KEXIUM Last Chance DexScreener batch enrichment", { requested: unique.length, enriched: Object.keys(output).length });
+      return output;
+    } catch (error) {
+      console.warn("KEXIUM Last Chance DexScreener batch lookup failed:", error?.message || error);
+      return dexLastCache.value;
+    }
+  })();
+  try { return await dexLastInFlight; }
+  finally { dexLastInFlight = null; }
+}
+
 const geckoLastCache = { at: 0, value: {} };
 let geckoLastInFlight = null;
 let geckoLastRateLimitedUntil = 0;
@@ -613,7 +669,7 @@ async function fetchGeckoLastMetrics(rows) {
       const response = result.value;
       if (response.status === 429) {
         geckoLastRateLimitedUntil = Date.now() + 120000;
-        console.warn("KEXIUM Final Stretch GeckoTerminal rate-limited; cooling down for 120 seconds");
+        console.warn("KEXIUM Last Chance GeckoTerminal rate-limited; cooling down for 120 seconds");
         continue;
       }
       if (!response.ok) continue;
@@ -641,7 +697,7 @@ async function fetchGeckoLastMetrics(rows) {
     }
     geckoLastCache.at = Date.now();
     geckoLastCache.value = output;
-    console.info("KEXIUM Final Stretch GeckoTerminal metadata/market enrichment", { requested: mints.length, enriched: Object.keys(output).length });
+    console.info("KEXIUM Last Chance GeckoTerminal metadata/market enrichment", { requested: mints.length, enriched: Object.keys(output).length });
     return output;
   })();
   try { return await geckoLastInFlight; }
@@ -750,21 +806,21 @@ export default async function handler(req, res) {
       Promise.resolve({}),
       fetchPumpDataPrices(mints),
       category === "graduated" ? fetchGeckoGraduatedMetrics(selected) : fetchGeckoLastMetrics(selected),
-      category === "graduated" ? fetchDexScreenerGraduatedMetrics(mints) : Promise.resolve({})
+      category === "graduated" ? fetchDexScreenerGraduatedMetrics(mints) : fetchDexScreenerLastMetrics(mints)
     ]);
     const jupiterMetrics = category === "graduated" ? {} :
       (jupiterResult.status === "fulfilled" ? jupiterResult.value : {});
     const pumpMetrics = pumpResult.status === "fulfilled" ? pumpResult.value : {};
     const geckoMetrics = geckoResult.status === "fulfilled" ? geckoResult.value : {};
     const dexMetrics = dexResult.status === "fulfilled" ? dexResult.value : {};
-    // Final Stretch cards use already-saved Shrine metadata and PumpData's
+    // Last Chance cards use already-saved Shrine metadata and PumpData's
     // live curve/price data. Avoid blocked Pump.fun page lookups and rate-limited
     // per-token pair requests in the critical response path.
     const pumpCoinDetails = {};
     const metrics = {};
     for (const mint of mints) {
       metrics[mint] = {};
-      for (const source of [pumpMetrics[mint], geckoMetrics[mint], dexMetrics[mint], jupiterMetrics[mint], pumpCoinDetails[mint]]) {
+      for (const source of (category === "last" ? [dexMetrics[mint], geckoMetrics[mint], pumpMetrics[mint], jupiterMetrics[mint], pumpCoinDetails[mint]] : [pumpMetrics[mint], geckoMetrics[mint], dexMetrics[mint], jupiterMetrics[mint], pumpCoinDetails[mint]])) {
         if (!source) continue;
         for (const [key, value] of Object.entries(source)) {
           if (value !== null && value !== undefined && value !== "" && metrics[mint][key] == null) metrics[mint][key] = value;
