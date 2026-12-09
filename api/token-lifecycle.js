@@ -570,7 +570,7 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
       if (raw.includes("stonk")) return "StonkFun";
       if (raw.includes("launchlab") || raw.includes("raydium")) return "Raydium LaunchLab";
       if (raw.includes("pump")) return "Pump.fun";
-      return row.launchpad || market.launchpad || (category === "graduated" ? "Solana launchpad" : null);
+      return row.launchpad || market.launchpad || (raw.includes("met-dbc") || raw.includes("meteora") ? "Meteora DBC" : raw.includes("bonk") ? "Bonk" : raw.includes("stonk") ? "StonkFun" : raw.includes("launchlab") || raw.includes("raydium") ? "Raydium LaunchLab" : raw.includes("pump") ? "Pump.fun" : "Solana launchpad");
     })(),
     source: row.source || null,
     graduated_pool_address: row.graduated_pool_address || null,
@@ -628,7 +628,7 @@ export default async function handler(req, res) {
       Promise.resolve({}),
       fetchPumpDataPrices(mints),
       category === "graduated" ? fetchGeckoGraduatedMetrics(selected) : Promise.resolve({}),
-      category === "graduated" ? fetchDexScreenerGraduatedMetrics(mints) : Promise.resolve({})
+      category === "graduated" || category === "last" ? fetchDexScreenerGraduatedMetrics(mints) : Promise.resolve({})
     ]);
     const jupiterMetrics = category === "graduated" ? {} :
       (jupiterResult.status === "fulfilled" ? jupiterResult.value : {});
