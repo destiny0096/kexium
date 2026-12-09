@@ -55,6 +55,16 @@ function startShrineStreams() {
 
   const shrineMetadataQueue = [];
   const shrineMetadataQueued = new Set();
+  const subscribedLastChanceMints = new Set();
+  const lastChancePoolToMint = new Map();
+  const subscribeLastChanceMint = (mint, pool = null) => {
+    if (!mint || subscribedLastChanceMints.has(mint) || subscribedLastChanceMints.size >= 30) return;
+    subscribedLastChanceMints.add(mint);
+    if (pool) lastChancePoolToMint.set(pool, mint);
+    socket.emit("subscribe", { mint }, ack => {
+      if (ack?.error) console.warn("KEXIUM Last Chance price subscription rejected", { mint, error: ack.error });
+    });
+  };
   let shrineMetadataWorkerRunning = false;
   const enqueueShrineMetadata = (mint, priority = false) => {
     if (!mint || shrineMetadataQueued.has(mint) || shrineMetadataQueue.length >= 300) return;
@@ -152,6 +162,38 @@ function startShrineStreams() {
     }, ack => console.info("KEXIUM Shrine new-token subscription", ack || { status: "sent" }));
     socket.emit("subscribe_migrations", { protocols: ["PUMPFUN", "METEORA", "BONK", "STONKFUN", "RAYDIUM_LAUNCHLAB"] },
       ack => console.info("KEXIUM Shrine migration subscription", ack || { status: "sent" }));
+    void (async () => {
+      try {
+        await schemaReady;
+        const active = await db`SELECT mint, pair_address FROM pump_launches
+          WHERE graduated_at IS NULL AND lifecycle_status IS DISTINCT FROM 'graduated'
+          AND source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab')
+          ORDER BY created_at DESC NULLS LAST LIMIT 30`;
+        active.forEach(row => subscribeLastChanceMint(row.mint, row.pair_address));
+        console.info("KEXIUM Last Chance live price subscriptions", { count: subscribedLastChanceMints.size });
+      } catch (error) {
+        console.warn("KEXIUM Last Chance subscription seed failed:", error?.message || error);
+      }
+    })();
+  });
+
+  socket.on("token_update", update => {
+    const mint = update?.mint || update?.tokenMint || update?.address || lastChancePoolToMint.get(update?.pool);
+    if (!mint || !subscribedLastChanceMints.has(mint)) return;
+    const numeric = value => value == null || value === "" || !Number.isFinite(Number(value)) ? null : Number(value);
+    const price = numeric(update.priceUSD ?? update.price_usd);
+    const marketCap = numeric(update.marketCapUSD ?? update.market_cap_usd);
+    const fdv = numeric(update.fdvUSD ?? update.fdv_usd);
+    const liquidity = numeric(update.liquidityUSD ?? update.liquidity_usd);
+    const volume = numeric(update.volume24hUSD ?? update.volume_24h_usd);
+    void db`UPDATE pump_launches SET
+      price_usd = COALESCE(${price}, price_usd),
+      market_cap_usd = COALESCE(${marketCap}, market_cap_usd),
+      fdv_usd = COALESCE(${fdv}, fdv_usd),
+      liquidity_usd = COALESCE(${liquidity}, liquidity_usd),
+      volume_24h_usd = COALESCE(${volume}, volume_24h_usd),
+      updated_at = NOW()
+      WHERE mint = ${mint}`.catch(error => console.warn("KEXIUM Last Chance live price write failed:", error?.message || error));
   });
   socket.on("connect_error", error => console.warn("KEXIUM Shrine connection error:", error?.message || error));
   socket.on("disconnect", reason => console.warn("KEXIUM Shrine disconnected:", reason));
@@ -187,6 +229,7 @@ function startShrineStreams() {
           updated_at = NOW()`;
       // The free Shrine metadata endpoint is limited to one request per second.
       // Put every fresh launch at the front so the newest visible cards are enriched first.
+      subscribeLastChanceMint(mint, pool);
       enqueueShrineMetadata(mint, true);
       console.info("KEXIUM Shrine new token stored", { mint, launchpad: launchpad.label });
     } catch (error) {
