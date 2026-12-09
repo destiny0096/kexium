@@ -825,7 +825,7 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
   // Prefer the launchpad's authoritative creation timestamp over the time Shrine
   // first observed or re-emitted the token. This avoids showing every feed refresh
   // as if the token had just launched.
-  const created = asTimestamp(details.created_at || row.created || row.created_at || row.launch_time);
+  const created = asTimestamp(details.created_at || row.created || row.created_at || row.launch_time || market.created_at);
   const graduatedAt = asTimestamp(row.graduated_at || row.migrated_at || row.completed_at);
   return {
     mint,
@@ -847,7 +847,7 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     })(),
     source: row.source || null,
     graduated_pool_address: row.graduated_pool_address || null,
-    graduation_progress: category === "graduated" ? 100 : (row._progress != null && row._progress !== "" && Number.isFinite(Number(row._progress)) ? Number(row._progress) : null),
+    graduation_progress: category === "graduated" ? 100 : ((market.graduation_progress ?? row._progress ?? row.graduation_progress) == null || !Number.isFinite(Number(market.graduation_progress ?? row._progress ?? row.graduation_progress)) ? null : Math.max(0, Math.min(100, Number(market.graduation_progress ?? row._progress ?? row.graduation_progress)))),
     market_cap_usd: market.market_cap_usd ?? row.market_cap_usd ?? row.market_cap ?? row.mc ?? details.market_cap_usd ?? null,
     fdv_usd: market.fdv_usd ?? row.fdv_usd ?? row.fdv ?? null,
     liquidity_usd: market.liquidity_usd ?? row.liquidity_usd ?? row.liquidity ?? null,
