@@ -798,7 +798,9 @@ async function fetchChordTokenInfoBatch(mints) {
       if (value) output[mint] = value;
     }
   };
-  await Promise.all(Array.from({ length: Math.min(4, mints.length) }, worker));
+  // Token lookups are independent and keyless; parallelize enough to avoid
+  // serial batches delaying the first usable market data for new launches.
+  await Promise.all(Array.from({ length: Math.min(10, mints.length) }, worker));
   return output;
 }
 
@@ -1021,11 +1023,11 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
       const value = (typeof raw === "number" || (typeof raw === "string" && raw.trim() !== "")) ? Number(raw) : NaN;
       return Number.isFinite(value) && value >= 0 && value < 100 ? value : null;
     })(),
-    market_cap_usd: marketCap,
-    fdv_usd: fdv,
-    liquidity_usd: market.liquidity_usd ?? row.liquidity_usd ?? row.liquidity ?? null,
-    volume_24h_usd: market.volume_24h_usd ?? row.volume_24h_usd ?? row.volume_24h ?? row.volume ?? null,
-    price_usd: market.price_usd ?? row.price_usd ?? row.price ?? details.price_usd ?? null,
+    market_cap_usd: Number.isFinite(marketCap) && marketCap > 0 ? marketCap : null,
+    fdv_usd: Number.isFinite(fdv) && fdv > 0 ? fdv : null,
+    liquidity_usd: (() => { const value = Number(market.liquidity_usd ?? row.liquidity_usd ?? row.liquidity); return Number.isFinite(value) && value > 0 ? value : null; })(),
+    volume_24h_usd: (() => { const value = Number(market.volume_24h_usd ?? row.volume_24h_usd ?? row.volume_24h ?? row.volume); return Number.isFinite(value) && value > 0 ? value : null; })(),
+    price_usd: (() => { const value = Number(market.price_usd ?? row.price_usd ?? row.price ?? details.price_usd); return Number.isFinite(value) && value > 0 ? value : null; })(),
     price_change_24h: market.price_change_24h ?? row.price_change_24h ?? row.price_change ?? null,
     dex_id: market.dex_id || null,
     pair_address: market.pair_address || row.graduated_pool_address || row.pair_address || null
@@ -1061,8 +1063,9 @@ export default async function handler(req, res) {
         });
       }
       sourceRows = [...uniqueRows.values()].sort((a, b) =>
-        (Number(b._progress) || 0) - (Number(a._progress) || 0) ||
-        timestampValue(b.created_at) - timestampValue(a.created_at)
+        // Last Chance is a live discovery feed: newest launches belong first.
+        timestampValue(b.created_at || b.created || b.launch_time) - timestampValue(a.created_at || a.created || a.launch_time) ||
+        (Number(b._progress) || 0) - (Number(a._progress) || 0)
       );
     }
     if (category === "graduated") {
