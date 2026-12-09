@@ -122,8 +122,8 @@ function startShrineStreams() {
             image_url = COALESCE(NULLIF(image_url, ''), NULLIF(${image || null}, '')),
             launchpad_name = CASE WHEN launchpad_name IS NULL OR launchpad_name = '' OR launchpad_name = 'Meteora DBC'
               THEN COALESCE(NULLIF(${metadata.launchpad || metadata.protocol || null}, ''), launchpad_name) ELSE launchpad_name END,
-            token_supply = COALESCE(token_supply, NULLIF(${metadata.supply ?? metadata.total_supply ?? metadata.token_supply ?? null}, '')::numeric),
-            token_decimals = COALESCE(token_decimals, NULLIF(${metadata.decimals ?? null}, '')::integer),
+            token_supply = COALESCE(token_supply, ${Number.isFinite(Number(metadata.supply ?? metadata.total_supply ?? metadata.token_supply)) && Number(metadata.supply ?? metadata.total_supply ?? metadata.token_supply) > 0 ? Number(metadata.supply ?? metadata.total_supply ?? metadata.token_supply) : null}),
+            token_decimals = COALESCE(token_decimals, ${Number.isFinite(Number(metadata.decimals)) ? Number(metadata.decimals) : null}),
             created_at = COALESCE(${created?.toISOString() || null}, created_at),
             creator = COALESCE(creator, ${metadata.creator || null}),
             pair_address = COALESCE(${metadata.graduated_pool || null}, pair_address),
