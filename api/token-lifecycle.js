@@ -826,13 +826,22 @@ async function fetchShrineTokenInfo(mint) {
       });
       if (!response.ok) return cached?.value || null;
       const item = await response.json();
+      const rawProgress = item.graduation_progress ?? item.graduationProgress ??
+        item.bonding_curve_progress ?? item.bondingCurveProgress ?? item.curve_progress ??
+        item.curveProgress ?? item.progress ?? item.launchpad?.graduation_progress ??
+        item.launchpad?.progress ?? item.meteora?.graduation_progress ?? item.meteora?.progress ??
+        item.bonk?.graduation_progress ?? item.bonk?.progress ?? item.stonkfun?.graduation_progress ??
+        item.stonkfun?.progress ?? item.raydium?.graduation_progress ?? item.raydium?.progress;
+      const parsedProgress = rawProgress == null || rawProgress === "" ? NaN : Number(rawProgress);
       const value = {
         name: item.name || null,
         symbol: item.symbol || null,
-        image_url: normalizeImageUrl(item.image || item.imageUrl || item.icon || null),
+        image_url: normalizeImageUrl(item.image || item.image_url || item.imageUrl || item.icon || item.logo || null),
         created_at: asTimestamp(item.created_at || item.createdAt || item.timestamp),
         price_usd: item.priceUSD ?? item.price_usd ?? null,
         market_cap_usd: item.marketCapUSD ?? item.market_cap_usd ?? null,
+        graduation_progress: Number.isFinite(parsedProgress)
+          ? Math.max(0, Math.min(100, parsedProgress <= 1 ? parsedProgress * 100 : parsedProgress)) : null,
         launchpad: item.launchpad || item.protocol || null,
         pair_address: item.pool || item.pair || null
       };
@@ -906,26 +915,24 @@ function refreshLastChanceFastCache(rows) {
     const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
     const pumpMints = selected.filter(row => String(row.source || "").toLowerCase().includes("pump") || String(row.mint || "").endsWith("pump"))
       .map(row => row.mint || row.token_mint).filter(Boolean).slice(0, 12);
-    const [gecko, dex, curve, pumpCoins, shrineInfo, chordInfo] = await Promise.allSettled([
+
+    // Fast market sources are the critical path. Do not let Shrine's paced,
+    // one-token-at-a-time metadata endpoint hold back prices or images.
+    const [gecko, dex, curve, pumpCoins, chordInfo] = await Promise.allSettled([
       fetchGeckoLastMetrics(selected),
       fetchDexScreenerLastMetrics(mints),
       fetchPumpDataLastProgress(),
       Promise.all(pumpMints.map(async mint => [mint, await fetchCachedPumpCoinDetails(mint)])),
-      fetchShrineTokenInfoBatch(mints.slice(0, 15)),
       fetchChordTokenInfoBatch(mints)
     ]);
     const pumpCoinMap = pumpCoins.status === "fulfilled" ? Object.fromEntries(pumpCoins.value.filter(([, value]) => value)) : {};
-    const shrineInfoMap = shrineInfo.status === "fulfilled" ? shrineInfo.value : {};
     const chordInfoMap = chordInfo.status === "fulfilled" ? chordInfo.value : {};
     const metrics = {};
     for (const mint of mints) {
       metrics[mint] = {};
-      // Chord is the primary cross-launchpad market source for Last Chance.
-      // Do not let a stale DexScreener zero overwrite a valid live Chord price.
       for (const source of [
         chordInfoMap[mint] || null,
         pumpCoinMap[mint] || null,
-        shrineInfoMap[mint] || null,
         gecko.status === "fulfilled" ? gecko.value[mint] : null,
         dex.status === "fulfilled" ? dex.value[mint] : null
       ]) {
@@ -934,20 +941,18 @@ function refreshLastChanceFastCache(rows) {
           if (value !== null && value !== undefined && value !== "" && metrics[mint][key] == null) metrics[mint][key] = value;
         }
       }
-      // Prefer Chord's supply-derived market cap over stale or mis-scaled cached values.
       if (chordInfoMap[mint]?.market_cap_usd != null) metrics[mint].market_cap_usd = chordInfoMap[mint].market_cap_usd;
       const liveProgress = curve.status === "fulfilled" ? curve.value[mint] : null;
       if (liveProgress != null) metrics[mint].graduation_progress = liveProgress;
       if (pumpCoinMap[mint]?.graduation_progress != null) metrics[mint].graduation_progress = pumpCoinMap[mint].graduation_progress;
-      if (shrineInfoMap[mint]?.graduation_progress != null) metrics[mint].graduation_progress = shrineInfoMap[mint].graduation_progress;
     }
+
     const images = {};
     await Promise.all(selected.map(async row => {
       const mint = row.mint || row.token_mint;
       if (!mint) return;
       if (pumpCoinMap[mint]?.image_url) images[mint] = pumpCoinMap[mint].image_url;
       if (chordInfoMap[mint]?.image_url) images[mint] = chordInfoMap[mint].image_url;
-      if (shrineInfoMap[mint]?.image_url) images[mint] = shrineInfoMap[mint].image_url;
       if (normalizeImageUrl(row.image_url || row.image_uri || row.image) || images[mint]) return;
       const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri;
       const image = await fetchMetadataImage(uri);
@@ -956,11 +961,38 @@ function refreshLastChanceFastCache(rows) {
     lastChanceFastCache.metrics = { ...lastChanceFastCache.metrics, ...metrics };
     lastChanceFastCache.images = { ...lastChanceFastCache.images, ...images };
     lastChanceFastCache.at = Date.now();
-    console.info("KEXIUM Last Chance background refresh", {
+    console.info("KEXIUM Last Chance fast enrichment", {
       tokens: selected.length,
-      marketData: Object.keys(metrics).length,
+      marketData: Object.values(metrics).filter(value => Object.values(value).some(item => item != null)).length,
       images: Object.keys(images).length
     });
+
+    // Shrine supplies launchpad-specific metadata/progress, but its endpoint is
+    // paced. Update the cache when each batch finishes without blocking cards.
+    void fetchShrineTokenInfoBatch(mints.slice(0, 15)).then(shrineInfoMap => {
+      const shrineMetrics = {};
+      const shrineImages = {};
+      for (const [mint, info] of Object.entries(shrineInfoMap)) {
+        shrineMetrics[mint] = {};
+        if (info.graduation_progress != null) shrineMetrics[mint].graduation_progress = info.graduation_progress;
+        for (const key of ["name", "symbol", "price_usd", "market_cap_usd", "launchpad", "pair_address"]) {
+          if (info[key] != null && info[key] !== "") shrineMetrics[mint][key] = info[key];
+        }
+        if (info.image_url) shrineImages[mint] = info.image_url;
+      }
+      lastChanceFastCache.metrics = Object.fromEntries(Object.entries({
+        ...lastChanceFastCache.metrics,
+        ...Object.fromEntries(Object.entries(shrineMetrics).map(([mint, value]) => [
+          mint, { ...(lastChanceFastCache.metrics[mint] || {}), ...value }
+        ]))
+      }));
+      lastChanceFastCache.images = { ...lastChanceFastCache.images, ...shrineImages };
+      console.info("KEXIUM Last Chance Shrine metadata enrichment", {
+        requested: Math.min(15, mints.length),
+        enriched: Object.keys(shrineInfoMap).length,
+        images: Object.keys(shrineImages).length
+      });
+    }).catch(error => console.warn("KEXIUM Last Chance Shrine metadata batch failed:", error?.message || error));
   })().catch(error => {
     console.warn("KEXIUM Last Chance background refresh failed:", error?.message || error);
   }).finally(() => { lastChanceRefreshInFlight = null; });
