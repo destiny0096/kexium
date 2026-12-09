@@ -260,15 +260,22 @@ function startShrineStreams() {
     const name = event.name || event.tokenName || "Unknown token";
     const symbol = event.symbol || event.ticker || "TOKEN";
     const uri = event.uri || event.metadata_uri || event.metadataUri || null;
+    const rawEventProgress = event.graduation_progress ?? event.graduationProgress ??
+      event.bonding_curve_progress ?? event.bondingCurveProgress ?? event.curve_progress ??
+      event.curveProgress ?? event.progress;
+    const parsedEventProgress = rawEventProgress == null || rawEventProgress === "" ? NaN : Number(rawEventProgress);
+    const eventProgress = Number.isFinite(parsedEventProgress)
+      ? Math.max(0, Math.min(100, parsedEventProgress <= 1 ? parsedEventProgress * 100 : parsedEventProgress))
+      : null;
     const creator = event.creator || event.deployer || null;
     const signature = event.tx || event.signature || event.tx_signature || null;
     const pool = event.pool || event.poolAddress || event.pool_address || null;
     try {
       await schemaReady;
       await db`INSERT INTO pump_launches
-        (mint, name, symbol, metadata_uri, creator, signature, created_at, pair_address, source, launchpad_name, token_supply, token_decimals, updated_at)
+        (mint, name, symbol, metadata_uri, creator, signature, created_at, pair_address, source, launchpad_name, graduation_progress, token_supply, token_decimals, updated_at)
         VALUES (${mint}, ${name}, ${symbol}, ${uri}, ${creator}, ${signature},
-          ${createdAt.toISOString()}, ${pool}, ${launchpad.source}, ${launchpad.label},
+          ${createdAt.toISOString()}, ${pool}, ${launchpad.source}, ${launchpad.label}, ${eventProgress},
           ${Number.isFinite(Number(event.supply)) && Number(event.supply) > 0 ? Number(event.supply) : null},
           ${Number.isFinite(Number(event.decimals)) ? Number(event.decimals) : null}, NOW())
         ON CONFLICT (mint) DO UPDATE SET
@@ -282,6 +289,7 @@ function startShrineStreams() {
           launchpad_name = COALESCE(EXCLUDED.launchpad_name, pump_launches.launchpad_name),
           token_supply = COALESCE(EXCLUDED.token_supply, pump_launches.token_supply),
           token_decimals = COALESCE(EXCLUDED.token_decimals, pump_launches.token_decimals),
+          graduation_progress = COALESCE(EXCLUDED.graduation_progress, pump_launches.graduation_progress),
           updated_at = NOW()`;
       // The free Shrine metadata endpoint is limited to one request per second.
       // Put every fresh launch at the front so the newest visible cards are enriched first.
