@@ -94,12 +94,16 @@ async function fetchLifecycleFeeds(category) {
         WHERE source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab')
           AND graduated_at IS NULL
           AND lifecycle_status IS DISTINCT FROM 'graduated'
+          AND (graduation_progress IS NULL OR graduation_progress < 100)
         ORDER BY created_at DESC NULLS LAST
         LIMIT 500`;
       const lastChance = rows.map(row => {
         const rawProgress = row.graduation_progress;
-        const progress = rawProgress == null || rawProgress === '' ? NaN : Number(rawProgress);
-        return { ...row, _progress: Number.isFinite(progress) ? Math.max(0, Math.min(100, progress)) : null };
+        // Only numeric curve progress below 100 belongs in Last Chance.
+        // Booleans (true -> 1) and completed curves must never render as 100%.
+        const progress = typeof rawProgress === "number" || (typeof rawProgress === "string" && rawProgress.trim() !== "")
+          ? Number(rawProgress) : NaN;
+        return { ...row, _progress: Number.isFinite(progress) && progress >= 0 && progress < 100 ? progress : null };
       });
       const result = { graduated: [], lastChance };
       feedCache.set(category, result);
@@ -765,11 +769,11 @@ async function fetchChordTokenInfo(mint) {
         image_url: normalizeImageUrl(item.image || null),
         created_at: asTimestamp(item.firstSeen),
         price_usd: Number.isFinite(price) && price > 0 ? price : null,
-        market_cap_usd: Number(item.marketCapUsd) > 0 ? Number(item.marketCapUsd) : null,
+        market_cap_usd: Number.isFinite(Number(item.marketCapUsd)) && Number(item.marketCapUsd) > 0 ? Number(item.marketCapUsd) : null,
         fdv_usd: fdv,
-        liquidity_usd: Number(item.liquidityUsd) > 0 ? Number(item.liquidityUsd) : null,
-        volume_24h_usd: Number(item.volume24hUsd) >= 0 ? Number(item.volume24hUsd) : null,
-        price_change_24h: Number.isFinite(Number(item.change24hPct)) ? Number(item.change24hPct) : null
+        liquidity_usd: Number.isFinite(Number(item.liquidityUsd)) && Number(item.liquidityUsd) > 0 ? Number(item.liquidityUsd) : null,
+        volume_24h_usd: item.volume24hUsd == null ? null : (Number.isFinite(Number(item.volume24hUsd)) && Number(item.volume24hUsd) >= 0 ? Number(item.volume24hUsd) : null),
+        price_change_24h: item.change24hPct == null ? null : (Number.isFinite(Number(item.change24hPct)) ? Number(item.change24hPct) : null)
       };
       if (Object.values(value).some(v => v !== null && v !== undefined && v !== "")) {
         chordTokenCache.set(mint, { at: Date.now(), value });
@@ -914,12 +918,14 @@ function refreshLastChanceFastCache(rows) {
     const metrics = {};
     for (const mint of mints) {
       metrics[mint] = {};
+      // Chord is the primary cross-launchpad market source for Last Chance.
+      // Do not let a stale DexScreener zero overwrite a valid live Chord price.
       for (const source of [
-        dex.status === "fulfilled" ? dex.value[mint] : null,
-        gecko.status === "fulfilled" ? gecko.value[mint] : null,
-        pumpCoinMap[mint] || null,
         chordInfoMap[mint] || null,
-        shrineInfoMap[mint] || null
+        pumpCoinMap[mint] || null,
+        shrineInfoMap[mint] || null,
+        gecko.status === "fulfilled" ? gecko.value[mint] : null,
+        dex.status === "fulfilled" ? dex.value[mint] : null
       ]) {
         if (!source) continue;
         for (const [key, value] of Object.entries(source)) {
@@ -1010,7 +1016,11 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     })(),
     source: row.source || null,
     graduated_pool_address: row.graduated_pool_address || null,
-    graduation_progress: category === "graduated" ? 100 : ((market.graduation_progress ?? row._progress ?? row.graduation_progress) == null || !Number.isFinite(Number(market.graduation_progress ?? row._progress ?? row.graduation_progress)) ? null : Math.max(0, Math.min(100, Number(market.graduation_progress ?? row._progress ?? row.graduation_progress)))),
+    graduation_progress: category === "graduated" ? 100 : (() => {
+      const raw = market.graduation_progress ?? row._progress ?? row.graduation_progress;
+      const value = (typeof raw === "number" || (typeof raw === "string" && raw.trim() !== "")) ? Number(raw) : NaN;
+      return Number.isFinite(value) && value >= 0 && value < 100 ? value : null;
+    })(),
     market_cap_usd: marketCap,
     fdv_usd: fdv,
     liquidity_usd: market.liquidity_usd ?? row.liquidity_usd ?? row.liquidity ?? null,
