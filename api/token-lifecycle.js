@@ -792,7 +792,7 @@ async function fetchShrineTokenInfoBatch(mints) {
       await new Promise(resolve => setTimeout(resolve, 350));
     }
   };
-  await Promise.all(Array.from({ length: Math.min(3, mints.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(1, mints.length) }, worker));
   return output;
 }
 
