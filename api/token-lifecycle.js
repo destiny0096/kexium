@@ -310,7 +310,7 @@ function normalizeImageUrl(value) {
 async function fetchMetadataImage(uri) {
   if (typeof uri !== "string" || !uri.trim()) return null;
   let url = uri.trim();
-  if (url.startsWith("ipfs://")) url = "https://ipfs.io/ipfs/" + url.slice(7).replace("ipfs/", "");
+  if (url.startsWith("ipfs://")) url = "https://ipfs.io/ipfs/" + url.slice(7).replace(/^ipfs\//, "");
   else if (url.startsWith("ar://")) url = "https://arweave.net/" + url.slice(5);
   let parsed;
   try { parsed = new URL(url); } catch { return null; }
@@ -319,17 +319,33 @@ async function fetchMetadataImage(uri) {
     host === "gateway.pinata.cloud" || host === "nftstorage.link" ||
     host === "w3s.link" || host === "dweb.link" ||
     host === "ipfs.filebase.io" || host.endsWith(".myfilebase.com") ||
+    host === "meta.uxento.io" || host === "m.rapidlaunch.io" ||
+    host === "cdn.tokencdn.xyz" || host === "gg.sc" ||
+    host === "api.vortexdeployer.com" ||
     (host === "storage.googleapis.com" && parsed.pathname.startsWith("/pump-fun-metadata/metadata/"));
   if (parsed.protocol !== "https:" || !allowed) return null;
-  try {
-    const response = await fetch(parsed.toString(), { headers: { accept: "application/json" }, signal: AbortSignal.timeout(2500) });
-    if (!response.ok) return null;
-    const metadata = await response.json();
-    return normalizeImageUrl(metadata?.image || metadata?.image_url || metadata?.image_uri ||
-      metadata?.imageUri || metadata?.properties?.image || metadata?.extensions?.image);
-  } catch { return null; }
+  const ipfsMatch = parsed.pathname.match(/\/ipfs\/(.+)$/);
+  const candidates = [parsed.toString()];
+  if (ipfsMatch) {
+    const path = ipfsMatch[1];
+    candidates.push("https://ipfs.io/ipfs/" + path, "https://gateway.pinata.cloud/ipfs/" + path, "https://dweb.link/ipfs/" + path);
+  }
+  for (const candidate of [...new Set(candidates)]) {
+    try {
+      const response = await fetch(candidate, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(2500) });
+      if (!response.ok) continue;
+      const metadata = await response.json();
+      const files = Array.isArray(metadata?.properties?.files) ? metadata.properties.files : [];
+      const image = metadata?.image || metadata?.image_url || metadata?.image_uri ||
+        metadata?.imageUri || metadata?.properties?.image ||
+        files.find(file => /image/i.test(file?.type || ""))?.uri ||
+        metadata?.extensions?.image || null;
+      const normalized = normalizeImageUrl(image);
+      if (normalized) return normalized;
+    } catch {}
+  }
+  return null;
 }
-
 
 async function fetchPumpFunCoinDetails(mint) {
   if (!mint) return null;
@@ -457,6 +473,10 @@ async function fetchDexScreenerGraduatedMetrics(mints) {
           volume_24h_usd: pair.volume?.h24 ?? null,
           price_change_24h: pair.priceChange?.h24 ?? null,
           image_url: normalizeImageUrl(pair.info?.imageUrl || pair.info?.header || null),
+          created_at: pair.pairCreatedAt ? asTimestamp(pair.pairCreatedAt) : null,
+          graduation_progress: pair.graduationProgress ?? pair.bondingCurveProgress ?? pair.progress ?? null,
+          buys_24h: pair.txns?.h24?.buys ?? null,
+          sells_24h: pair.txns?.h24?.sells ?? null,
           dex_id: pair.dexId || null,
           pair_address: pair.pairAddress || null,
           _liquidity_rank: liquidity
@@ -593,9 +613,11 @@ async function fetchGeckoGraduatedMetrics(rows) {
 
 
 const dexLastCache = { at: 0, value: {} };
+let dexLastRateLimitedUntil = 0;
 let dexLastInFlight = null;
 async function fetchDexScreenerLastMetrics(mints) {
-  if (Date.now() - dexLastCache.at < 60000) return dexLastCache.value;
+  if (Date.now() < dexLastRateLimitedUntil) return dexLastCache.value;
+  if (dexLastCache.at && Date.now() - dexLastCache.at < 20000) return dexLastCache.value;
   if (dexLastInFlight) return dexLastInFlight;
   const unique = [...new Set(mints.filter(Boolean))].slice(0, 30);
   if (!unique.length) return {};
@@ -606,6 +628,7 @@ async function fetchDexScreenerLastMetrics(mints) {
         { headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(6500) }
       );
       if (!response.ok) {
+        if (response.status === 429) dexLastRateLimitedUntil = Date.now() + 90000;
         console.warn("KEXIUM Last Chance DexScreener batch lookup HTTP", response.status);
         return dexLastCache.value;
       }
@@ -634,8 +657,10 @@ async function fetchDexScreenerLastMetrics(mints) {
         };
       }
       for (const value of Object.values(output)) delete value._liquidity_rank;
-      dexLastCache.at = Date.now();
-      dexLastCache.value = output;
+      if (Object.keys(output).length) {
+        dexLastCache.at = Date.now();
+        dexLastCache.value = { ...dexLastCache.value, ...output };
+      }
       console.info("KEXIUM Last Chance DexScreener batch enrichment", { requested: unique.length, enriched: Object.keys(output).length });
       return output;
     } catch (error) {
@@ -695,13 +720,51 @@ async function fetchGeckoLastMetrics(rows) {
         };
       }
     }
-    geckoLastCache.at = Date.now();
-    geckoLastCache.value = output;
+    if (Object.keys(output).length) {
+      geckoLastCache.at = Date.now();
+      geckoLastCache.value = { ...geckoLastCache.value, ...output };
+    }
     console.info("KEXIUM Last Chance GeckoTerminal metadata/market enrichment", { requested: mints.length, enriched: Object.keys(output).length });
     return output;
   })();
   try { return await geckoLastInFlight; }
   finally { geckoLastInFlight = null; }
+}
+
+const pumpProgressCache = { at: 0, value: {} };
+let pumpProgressInFlight = null;
+async function fetchPumpDataLastProgress() {
+  if (pumpProgressCache.at && Date.now() - pumpProgressCache.at < 15000) return pumpProgressCache.value;
+  if (pumpProgressInFlight) return pumpProgressInFlight;
+  pumpProgressInFlight = (async () => {
+    try {
+      const since = Math.floor(Date.now() / 1000) - 86400;
+      const response = await fetch("https://pumpdata.fun/launches/since.json?t=" + since, {
+        headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(4500)
+      });
+      if (!response.ok) return pumpProgressCache.value;
+      const payload = await response.json();
+      const rows = Array.isArray(payload?.launches) ? payload.launches :
+        Array.isArray(payload?.events) ? payload.events : Array.isArray(payload?.items) ? payload.items : [];
+      const values = {};
+      for (const row of rows) {
+        const mint = row?.mint || row?.token_mint;
+        const curve = Number(row?.curve);
+        if (mint && Number.isFinite(curve) && curve >= 0 && curve <= 1 && row?.migrated_at == null) {
+          values[mint] = Math.max(0, Math.min(100, curve * 100));
+        }
+      }
+      if (Object.keys(values).length) {
+        pumpProgressCache.at = Date.now();
+        pumpProgressCache.value = { ...pumpProgressCache.value, ...values };
+      }
+      return pumpProgressCache.value;
+    } catch (error) {
+      console.warn("KEXIUM PumpData live curve progress unavailable:", error?.message || error);
+      return pumpProgressCache.value;
+    }
+  })().finally(() => { pumpProgressInFlight = null; });
+  return pumpProgressInFlight;
 }
 
 const lastChanceFastCache = { at: 0, metrics: {}, images: {} };
@@ -711,10 +774,11 @@ function refreshLastChanceFastCache(rows) {
   lastChanceRefreshInFlight = (async () => {
     const selected = rows.slice(0, 30);
     const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
-    const [pump, gecko, dex] = await Promise.allSettled([
+    const [pump, gecko, dex, curve] = await Promise.allSettled([
       fetchPumpDataPrices(mints),
       fetchGeckoLastMetrics(selected),
-      fetchDexScreenerLastMetrics(mints)
+      fetchDexScreenerLastMetrics(mints),
+      fetchPumpDataLastProgress()
     ]);
     const metrics = {};
     for (const mint of mints) {
@@ -729,6 +793,8 @@ function refreshLastChanceFastCache(rows) {
           if (value !== null && value !== undefined && value !== "" && metrics[mint][key] == null) metrics[mint][key] = value;
         }
       }
+      const liveProgress = curve.status === "fulfilled" ? curve.value[mint] : null;
+      if (liveProgress != null) metrics[mint].graduation_progress = liveProgress;
     }
     const images = {};
     await Promise.all(selected.map(async row => {
