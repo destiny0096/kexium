@@ -766,7 +766,7 @@ async function fetchChordTokenInfo(mint) {
       const value = {
         name: item.name || null,
         symbol: item.symbol || null,
-        image_url: normalizeImageUrl(item.image || null),
+        image_url: normalizeImageUrl(item.image || item.image_url || item.imageUrl || item.icon || item.logo || null),
         created_at: asTimestamp(item.firstSeen),
         price_usd: Number.isFinite(price) && price > 0 ? price : null,
         market_cap_usd: Number.isFinite(Number(item.marketCapUsd)) && Number(item.marketCapUsd) > 0 ? Number(item.marketCapUsd) : null,
@@ -980,12 +980,9 @@ function refreshLastChanceFastCache(rows) {
         }
         if (info.image_url) shrineImages[mint] = info.image_url;
       }
-      lastChanceFastCache.metrics = Object.fromEntries(Object.entries({
-        ...lastChanceFastCache.metrics,
-        ...Object.fromEntries(Object.entries(shrineMetrics).map(([mint, value]) => [
-          mint, { ...(lastChanceFastCache.metrics[mint] || {}), ...value }
-        ]))
-      }));
+      for (const [mint, value] of Object.entries(shrineMetrics)) {
+        lastChanceFastCache.metrics[mint] = { ...(lastChanceFastCache.metrics[mint] || {}), ...value };
+      }
       lastChanceFastCache.images = { ...lastChanceFastCache.images, ...shrineImages };
       console.info("KEXIUM Last Chance Shrine metadata enrichment", {
         requested: Math.min(15, mints.length),
