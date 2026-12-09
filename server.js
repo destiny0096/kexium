@@ -27,7 +27,9 @@ function startShrineStreams() {
   // Store the actual migration timestamp independently from metadata-check time.
   const schemaReady = Promise.all([
     db`ALTER TABLE pump_launches ADD COLUMN IF NOT EXISTS graduated_at TIMESTAMPTZ`,
-    db`ALTER TABLE pump_launches ADD COLUMN IF NOT EXISTS launchpad_name TEXT`
+    db`ALTER TABLE pump_launches ADD COLUMN IF NOT EXISTS launchpad_name TEXT`,
+    db`ALTER TABLE pump_launches ADD COLUMN IF NOT EXISTS token_supply NUMERIC`,
+    db`ALTER TABLE pump_launches ADD COLUMN IF NOT EXISTS token_decimals INTEGER`
   ]);
   const socket = createSocket("https://sol.shrine.trade", {
     transports: ["websocket"],
@@ -235,9 +237,11 @@ function startShrineStreams() {
     try {
       await schemaReady;
       await db`INSERT INTO pump_launches
-        (mint, name, symbol, metadata_uri, creator, signature, created_at, pair_address, source, launchpad_name, updated_at)
+        (mint, name, symbol, metadata_uri, creator, signature, created_at, pair_address, source, launchpad_name, token_supply, token_decimals, updated_at)
         VALUES (${mint}, ${name}, ${symbol}, ${uri}, ${creator}, ${signature},
-          ${createdAt.toISOString()}, ${pool}, ${launchpad.source}, ${launchpad.label}, NOW())
+          ${createdAt.toISOString()}, ${pool}, ${launchpad.source}, ${launchpad.label},
+          ${Number.isFinite(Number(event.supply)) && Number(event.supply) > 0 ? Number(event.supply) : null},
+          ${Number.isFinite(Number(event.decimals)) ? Number(event.decimals) : null}, NOW())
         ON CONFLICT (mint) DO UPDATE SET
           name = CASE WHEN pump_launches.name IS NULL OR pump_launches.name = '' OR pump_launches.name = 'Unknown token' THEN EXCLUDED.name ELSE pump_launches.name END,
           symbol = CASE WHEN pump_launches.symbol IS NULL OR pump_launches.symbol = '' OR pump_launches.symbol = 'TOKEN' THEN EXCLUDED.symbol ELSE pump_launches.symbol END,
@@ -247,6 +251,8 @@ function startShrineStreams() {
           pair_address = COALESCE(EXCLUDED.pair_address, pump_launches.pair_address),
           source = EXCLUDED.source,
           launchpad_name = COALESCE(EXCLUDED.launchpad_name, pump_launches.launchpad_name),
+          token_supply = COALESCE(EXCLUDED.token_supply, pump_launches.token_supply),
+          token_decimals = COALESCE(EXCLUDED.token_decimals, pump_launches.token_decimals),
           updated_at = NOW()`;
       // The free Shrine metadata endpoint is limited to one request per second.
       // Put every fresh launch at the front so the newest visible cards are enriched first.
