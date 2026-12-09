@@ -87,7 +87,7 @@ async function fetchLifecycleFeeds(category) {
       const rows = await lifecycleDb`SELECT mint, name, symbol, image_url, metadata_uri,
           created_at, graduated_at, graduation_progress, lifecycle_status,
           market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd,
-          price_change_24h, source, pair_address
+          source, pair_address
         FROM pump_launches
         WHERE source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab')
           AND graduated_at IS NULL
