@@ -366,12 +366,20 @@ async function fetchPumpFunCoinDetails(mint) {
       if (!coin || typeof coin !== "object") continue;
       const image = normalizeImageUrl(coin.image_uri || coin.image_url || coin.image || coin.uri_image);
       const created = asTimestamp(coin.created_timestamp ?? coin.created_at ?? coin.createdAt ?? coin.creation_time);
+      const decimals = Number(coin.decimals ?? 6);
+      const realReserveRaw = coin.real_token_reserves ?? coin.realTokenReserves;
+      const realReserveTokens = realReserveRaw == null ? NaN : Number(realReserveRaw) / Math.pow(10, Number.isFinite(decimals) ? decimals : 6);
+      const curveProgressRaw = coin.graduation_progress ?? coin.graduationProgress ?? coin.bonding_curve_progress ?? coin.bondingCurveProgress ?? coin.progress;
+      const curveProgress = curveProgressRaw == null
+        ? (Number.isFinite(realReserveTokens) ? 100 * (1 - realReserveTokens / 793100000) : null)
+        : Number(curveProgressRaw);
       const value = {
         name: coin.name || null,
         symbol: coin.symbol || null,
         image_url: image,
         metadata_uri: coin.metadata_uri || coin.metadataUri || null,
         created_at: created,
+        graduation_progress: Number.isFinite(curveProgress) ? Math.max(0, Math.min(100, curveProgress <= 1 ? curveProgress * 100 : curveProgress)) : null,
         market_cap_usd: coin.usd_market_cap ?? coin.market_cap_usd ?? null,
         fdv_usd: coin.fdv_usd ?? null,
         liquidity_usd: coin.liquidity_usd ?? null,
@@ -731,6 +739,15 @@ async function fetchGeckoLastMetrics(rows) {
   finally { geckoLastInFlight = null; }
 }
 
+const pumpCoinCache = new Map();
+async function fetchCachedPumpCoinDetails(mint) {
+  const cached = pumpCoinCache.get(mint);
+  if (cached && Date.now() - cached.at < 30000) return cached.value;
+  const value = await fetchPumpFunCoinDetails(mint);
+  if (value) pumpCoinCache.set(mint, { at: Date.now(), value });
+  return value;
+}
+
 const pumpProgressCache = { at: 0, value: {} };
 let pumpProgressInFlight = null;
 async function fetchPumpDataLastProgress() {
@@ -774,19 +791,24 @@ function refreshLastChanceFastCache(rows) {
   lastChanceRefreshInFlight = (async () => {
     const selected = rows.slice(0, 30);
     const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
-    const [pump, gecko, dex, curve] = await Promise.allSettled([
+    const pumpMints = selected.filter(row => String(row.source || "").toLowerCase().includes("pump") || String(row.mint || "").endsWith("pump"))
+      .map(row => row.mint || row.token_mint).filter(Boolean).slice(0, 12);
+    const [pump, gecko, dex, curve, pumpCoins] = await Promise.allSettled([
       fetchPumpDataPrices(mints),
       fetchGeckoLastMetrics(selected),
       fetchDexScreenerLastMetrics(mints),
-      fetchPumpDataLastProgress()
+      fetchPumpDataLastProgress(),
+      Promise.all(pumpMints.map(async mint => [mint, await fetchCachedPumpCoinDetails(mint)]))
     ]);
+    const pumpCoinMap = pumpCoins.status === "fulfilled" ? Object.fromEntries(pumpCoins.value.filter(([, value]) => value)) : {};
     const metrics = {};
     for (const mint of mints) {
       metrics[mint] = {};
       for (const source of [
         dex.status === "fulfilled" ? dex.value[mint] : null,
         gecko.status === "fulfilled" ? gecko.value[mint] : null,
-        pump.status === "fulfilled" ? pump.value[mint] : null
+        pump.status === "fulfilled" ? pump.value[mint] : null,
+        pumpCoinMap[mint] || null
       ]) {
         if (!source) continue;
         for (const [key, value] of Object.entries(source)) {
@@ -795,11 +817,14 @@ function refreshLastChanceFastCache(rows) {
       }
       const liveProgress = curve.status === "fulfilled" ? curve.value[mint] : null;
       if (liveProgress != null) metrics[mint].graduation_progress = liveProgress;
+      if (pumpCoinMap[mint]?.graduation_progress != null) metrics[mint].graduation_progress = pumpCoinMap[mint].graduation_progress;
     }
     const images = {};
     await Promise.all(selected.map(async row => {
       const mint = row.mint || row.token_mint;
-      if (!mint || normalizeImageUrl(row.image_url || row.image_uri || row.image)) return;
+      if (!mint) return;
+      if (pumpCoinMap[mint]?.image_url) images[mint] = pumpCoinMap[mint].image_url;
+      if (normalizeImageUrl(row.image_url || row.image_uri || row.image) || images[mint]) return;
       const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri;
       const image = await fetchMetadataImage(uri);
       if (image) images[mint] = image;
