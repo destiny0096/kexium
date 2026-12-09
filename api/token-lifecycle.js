@@ -619,7 +619,7 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     })(),
     source: row.source || null,
     graduated_pool_address: row.graduated_pool_address || null,
-    graduation_progress: category === "graduated" ? 100 : (Number.isFinite(Number(row._progress)) ? Number(row._progress) : null),
+    graduation_progress: category === "graduated" ? 100 : (row._progress != null && row._progress !== "" && Number.isFinite(Number(row._progress)) ? Number(row._progress) : null),
     market_cap_usd: market.market_cap_usd ?? row.market_cap_usd ?? row.market_cap ?? row.mc ?? details.market_cap_usd ?? null,
     fdv_usd: market.fdv_usd ?? row.fdv_usd ?? row.fdv ?? null,
     liquidity_usd: market.liquidity_usd ?? row.liquidity_usd ?? row.liquidity ?? null,
@@ -731,7 +731,9 @@ export default async function handler(req, res) {
         description: pumpCoinDetails[mint]?.description || null
       };
     }
-    if (category === "graduated") {
+    if (category === "graduated" || category === "last") {
+      // Resolve images directly from the token's saved metadata URI. This is
+      // independent of DexScreener/Jupiter and avoids waiting on per-token pages.
       await Promise.all(enrichRows.map(async row => {
         const mint = row.mint || row.token_mint;
         if (!mint) return;
