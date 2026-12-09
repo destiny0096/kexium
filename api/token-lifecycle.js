@@ -742,7 +742,7 @@ async function fetchGeckoLastMetrics(rows) {
 const pumpCoinCache = new Map();
 async function fetchCachedPumpCoinDetails(mint) {
   const cached = pumpCoinCache.get(mint);
-  if (cached && Date.now() - cached.at < 30000) return cached.value;
+  if (cached && Date.now() - cached.at < 60000) return cached.value;
   const value = await fetchPumpFunCoinDetails(mint);
   if (value) pumpCoinCache.set(mint, { at: Date.now(), value });
   return value;
@@ -751,7 +751,7 @@ async function fetchCachedPumpCoinDetails(mint) {
 const pumpProgressCache = { at: 0, value: {} };
 let pumpProgressInFlight = null;
 async function fetchPumpDataLastProgress() {
-  if (pumpProgressCache.at && Date.now() - pumpProgressCache.at < 15000) return pumpProgressCache.value;
+  if (pumpProgressCache.at && Date.now() - pumpProgressCache.at < 60000) return pumpProgressCache.value;
   if (pumpProgressInFlight) return pumpProgressInFlight;
   pumpProgressInFlight = (async () => {
     try {
@@ -793,8 +793,7 @@ function refreshLastChanceFastCache(rows) {
     const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
     const pumpMints = selected.filter(row => String(row.source || "").toLowerCase().includes("pump") || String(row.mint || "").endsWith("pump"))
       .map(row => row.mint || row.token_mint).filter(Boolean).slice(0, 12);
-    const [pump, gecko, dex, curve, pumpCoins] = await Promise.allSettled([
-      fetchPumpDataPrices(mints),
+    const [gecko, dex, curve, pumpCoins] = await Promise.allSettled([
       fetchGeckoLastMetrics(selected),
       fetchDexScreenerLastMetrics(mints),
       fetchPumpDataLastProgress(),
@@ -807,7 +806,6 @@ function refreshLastChanceFastCache(rows) {
       for (const source of [
         dex.status === "fulfilled" ? dex.value[mint] : null,
         gecko.status === "fulfilled" ? gecko.value[mint] : null,
-        pump.status === "fulfilled" ? pump.value[mint] : null,
         pumpCoinMap[mint] || null
       ]) {
         if (!source) continue;
