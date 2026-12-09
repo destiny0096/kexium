@@ -326,7 +326,8 @@ async function fetchMetadataImage(uri) {
     host === "ipfs.filebase.io" || host.endsWith(".myfilebase.com") ||
     host === "meta.uxento.io" || host === "m.rapidlaunch.io" ||
     host === "cdn.tokencdn.xyz" || host === "gg.sc" ||
-    host === "api.vortexdeployer.com" ||
+    host === "api.vortexdeployer.com" || host === "j7m.io" ||
+    host === "meta.sdfgsdfsdf.uk" || host === "pf.jake-98.workers.dev" ||
     (host === "storage.googleapis.com" && parsed.pathname.startsWith("/pump-fun-metadata/metadata/"));
   if (parsed.protocol !== "https:" || !allowed) return null;
   const ipfsMatch = parsed.pathname.match(/\/ipfs\/(.+)$/);
@@ -345,7 +346,9 @@ async function fetchMetadataImage(uri) {
         metadata?.imageUri || metadata?.properties?.image ||
         files.find(file => /image/i.test(file?.type || ""))?.uri ||
         metadata?.extensions?.image || null;
-      const normalized = normalizeImageUrl(image);
+      const imageValue = typeof image === "string" ? image :
+        (image?.uri || image?.url || image?.src || image?.image || null);
+      const normalized = normalizeImageUrl(imageValue);
       if (normalized) return normalized;
     } catch {}
   }
@@ -767,6 +770,12 @@ async function fetchChordTokenInfo(mint) {
         name: item.name || null,
         symbol: item.symbol || null,
         image_url: normalizeImageUrl(item.image || item.image_url || item.imageUrl || item.icon || item.logo || null),
+        graduation_progress: (() => {
+          const raw = item.graduationProgress ?? item.graduation_progress ??
+            item.bondingCurveProgress ?? item.bonding_curve_progress ?? item.curveProgress ?? null;
+          const parsed = raw == null || raw === "" ? NaN : Number(raw);
+          return Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed <= 1 ? parsed * 100 : parsed)) : null;
+        })(),
         created_at: asTimestamp(item.firstSeen),
         price_usd: Number.isFinite(price) && price > 0 ? price : null,
         market_cap_usd: Number.isFinite(Number(item.marketCapUsd)) && Number(item.marketCapUsd) > 0 ? Number(item.marketCapUsd) : null,
@@ -996,6 +1005,15 @@ function refreshLastChanceFastCache(rows) {
   return lastChanceRefreshInFlight;
 }
 
+function imageUrlMatchesMint(value, mint) {
+  if (typeof value !== "string" || !value) return false;
+  try {
+    const parsed = new URL(value);
+    const addressLike = (parsed.pathname + " " + parsed.search).match(/[1-9A-HJ-NP-Za-km-z]{32,44}/g) || [];
+    return addressLike.length === 0 || addressLike.every(address => address === mint);
+  } catch { return false; }
+}
+
 function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails = {}) {
   const mint = row.mint || row.token_mint;
   const market = metrics[mint] || {};
@@ -1024,7 +1042,8 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     name: market.name || details.name || (row.name && row.name !== "Unknown token" ? row.name : null) || row.symbol || "Unknown token",
     symbol: market.symbol || (row.symbol && row.symbol !== "TOKEN" ? row.symbol : null) || details.symbol || "TOKEN",
     description: row.description || details.description || null,
-    image_url: market.image_url || metadataImages[mint] || details.image_url || normalizeImageUrl(row.image_url || row.image_uri || row.image),
+    image_url: market.image_url || metadataImages[mint] || details.image_url ||
+      (() => { const candidate = normalizeImageUrl(row.image_url || row.image_uri || row.image); return imageUrlMatchesMint(candidate, mint) ? candidate : null; })(),
     created_at: created,
     graduated_at: graduatedAt,
     complete: category === "graduated",
@@ -1092,10 +1111,33 @@ export default async function handler(req, res) {
         });
       }
       sourceRows = [...uniqueRows.values()].sort((a, b) =>
-        // Last Chance is a live discovery feed: newest launches belong first.
         timestampValue(b.created_at || b.created || b.launch_time) - timestampValue(a.created_at || a.created || a.launch_time) ||
         (Number(b._progress) || 0) - (Number(a._progress) || 0)
       );
+      // Pump.fun can emit many more launches per minute than other platforms.
+      // Round-robin the newest rows by source so supported launchpads remain
+      // visible instead of being pushed below the first 30 Pump.fun entries.
+      const sourceGroups = new Map();
+      for (const row of sourceRows) {
+        const source = String(row.source || "other").toLowerCase();
+        if (!sourceGroups.has(source)) sourceGroups.set(source, []);
+        sourceGroups.get(source).push(row);
+      }
+      const sourceOrder = [...sourceGroups.keys()].sort((a, b) =>
+        timestampValue(sourceGroups.get(b)?.[0]?.created_at) - timestampValue(sourceGroups.get(a)?.[0]?.created_at)
+      );
+      const balancedRows = [];
+      while (sourceOrder.length) {
+        for (let i = sourceOrder.length - 1; i >= 0; i--) {
+          const group = sourceGroups.get(sourceOrder[i]);
+          if (!group?.length) sourceOrder.splice(i, 1);
+        }
+        for (const source of sourceOrder) {
+          const row = sourceGroups.get(source)?.shift();
+          if (row) balancedRows.push(row);
+        }
+      }
+      sourceRows = balancedRows;
     }
     if (category === "graduated") {
       const otherLaunchpadRows = await fetchOtherLaunchpadGraduations().catch(error => {
