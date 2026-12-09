@@ -75,33 +75,79 @@ function asTimestamp(value) {
 
 async function fetchLifecycleFeeds(category) {
   const cached = feedCache.get(category);
-  const cacheTtl = category === "last" ? 15000 : 45000;
+  const cacheTtl = category === "last" ? 10000 : 45000;
   if (cached && Date.now() - (feedCacheAt.get(category) || 0) < cacheTtl) return cached;
   if (feedInFlight.has(category)) return feedInFlight.get(category);
   const request = (async () => {
     const now = Math.floor(Date.now() / 1000);
     if (category === "last") {
-      if (!lifecycleDb) throw new Error("KEXIUM database is unavailable for the active-token feed");
-      // Last Chance is the live active-token view, not a Pump.fun-only curve feed.
-      // Shrine already records launches and migration events for supported launchpads.
-      const rows = await lifecycleDb`SELECT mint, name, symbol, image_url, metadata_uri,
-          created_at, graduated_at, graduation_progress, lifecycle_status,
-          market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd,
-          source, pair_address
-        FROM pump_launches
-        WHERE source IN ('pumpfun','meteora-dbc','bonk','stonkfun','raydium-launchlab')
-          AND graduated_at IS NULL
-          AND lifecycle_status IS DISTINCT FROM 'graduated'
-        ORDER BY created_at DESC NULLS LAST
-        LIMIT 500`;
-      const lastChance = rows.map(row => {
+      if (!lifecycleDb) throw new Error("KEXIUM database is unavailable for Final Stretch metadata");
+      // Axiom-style Final Stretch: only tokens with a verified bonding-curve
+      // completion level near migration belong here. PumpData supplies the
+      // live curve fraction; Shrine's database supplies saved launch metadata.
+      const [launchResult, savedRows] = await Promise.allSettled([
+        fetchJson(PUMPDATA + "/launches/since.json?t=" + (now - 7 * 86400), 3500),
+        lifecycleDb`SELECT mint, name, symbol, image_url, metadata_uri, created_at,
+            graduated_at, graduation_progress, lifecycle_status,
+            market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd,
+            source, pair_address
+          FROM pump_launches
+          WHERE graduated_at IS NULL
+            AND lifecycle_status IS DISTINCT FROM 'graduated'
+          ORDER BY lifecycle_checked_at DESC NULLS LAST, created_at DESC
+          LIMIT 1000`
+      ]);
+      const savedByMint = new Map();
+      if (savedRows.status === "fulfilled") {
+        for (const row of savedRows.value) if (row?.mint) savedByMint.set(row.mint, row);
+      }
+      const launchRows = launchResult.status === "fulfilled"
+        ? rowsFrom(launchResult.value, ["launches", "events", "items"]) : [];
+      if (launchResult.status === "rejected") {
+        console.warn("KEXIUM PumpData Final Stretch feed unavailable:", launchResult.reason?.message || launchResult.reason);
+      }
+      const byMint = new Map();
+      for (const row of launchRows) {
+        const mint = row?.mint || row?.token_mint;
+        const curve = Number(row?.curve ?? row?.bonding_curve_progress);
+        if (!mint || !Number.isFinite(curve) || curve < 0.70 || curve >= 1) continue;
+        const saved = savedByMint.get(mint) || {};
+        const rawLaunchpad = String(row.protocol || row.launchpad || row.source || saved.source || "").toLowerCase();
+        const source = rawLaunchpad.includes("meteora") ? "meteora-dbc"
+          : rawLaunchpad.includes("bonk") ? "bonk"
+          : rawLaunchpad.includes("stonk") ? "stonkfun"
+          : rawLaunchpad.includes("raydium") || rawLaunchpad.includes("launchlab") ? "raydium-launchlab"
+          : rawLaunchpad.includes("pump") ? "pumpfun" : saved.source || "pumpfun";
+        byMint.set(mint, {
+          ...saved, ...row, mint,
+          name: saved.name && saved.name !== "Unknown token" ? saved.name : row.name || row.token_name || saved.name,
+          symbol: saved.symbol && saved.symbol !== "TOKEN" ? saved.symbol : row.symbol || row.ticker || saved.symbol,
+          created_at: asTimestamp(row.created || row.created_at || row.launch_time || row.timestamp) || asTimestamp(saved.created_at),
+          source,
+          launchpad: row.protocol || row.launchpad || saved.source || source,
+          _progress: Math.max(0, Math.min(100, curve * 100))
+        });
+      }
+      // Keep a saved-feed fallback only when Shrine itself has a real progress
+      // value. Never turn an unknown progress value into a guessed Final Stretch.
+      for (const [mint, row] of savedByMint) {
+        if (byMint.has(mint)) continue;
         const progress = Number(row.graduation_progress);
-        return { ...row, _progress: Number.isFinite(progress) ? Math.max(0, Math.min(100, progress)) : null };
-      });
+        if (!Number.isFinite(progress) || progress < 70 || progress >= 100) continue;
+        byMint.set(mint, { ...row, mint, _progress: progress, launchpad: row.source });
+      }
+      const lastChance = [...byMint.values()]
+        .filter(row => !row.graduated_at && row.lifecycle_status !== "graduated")
+        .sort((a, b) => b._progress - a._progress)
+        .slice(0, 500);
       const result = { graduated: [], lastChance };
       feedCache.set(category, result);
       feedCacheAt.set(category, Date.now());
-      console.info("KEXIUM Last Chance active-token feed", { count: lastChance.length });
+      console.info("KEXIUM Final Stretch feed", {
+        count: lastChance.length,
+        pumpDataRows: launchRows.length,
+        nearGraduation: lastChance.filter(row => row._progress >= 90).length
+      });
       return result;
     }
     if (category === "graduated") {
@@ -618,7 +664,7 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     })(),
     source: row.source || null,
     graduated_pool_address: row.graduated_pool_address || null,
-    graduation_progress: category === "graduated" ? 100 : Number(row._progress),
+    graduation_progress: category === "graduated" ? 100 : (Number.isFinite(Number(row._progress)) ? Number(row._progress) : null),
     market_cap_usd: market.market_cap_usd ?? row.market_cap_usd ?? row.market_cap ?? row.mc ?? details.market_cap_usd ?? null,
     fdv_usd: market.fdv_usd ?? row.fdv_usd ?? row.fdv ?? null,
     liquidity_usd: market.liquidity_usd ?? row.liquidity_usd ?? row.liquidity ?? null,
@@ -690,33 +736,17 @@ export default async function handler(req, res) {
       Promise.resolve({}),
       fetchPumpDataPrices(mints),
       category === "graduated" ? fetchGeckoGraduatedMetrics(selected) : Promise.resolve({}),
-      category === "graduated" || category === "last" ? fetchDexScreenerGraduatedMetrics(mints) : Promise.resolve({})
+      category === "graduated" ? fetchDexScreenerGraduatedMetrics(mints) : Promise.resolve({})
     ]);
     const jupiterMetrics = category === "graduated" ? {} :
       (jupiterResult.status === "fulfilled" ? jupiterResult.value : {});
     const pumpMetrics = pumpResult.status === "fulfilled" ? pumpResult.value : {};
     const geckoMetrics = geckoResult.status === "fulfilled" ? geckoResult.value : {};
     const dexMetrics = dexResult.status === "fulfilled" ? dexResult.value : {};
+    // Final Stretch cards use already-saved Shrine metadata and PumpData's
+    // live curve/price data. Avoid blocked Pump.fun page lookups and rate-limited
+    // per-token pair requests in the critical response path.
     const pumpCoinDetails = {};
-    if (category === "last") {
-      const pumpRows = selected.filter(row => row.source === "pumpfun" && (row.mint || row.token_mint));
-      let cursor = 0;
-      const worker = async () => {
-        while (cursor < pumpRows.length) {
-          const row = pumpRows[cursor++];
-          const mint = row.mint || row.token_mint;
-          const detail = await fetchPumpFunCoinDetails(mint);
-          if (detail) pumpCoinDetails[mint] = detail;
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(10, pumpRows.length) }, worker));
-      console.info("KEXIUM Last Chance Pump.fun enrichment", {
-        selected: pumpRows.length,
-        detailsFound: Object.keys(pumpCoinDetails).length,
-        withImage: Object.values(pumpCoinDetails).filter(detail => Boolean(detail.image_url)).length,
-        withCreationTime: Object.values(pumpCoinDetails).filter(detail => Boolean(detail.created_at)).length
-      });
-    }
     const metrics = {};
     for (const mint of mints) {
       metrics[mint] = {};
@@ -741,30 +771,22 @@ export default async function handler(req, res) {
         symbol: market.symbol || pumpCoinDetails[mint]?.symbol || row.symbol || null,
         image_url: normalizeImageUrl(market.image_url || pumpCoinDetails[mint]?.image_url || row.image_url || row.image_uri || row.image),
         metadata_uri: row.uri || row.metadata_uri || row.metadataUri || row.token_uri || pumpCoinDetails[mint]?.metadata_uri || null,
-        created_at: pumpCoinDetails[mint]?.created_at || null,
+        created_at: asTimestamp(row.created || row.created_at || row.launch_time || row.timestamp) || null,
         description: pumpCoinDetails[mint]?.description || null
       };
     }
-    const pageCandidates = enrichRows.filter(row => {
-      const mint = row.mint || row.token_mint;
-      return row.source === "pumpfun" && mint && !tokenDetails[mint]?.image_url && !tokenDetails[mint]?.metadata_uri &&
-        !normalizeImageUrl(row.image_url || row.image_uri || row.image);
-    }).slice(0, 20);
-    await Promise.all(pageCandidates.map(async row => {
-      const mint = row.mint || row.token_mint;
-      const coin = await fetchPumpFunPageCoin(mint);
-      if (coin) tokenDetails[mint] = { ...(tokenDetails[mint] || {}), ...coin };
-    }));
-    await Promise.all(enrichRows.map(async row => {
-      const mint = row.mint || row.token_mint;
-      if (!mint) return;
-      const coin = tokenDetails[mint];
-      if (!coin?.image_url && !normalizeImageUrl(row.image_url || row.image_uri || row.image)) {
-        const uri = row.uri || row.metadata_uri || row.metadataUri || row.token_uri || coin?.metadata_uri;
-        const image = await fetchMetadataImage(uri);
-        if (image) metadataImages[mint] = image;
-      }
-    }));
+    if (category === "graduated") {
+      await Promise.all(enrichRows.map(async row => {
+        const mint = row.mint || row.token_mint;
+        if (!mint) return;
+        const coin = tokenDetails[mint];
+        if (!coin?.image_url && !normalizeImageUrl(row.image_url || row.image_uri || row.image)) {
+          const uri = row.uri || row.metadata_uri || row.metadataUri || row.token_uri || coin?.metadata_uri;
+          const image = await fetchMetadataImage(uri);
+          if (image) metadataImages[mint] = image;
+        }
+      }));
+    }
     const items = selected.map(row => normalizeItem(row, category, metrics, metadataImages, tokenDetails));
     return res.status(200).json({
       success: true,
