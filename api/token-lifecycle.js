@@ -1185,7 +1185,7 @@ export default async function handler(req, res) {
       const refresh = refreshLastChanceFastCache(selected);
       await Promise.race([
         refresh,
-        new Promise(resolve => setTimeout(resolve, 6500))
+        new Promise(resolve => setTimeout(resolve, 2500))
       ]);
       const fastMetrics = lastChanceFastCache.metrics;
       const fastImages = lastChanceFastCache.images;
