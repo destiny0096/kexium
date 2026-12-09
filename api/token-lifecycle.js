@@ -122,9 +122,16 @@ async function fetchLifecycleFeeds(category) {
           ...saved, ...row, mint,
           name: saved.name && saved.name !== "Unknown token" ? saved.name : row.name || row.token_name || saved.name,
           symbol: saved.symbol && saved.symbol !== "TOKEN" ? saved.symbol : row.symbol || row.ticker || saved.symbol,
+          image_url: row.image_url || row.image || saved.image_url || null,
+          metadata_uri: row.metadata_uri || row.uri || saved.metadata_uri || null,
           created_at: asTimestamp(row.created || row.created_at || row.launch_time || row.timestamp) || asTimestamp(saved.created_at),
           source,
           launchpad: row.protocol || row.launchpad || saved.source || source,
+          market_cap_usd: row.market_cap_usd ?? row.market_cap ?? saved.market_cap_usd ?? null,
+          fdv_usd: row.fdv_usd ?? row.fdv ?? saved.fdv_usd ?? null,
+          liquidity_usd: row.liquidity_usd ?? row.liquidity ?? saved.liquidity_usd ?? null,
+          volume_24h_usd: row.volume_24h_usd ?? row.volume_24h ?? saved.volume_24h_usd ?? null,
+          price_usd: row.price_usd ?? row.price ?? saved.price_usd ?? null,
           _progress: Math.max(0, Math.min(100, curve * 100))
         });
       }
@@ -705,6 +712,7 @@ export default async function handler(req, res) {
         });
       }
       sourceRows = [...uniqueRows.values()].sort((a, b) =>
+        (Number(b._progress) || 0) - (Number(a._progress) || 0) ||
         timestampValue(b.created_at) - timestampValue(a.created_at)
       );
     }
