@@ -816,7 +816,7 @@ async function fetchChordTokenInfoBatch(mints) {
 const pumpCoinCache = new Map();
 async function fetchCachedPumpCoinDetails(mint) {
   const cached = pumpCoinCache.get(mint);
-  if (cached && Date.now() - cached.at < 60000) return cached.value;
+  if (cached && Date.now() - cached.at < 10000) return cached.value;
   const value = await fetchPumpFunCoinDetails(mint);
   if (value) pumpCoinCache.set(mint, { at: Date.now(), value });
   return value;
@@ -901,7 +901,7 @@ async function fetchShrineTokenInfoBatch(mints) {
 const pumpProgressCache = { at: 0, value: {} };
 let pumpProgressInFlight = null;
 async function fetchPumpDataLastProgress() {
-  if (pumpProgressCache.at && Date.now() - pumpProgressCache.at < 60000) return pumpProgressCache.value;
+  if (pumpProgressCache.at && Date.now() - pumpProgressCache.at < 5000) return pumpProgressCache.value;
   if (pumpProgressInFlight) return pumpProgressInFlight;
   pumpProgressInFlight = (async () => {
     try {
@@ -969,7 +969,8 @@ function refreshLastChanceFastCache(rows) {
           if (value !== null && value !== undefined && value !== "" && metrics[mint][key] == null) metrics[mint][key] = value;
         }
       }
-      if (chordInfoMap[mint]?.market_cap_usd != null) metrics[mint].market_cap_usd = chordInfoMap[mint].market_cap_usd;
+      // Keep market cap from the launchpad/market providers; do not let a
+      // secondary metadata source overwrite a verified market valuation.
       const liveProgress = curve.status === "fulfilled" ? curve.value[mint] : null;
       if (liveProgress != null) metrics[mint].graduation_progress = liveProgress;
       if (pumpCoinMap[mint]?.graduation_progress != null) metrics[mint].graduation_progress = pumpCoinMap[mint].graduation_progress;
@@ -1051,10 +1052,7 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
   // New-launch feeds occasionally expose a unit-scaled cap (for example price
   // multiplied by 1,000 instead of the token's full supply). When the saved
   // launch supply proves a discrepancy greater than 10x, use price × supply.
-  const marketCap = derivedCap != null && Number.isFinite(reportedCap) && reportedCap > 0 &&
-    (reportedCap < derivedCap / 10 || reportedCap > derivedCap * 10)
-      ? derivedCap
-      : (Number.isFinite(reportedCap) && reportedCap > 0 ? reportedCap : derivedCap);
+  const marketCap = Number.isFinite(reportedCap) && reportedCap > 0 ? reportedCap : null;
   const reportedFdv = Number(market.fdv_usd ?? row.fdv_usd ?? row.fdv);
   const fdv = Number.isFinite(reportedFdv) && reportedFdv > 0 ? reportedFdv : derivedCap;
   return {
@@ -1088,7 +1086,10 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     graduated_pool_address: row.graduated_pool_address || null,
     graduation_progress: category === "graduated" ? 100 : (() => {
       const raw = market.graduation_progress ?? row._progress ?? row.graduation_progress;
-      const value = (typeof raw === "number" || (typeof raw === "string" && raw.trim() !== "")) ? Number(raw) : NaN;
+      const parsed = (typeof raw === "number" || (typeof raw === "string" && raw.trim() !== "")) ? Number(raw) : NaN;
+      // Database lifecycle values are stored as a 0-1 curve fraction, while
+      // live provider values are normalized to 0-100. Convert fractions here.
+      const value = Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed * 100 : parsed;
       return Number.isFinite(value) && value >= 0 && value < 100 ? value : null;
     })(),
     market_cap_usd: Number.isFinite(marketCap) && marketCap > 0 ? marketCap : null,
@@ -1189,7 +1190,10 @@ export default async function handler(req, res) {
       ]);
       const fastMetrics = lastChanceFastCache.metrics;
       const fastImages = lastChanceFastCache.images;
-      const items = selected.map(row => normalizeItem(row, "last", fastMetrics, fastImages, {}));
+      const items = selected.map(row => normalizeItem(row, "last", fastMetrics, fastImages, {}))
+        // Last Chance cards must have a real Pump.fun bonding-curve reading.
+        // Hide unverified rows rather than displaying a misleading empty bar.
+        .filter(item => Number.isFinite(item.graduation_progress) && item.graduation_progress >= 0 && item.graduation_progress < 100);
       return res.status(200).json({
         success: true,
         category: "last",
