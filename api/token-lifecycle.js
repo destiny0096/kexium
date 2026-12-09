@@ -332,8 +332,8 @@ async function fetchMetadataImage(uri) {
 async function fetchPumpFunCoinDetails(mint) {
   if (!mint) return null;
   const endpoints = [
-    "https://frontend-api-v3.pump.fun/coins/" + encodeURIComponent(mint),
-    "https://frontend-api-v2.pump.fun/coins/" + encodeURIComponent(mint)
+    "https://frontend-api-v3.pump.fun/coins-v2/" + encodeURIComponent(mint),
+    "https://frontend-api-v3.pump.fun/coins/" + encodeURIComponent(mint) + "?sync=true"
   ];
   for (const url of endpoints) {
     try {
@@ -593,7 +593,10 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
   const mint = row.mint || row.token_mint;
   const market = metrics[mint] || {};
   const details = tokenDetails[mint] || {};
-  const created = asTimestamp(row.created || row.created_at || row.launch_time || details.created_at);
+  // Prefer the launchpad's authoritative creation timestamp over the time Shrine
+  // first observed or re-emitted the token. This avoids showing every feed refresh
+  // as if the token had just launched.
+  const created = asTimestamp(details.created_at || row.created || row.created_at || row.launch_time);
   const graduatedAt = asTimestamp(row.graduated_at || row.migrated_at || row.completed_at);
   return {
     mint,
@@ -641,6 +644,24 @@ export default async function handler(req, res) {
   try {
     const feeds = await fetchLifecycleFeeds(category);
     let sourceRows = category === "graduated" ? feeds.graduated : feeds.lastChance;
+    // A feed can contain the same mint more than once after source replays or
+    // historical backfills. Collapse by mint before any metadata/market requests.
+    if (category === "last") {
+      const uniqueRows = new Map();
+      for (const row of sourceRows) {
+        const mint = String(row?.mint || row?.token_mint || "").trim();
+        if (!mint) continue;
+        const prior = uniqueRows.get(mint) || {};
+        uniqueRows.set(mint, {
+          ...prior,
+          ...Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null && value !== undefined && value !== "")),
+          mint
+        });
+      }
+      sourceRows = [...uniqueRows.values()].sort((a, b) =>
+        timestampValue(b.created_at) - timestampValue(a.created_at)
+      );
+    }
     if (category === "graduated") {
       const otherLaunchpadRows = await fetchOtherLaunchpadGraduations().catch(error => {
         console.warn("KEXIUM other-launchpad graduation scan unavailable:", error?.message || error);
