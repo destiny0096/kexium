@@ -43,11 +43,11 @@ function startShrineStreams() {
     const value = String(protocol || "").toUpperCase();
     const brand = String(hint || "").toUpperCase();
     if (value.includes("METEORA")) {
-      if (brand.includes("BAGS")) return { source: "meteora-dbc", label: "Bags" };
-      if (brand.includes("BELIEVE")) return { source: "meteora-dbc", label: "Believe" };
-      if (brand.includes("JUPITER")) return { source: "meteora-dbc", label: "Jupiter Studio" };
-      if (brand.includes("MOON")) return { source: "meteora-dbc", label: "Moonshot" };
-      if (brand.includes("BOOP")) return { source: "meteora-dbc", label: "Boop" };
+      if (brand.includes("BAGS")) return { source: "bags", label: "Bags" };
+      if (brand.includes("BELIEVE")) return { source: "believe", label: "Believe" };
+      if (brand.includes("JUPITER")) return { source: "jupiter-studio", label: "Jupiter Studio" };
+      if (brand.includes("MOON")) return { source: "moonshot", label: "Moonshot" };
+      if (brand.includes("BOOP")) return { source: "boop", label: "Boop" };
       return { source: "meteora-dbc", label: "Meteora DBC" };
     }
     if (value.includes("STONK")) return { source: "stonkfun", label: "StonkFun · Raydium LaunchLab" };
@@ -125,10 +125,16 @@ function startShrineStreams() {
           const rawProgress = metadata.graduation_progress ?? metadata.graduationProgress ??
             metadata.bonding_curve_progress ?? metadata.bondingCurveProgress ?? metadata.curve_progress ??
             metadata.curveProgress ?? metadata.progress ?? metadata.launchpad?.graduation_progress ??
+            metadata.launchpad?.graduationProgress ?? metadata.launchpad?.bonding_curve_progress ??
             metadata.launchpad?.progress ?? metadata.meteora?.graduation_progress ?? metadata.meteora?.progress ??
             metadata.bonk?.graduation_progress ?? metadata.bonk?.progress ??
             metadata.stonkfun?.graduation_progress ?? metadata.stonkfun?.progress ??
             metadata.raydium?.graduation_progress ?? metadata.raydium?.progress ??
+            metadata.bags?.graduation_progress ?? metadata.bags?.progress ??
+            metadata.believe?.graduation_progress ?? metadata.believe?.progress ??
+            metadata.moonshot?.graduation_progress ?? metadata.moonshot?.progress ??
+            metadata.boop?.graduation_progress ?? metadata.boop?.progress ??
+            metadata.jupiter?.graduation_progress ?? metadata.jupiter?.progress ??
             metadata.bonding_curve?.progress ?? metadata.curve?.progress ?? metadata.graduation?.progress;
           const parsedProgress = rawProgress == null || rawProgress === "" ? NaN : Number(rawProgress);
           const pumpRealTokens = metadata.pumpfun?.real_token_reserves == null ? NaN :
@@ -252,8 +258,11 @@ function startShrineStreams() {
       (protocol.includes("LAUNCHLAB") && !protocol.includes("METEORA"));
     // Shrine has emitted both canonical protocol IDs and short aliases
     // (for example METEORA as well as METEORA_DBC).
+    const namedLaunchpad = ["BAGS", "BELIEVE", "JUPITER", "MOONSHOT", "BOOP"].some(name =>
+      protocol.includes(name) || launchpadHint.includes(name)
+    );
     if (!(protocol.includes("PUMP") || protocol.includes("BONK") || protocol.includes("STONK") ||
-      protocol.includes("METEORA") || raydiumLaunchLab)) return;
+      protocol.includes("METEORA") || raydiumLaunchLab || namedLaunchpad)) return;
     const launchpad = launchpadFor(protocol, launchpadHint);
     const createdAt = toDate(event.time || event.timestamp || event.createdAt || event.created_at ||
       event.blockTime || event.block_time || event.blockTimestamp || event.block_timestamp);
