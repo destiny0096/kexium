@@ -24,3 +24,5 @@ jobs:
 # Metadata image probe enabled.
 
 # Alternate IPFS gateway probes enabled.
+
+# Check current token metadata image field variants.
