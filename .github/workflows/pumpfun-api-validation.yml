@@ -1,4 +1,4 @@
-name: Pump.fun API validation (isolated) # isolated live test only
+name: Pump.fun API validation (isolated) # latest isolated coin-detail validation
 on:
   push:
     branches:
