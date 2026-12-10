@@ -85,7 +85,7 @@ async function fetchPumpDataLaunchEvents() {
       // Last Chance needs only a short rolling window. The old 10-minute,
       // multi-page scan could take 25 seconds and time out during busy launches.
       const since = Math.floor(Date.now() / 1000) - 120;
-      const payload = await fetchJson(PUMPDATA + "/events/since.json?since=" + since, 3000);
+      const payload = await fetchJson(PUMPDATA + "/events/since.json?since=" + since, 1800);
       const events = Array.isArray(payload?.events) ? payload.events : [];
       const completed = new Set(events
         .filter(event => ["graduation", "migration"].includes(String(event?.kind || "").toLowerCase()))
@@ -1292,7 +1292,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ success: false, error: "Invalid lifecycle category" });
   }
   const limit = Math.min(30, Math.max(1, Number.parseInt(req.query?.limit || "30", 10) || 30));
-  res.setHeader("Cache-Control", "public, max-age=5, s-maxage=10, stale-while-revalidate=15");
+  res.setHeader("Cache-Control", category === "last" ? "no-store" : "public, max-age=5, s-maxage=10, stale-while-revalidate=15");
   try {
     const feeds = await fetchLifecycleFeeds(category);
     let sourceRows = category === "graduated" ? feeds.graduated : feeds.lastChance;
