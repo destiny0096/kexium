@@ -26,3 +26,5 @@ jobs:
 # Alternate IPFS gateway probes enabled.
 
 # Check current token metadata image field variants.
+
+# Validate 5-minute and 1-minute volume candles.
