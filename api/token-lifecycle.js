@@ -560,11 +560,19 @@ async function fetchPumpDataPrices(mints) {
       if (!mint) return;
       const rawProgress = row?.curve_progress ?? row?.graduation_progress ?? null;
       const parsedProgress = rawProgress == null || rawProgress === "" ? NaN : Number(rawProgress);
+      const priceUsd = Number(row?.price_usd ?? row?.price);
+      const priceSol = Number(row?.price_sol ?? row?.price_in_sol);
+      const payloadSolUsd = Number(payload?.sol_usd);
+      const derivedSolUsd = Number.isFinite(priceUsd) && priceUsd > 0 &&
+        Number.isFinite(priceSol) && priceSol > 0 ? priceUsd / priceSol : NaN;
+      const solUsd = Number.isFinite(payloadSolUsd) && payloadSolUsd > 0
+        ? payloadSolUsd : (Number.isFinite(derivedSolUsd) && derivedSolUsd > 0 ? derivedSolUsd : null);
+      if (solUsd) pumpDataSolUsd = solUsd;
       result[mint] = {
         market_cap_usd: row?.market_cap_usd ?? row?.mcap_usd ?? row?.market_cap ?? null,
         price_usd: row?.price_usd ?? row?.price ?? null,
         token_supply: row?.supply_now ?? row?.supply ?? null,
-        sol_usd: payload?.sol_usd ?? null,
+        sol_usd: solUsd,
         quote_mint: row?.quote_mint ?? row?.quote ?? null,
         // Keep PumpData's value as an explicit percent field so values
         // below 1% are not mistaken for a 0-1 fraction a second time.
@@ -1236,6 +1244,7 @@ function refreshLastChanceFastCache(rows) {
       };
     }
     lastChanceFastCache.metrics = { ...lastChanceFastCache.metrics, ...metrics };
+    for (const mint of pumpMints) applyCurveLiquidity(mint);
     lastChanceFastCache.at = Date.now();
 
     // Candle volume and Shrine reserves/images are deliberately detached from
