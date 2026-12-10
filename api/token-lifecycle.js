@@ -435,13 +435,13 @@ async function fetchMetadataImage(uri) {
     );
   }
   candidates.push(parsed.toString());
-  for (const candidate of [...new Set(candidates)]) {
+  const resolvedImages = await Promise.all([...new Set(candidates)].map(async candidate => {
     try {
       const response = await fetch(candidate, {
         headers: { accept: "application/json" },
-        signal: AbortSignal.timeout(5000)
+        signal: AbortSignal.timeout(2200)
       });
-      if (!response.ok) continue;
+      if (!response.ok) return null;
       const metadata = await response.json();
       const nested = metadata?.metadata || metadata?.data?.metadata ||
         metadata?.data || metadata?.token || metadata?.content || {};
@@ -454,11 +454,10 @@ async function fetchMetadataImage(uri) {
         metadata?.extensions?.image || nested?.extensions?.image || null;
       const imageValue = typeof image === "string" ? image :
         (image?.uri || image?.url || image?.src || image?.image || null);
-      const normalized = normalizeImageUrl(imageValue);
-      if (normalized) return normalized;
-    } catch {}
-  }
-  return null;
+      return normalizeImageUrl(imageValue);
+    } catch { return null; }
+  }));
+  return resolvedImages.find(Boolean) || null;
 }
 
 async function fetchPumpFunCoinDetails(mint) {
@@ -1240,6 +1239,14 @@ function refreshLastChanceFastCache(rows) {
     // rate-limits the whole enrichment queue. DexScreener's batched token
     // endpoint is the independent, keyless source for pool liquidity, 24h
     // volume and indexed token images (including PumpSwap pairs).
+    const metadataUris = Object.fromEntries(selected.map(row => [
+      row.mint || row.token_mint,
+      row.metadata_uri || row.metadataUri || row.uri || row.token_uri || null
+    ]).filter(([mint, uri]) => mint && uri));
+    // Start image resolution alongside market-data requests so Last Chance can
+    // return usable token artwork on its first response instead of relying on a
+    // slow, rate-limited browser-side metadata queue.
+    const metadataImageTask = fetchLastChanceMetadataImages(metadataUris);
     const [pumpPriceMap, dexMarketMap, geckoMarketMap, chordMarketMap] = await Promise.all([
       fetchPumpDataPrices(pumpMints),
       fetchDexScreenerGraduatedMetrics(pumpMints),
@@ -1297,13 +1304,9 @@ function refreshLastChanceFastCache(rows) {
     // returned empty datasets for new launches and triggered 429 cooldowns.
     // Pool volume is now taken from the single batched DexScreener response.
 
-    const metadataUris = Object.fromEntries(selected.map(row => [
-      row.mint || row.token_mint,
-      row.metadata_uri || row.metadataUri || row.uri || row.token_uri || null
-    ]).filter(([mint, uri]) => mint && uri));
-    // Resolve metadata images directly from each saved URI in parallel; the
-    // Shrine reserve lookup remains paced separately at one request per second.
-    void fetchLastChanceMetadataImages(metadataUris).catch(error =>
+    // Image metadata is fetched in parallel with market metrics above.
+    // Keep failures isolated so one malformed URI cannot break the feed.
+    await metadataImageTask.catch(error =>
       console.warn("KEXIUM Last Chance image batch failed:", error?.message || error));
     void fetchShrineTokenInfoBatch(pumpMints, metadataUris).then(shrineInfoMap => {
       console.info("KEXIUM Last Chance Shrine metadata enrichment", {
@@ -1513,7 +1516,7 @@ export default async function handler(req, res) {
       const refresh = refreshLastChanceFastCache(selected);
       await Promise.race([
         refresh,
-        new Promise(resolve => setTimeout(resolve, 3200))
+        new Promise(resolve => setTimeout(resolve, 5500))
       ]);
       const fastMetrics = lastChanceFastCache.metrics;
       const fastImages = lastChanceFastCache.images;
