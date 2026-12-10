@@ -240,7 +240,7 @@ function renderLifecycleTokens(items,category){
   for(const row of normalized){const mint=String(row.mint||'').trim();if(!mint)continue;const prior=uniqueByMint.get(mint)||{};uniqueByMint.set(mint,{...prior,...row})}
   const filtered=discoveryApplyFilters([...uniqueByMint.values()],category);
   if(!filtered.length){discoveryState('No tokens match these filters','Change your values or reset the filters to see more launches.');return}
-  if(category==='graduated')filtered.slice(0,15).forEach(row=>queueDiscoveryNarrative(row.mint));
+  if(category==='graduated')filtered.slice(0,15).forEach(row=>queueDiscoveryNarrative(row.mint));else if(category==='last')filtered.filter(row=>!discoveryNormalizeImageUrl(row.image_url)&&!discoveryTokenImageCache.has(row.mint)).slice(0,15).forEach(row=>queueDiscoveryNarrative(row.mint));
   discoveryFeed.className='discovery-list';
   const lifecycleCardMarkup=filtered.slice(0,15).map((row,index)=>{
     const mint=row.mint,name=row.name||row.symbol||'Token',symbol=row.symbol||'TOKEN';
