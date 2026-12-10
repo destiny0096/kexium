@@ -272,7 +272,7 @@ async function loadLifecycleTokens(category,force=false){
   const cached=lifecycleCache.get(category);
   // Always switch to already-loaded content immediately; refresh it in the background.
   if(cached)renderLifecycleTokens(cached,category);
-  else discoveryState(category==='graduated'?'Loading graduated tokens…':'Loading active Solana tokens…','Retrieving verified token lifecycle data.');
+  else if(category==='graduated')discoveryState('Loading graduated tokens…','Retrieving verified token lifecycle data.');else{discoveryFeed.className='discovery-list';discoveryFeed.replaceChildren()}
   if(cached&&cached.length&&!force&&Date.now()-(lifecycleFetchedAt.get(category)||0)<5000)return;
   const request=(async()=>{
     try{
