@@ -29,10 +29,19 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const html = fs.readFileSync('index.html', 'utf8');
-          const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
-          for (const [index, match] of scripts.entries()) {
-            if (match[1].trim()) new Function(match[1]);
+          const scripts = [];
+          let remaining = html;
+          while (remaining.includes('<script')) {
+            remaining = remaining.slice(remaining.indexOf('<script') + 7);
+            const tagEnd = remaining.indexOf('>');
+            if (tagEnd < 0) break;
+            remaining = remaining.slice(tagEnd + 1);
+            const scriptEnd = remaining.indexOf('</script>');
+            if (scriptEnd < 0) break;
+            scripts.push(remaining.slice(0, scriptEnd));
+            remaining = remaining.slice(scriptEnd + 9);
           }
+          for (const source of scripts) if (source.trim()) new Function(source);
           console.log(`Validated ${scripts.length} inline script blocks`);
           NODE
       - name: Smoke-test live Last Chance API
