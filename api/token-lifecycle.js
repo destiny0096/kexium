@@ -1023,7 +1023,7 @@ async function fetchChordTokenInfoBatch(mints) {
   };
   // Token lookups are independent and keyless; parallelize enough to avoid
   // serial batches delaying the first usable market data for new launches.
-  await Promise.all(Array.from({ length: Math.min(10, mints.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(5, mints.length) }, worker));
   return output;
 }
 
@@ -1233,17 +1233,32 @@ function refreshLastChanceFastCache(rows) {
     // rate-limits the whole enrichment queue. DexScreener's batched token
     // endpoint is the independent, keyless source for pool liquidity, 24h
     // volume and indexed token images (including PumpSwap pairs).
-    const [pumpPriceMap, dexMarketMap] = await Promise.all([
+    const [pumpPriceMap, dexMarketMap, geckoMarketMap, chordMarketMap] = await Promise.all([
       fetchPumpDataPrices(pumpMints),
-      fetchDexScreenerGraduatedMetrics(pumpMints)
+      fetchDexScreenerGraduatedMetrics(pumpMints),
+      fetchGeckoLastMetrics(selected),
+      fetchChordTokenInfoBatch(pumpMints)
     ]);
     const metrics = {};
     for (const mint of pumpMints) {
       const price = pumpPriceMap[mint] || {};
       const dex = dexMarketMap[mint] || {};
+      const gecko = geckoMarketMap[mint] || {};
+      const chord = chordMarketMap[mint] || {};
+      // Prefer DexScreener's best indexed pool, then GeckoTerminal's token
+      // aggregate, then Chord's independent token endpoint. Only non-null
+      // values are merged, so an empty provider response never erases data.
+      const marketSources = [dex, gecko, chord];
+      const combined = {};
+      for (const source of marketSources) {
+        for (const [key, value] of Object.entries(source)) {
+          if (key !== "_liquidity_rank" && value != null && value !== "" && combined[key] == null) {
+            combined[key] = value;
+          }
+        }
+      }
       metrics[mint] = {
-        ...Object.fromEntries(Object.entries(dex).filter(([key, value]) =>
-          key !== "_liquidity_rank" && value != null && value !== "")),
+        ...combined,
         ...Object.fromEntries(Object.entries({
           price_usd: price.price_usd,
           market_cap_usd: price.market_cap_usd,
@@ -1253,8 +1268,14 @@ function refreshLastChanceFastCache(rows) {
           graduation_progress_percent: price.graduation_progress_percent
         }).filter(([, value]) => value != null && value !== ""))
       };
-      if (dex.image_url) lastChanceFastCache.images[mint] = dex.image_url;
+      const image = normalizeImageUrl(dex.image_url || gecko.image_url || chord.image_url);
+      if (image) lastChanceFastCache.images[mint] = image;
     }
+    // PumpData's 24 hourly candles provide an additional keyless 24h-volume
+    // source when indexed pool APIs have no volume. Strictly budgeted and
+    // cached per mint, so this runs in the background without slowing cards.
+    void fetchPumpDataCandleVolumes(pumpMints).catch(error =>
+      console.warn("KEXIUM Last Chance candle-volume fallback failed:", error?.message || error));
     const mergedMetrics = { ...lastChanceFastCache.metrics };
     for (const [mint, fresh] of Object.entries(metrics)) {
       const validFields = Object.fromEntries(Object.entries(fresh)
@@ -1288,7 +1309,11 @@ function refreshLastChanceFastCache(rows) {
     console.info("KEXIUM Last Chance fast enrichment", {
       tokens: selected.length,
       marketData: Object.keys(metrics).length,
-      source: "pumpdata-price"
+      dex: Object.keys(dexMarketMap).length,
+      gecko: Object.keys(geckoMarketMap).length,
+      chord: Object.keys(chordMarketMap).length,
+      images: Object.values(metrics).filter(value => Boolean(value.image_url)).length,
+      volumeFallback: "pumpdata-hourly-candles"
     });
   })().catch(error => {
     console.warn("KEXIUM Last Chance background refresh failed:", error?.message || error);
