@@ -4,6 +4,7 @@ import { neon } from "@neondatabase/serverless";
 import newLaunchesHandler from "./api/new-launches.js";
 import tokenLifecycleHandler from "./api/token-lifecycle.js";
 import setupHeliusWebhookHandler from "./api/setup-helius-webhook.js";
+import narrativePostHandler from "./api/narrative-post.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -13,6 +14,7 @@ app.use(express.json({ limit: "2mb" }));
 app.all("/api/new-launches", (req, res) => newLaunchesHandler(req, res));
 app.all("/api/token-lifecycle", (req, res) => tokenLifecycleHandler(req, res));
 app.all("/api/setup-helius-webhook", (req, res) => setupHeliusWebhookHandler(req, res));
+app.all("/api/narrative-post", (req, res) => narrativePostHandler(req, res));
 
 app.get("/healthz", (_req, res) => res.status(200).json({ ok: true, service: "kexium" }));
 
