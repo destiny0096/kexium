@@ -14,3 +14,5 @@ jobs:
           node-version: 20
       - name: Test token image providers without touching production
         run: node scripts/token-image-provider-test.mjs
+      - name: Test live Last Chance image integration
+        run: node scripts/last-chance-image-integration-test.mjs
