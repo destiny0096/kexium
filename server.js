@@ -228,23 +228,85 @@ function startShrineStreams() {
     })();
   });
 
+  // Coalesce the bursty Shrine price stream into one Neon write per short window.
+  // This avoids firing a separate HTTP database request for every token update.
+  const pendingLastChanceWrites = new Map();
+  let lastChanceWriteTimer = null;
+  let lastChanceWriteInFlight = false;
+  const scheduleLastChanceWriteFlush = (delay = 450) => {
+    if (lastChanceWriteTimer) return;
+    lastChanceWriteTimer = setTimeout(() => {
+      lastChanceWriteTimer = null;
+      void flushLastChanceWrites();
+    }, delay);
+  };
+  const flushLastChanceWrites = async () => {
+    if (lastChanceWriteInFlight || !pendingLastChanceWrites.size) return;
+    lastChanceWriteInFlight = true;
+    const batch = [...pendingLastChanceWrites.values()];
+    pendingLastChanceWrites.clear();
+    const payload = JSON.stringify(batch);
+    try {
+      let lastError = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await db`WITH incoming AS (
+            SELECT * FROM jsonb_to_recordset(${payload}::jsonb) AS x(
+              mint text, price_usd double precision, market_cap_usd double precision,
+              fdv_usd double precision, liquidity_usd double precision, volume_24h_usd double precision
+            )
+          )
+          UPDATE pump_launches AS p SET
+            price_usd = COALESCE(incoming.price_usd, p.price_usd),
+            market_cap_usd = COALESCE(incoming.market_cap_usd, p.market_cap_usd),
+            fdv_usd = COALESCE(incoming.fdv_usd, p.fdv_usd),
+            liquidity_usd = COALESCE(incoming.liquidity_usd, p.liquidity_usd),
+            volume_24h_usd = COALESCE(incoming.volume_24h_usd, p.volume_24h_usd),
+            updated_at = NOW()
+          FROM incoming WHERE p.mint = incoming.mint`;
+          lastError = null;
+          break;
+        } catch (error) {
+          lastError = error;
+          if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+        }
+      }
+      if (lastError) {
+        for (const row of batch) {
+          const current = pendingLastChanceWrites.get(row.mint) || {};
+          pendingLastChanceWrites.set(row.mint, { ...row, ...current });
+        }
+        console.warn("KEXIUM Last Chance batched price write deferred:", {
+          tokens: batch.length, error: lastError?.message || lastError
+        });
+        scheduleLastChanceWriteFlush(5000);
+      } else {
+        console.info("KEXIUM Last Chance batched price write", { tokens: batch.length });
+      }
+    } finally {
+      lastChanceWriteInFlight = false;
+      if (pendingLastChanceWrites.size && !lastChanceWriteTimer) scheduleLastChanceWriteFlush(450);
+    }
+  };
+
   socket.on("token_update", update => {
     const mint = update?.mint || update?.tokenMint || update?.address || lastChancePoolToMint.get(update?.pool);
     if (!mint || !subscribedLastChanceMints.has(mint)) return;
     const numeric = value => value == null || value === "" || !Number.isFinite(Number(value)) ? null : Number(value);
-    const price = numeric(update.priceUSD ?? update.price_usd);
-    const marketCap = numeric(update.marketCapUSD ?? update.market_cap_usd);
-    const fdv = numeric(update.fdvUSD ?? update.fdv_usd);
-    const liquidity = numeric(update.liquidityUSD ?? update.liquidity_usd);
-    const volume = numeric(update.volume24hUSD ?? update.volume_24h_usd);
-    void db`UPDATE pump_launches SET
-      price_usd = COALESCE(${price}, price_usd),
-      market_cap_usd = COALESCE(${marketCap}, market_cap_usd),
-      fdv_usd = COALESCE(${fdv}, fdv_usd),
-      liquidity_usd = COALESCE(${liquidity}, liquidity_usd),
-      volume_24h_usd = COALESCE(${volume}, volume_24h_usd),
-      updated_at = NOW()
-      WHERE mint = ${mint}`.catch(error => console.warn("KEXIUM Last Chance live price write failed:", error?.message || error));
+    const values = {
+      mint,
+      price_usd: numeric(update.priceUSD ?? update.price_usd),
+      market_cap_usd: numeric(update.marketCapUSD ?? update.market_cap_usd),
+      fdv_usd: numeric(update.fdvUSD ?? update.fdv_usd),
+      liquidity_usd: numeric(update.liquidityUSD ?? update.liquidity_usd),
+      volume_24h_usd: numeric(update.volume24hUSD ?? update.volume_24h_usd)
+    };
+    if (Object.values(values).slice(1).every(value => value == null)) return;
+    pendingLastChanceWrites.set(mint, {
+      ...(pendingLastChanceWrites.get(mint) || {}),
+      ...Object.fromEntries(Object.entries(values).filter(([, value]) => value != null))
+    });
+    scheduleLastChanceWriteFlush();
   });
   socket.on("connect_error", error => console.warn("KEXIUM Shrine connection error:", error?.message || error));
   socket.on("disconnect", reason => {
