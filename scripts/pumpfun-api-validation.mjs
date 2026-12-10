@@ -45,6 +45,21 @@ if (price.ok) {
   report.price_item = item;
 } else report.price_error = price.error;
 
+const candles = await attempt("PumpData 24h candles for fresh launch", BASE + "/candles/" + encodeURIComponent(create.mint) + ".json?res=1h&limit=24");
+if (candles.ok) {
+  const bars = Array.isArray(candles.body?.candles) ? candles.body.candles :
+    Array.isArray(candles.body?.data) ? candles.body.data : [];
+  report.candle_count = bars.length;
+  report.candle_sample = bars[0] || null;
+  report.candle_keys = Object.keys(candles.body || {});
+}
+const shrine = await attempt("Shrine public metadata for fresh launch", "https://sol.shrine.trade/metadata?mint=" + encodeURIComponent(create.mint));
+if (shrine.ok) {
+  report.shrine_metadata_keys = Object.keys(shrine.body || {});
+  report.shrine_image = shrine.body?.image || null;
+  report.shrine_uri = shrine.body?.uri || null;
+  report.shrine_real_sol_reserves = shrine.body?.pumpfun?.real_sol_reserves ?? shrine.body?.real_sol_reserves ?? null;
+}
 const status = await attempt("PumpData status freshness", BASE + "/status.json");
 if (status.ok) report.live_recorder = status.body?.components?.find(c => c.id === "live") || null;
 console.log("\nSUMMARY", JSON.stringify(report, null, 2));
