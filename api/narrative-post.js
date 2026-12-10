@@ -35,12 +35,14 @@ async function fetchTweetMedia(id) {
     const media = [
       ...(Array.isArray(tweet.mediaDetails) ? tweet.mediaDetails : []),
       ...(Array.isArray(tweet.extended_entities?.media) ? tweet.extended_entities.media : []),
-      ...(Array.isArray(tweet.entities?.media) ? tweet.entities.media : [])
+      ...(Array.isArray(tweet.entities?.media) ? tweet.entities.media : []),
+      ...(Array.isArray(tweet.photos) ? tweet.photos.map(photo => ({ ...photo, media_url_https: photo.url || photo.src })) : []),
+      ...(tweet.video ? [tweet.video] : [])
     ];
     let image = "", video = "";
     for (const item of media) {
-      image ||= safeImage(item.media_url_https || item.media_url || item.preview_image_url || "");
-      const variants = Array.isArray(item.video_info?.variants) ? item.video_info.variants : [];
+      image ||= safeImage(item.media_url_https || item.media_url || item.preview_image_url || item.media_url || item.url || item.src || "");
+      const videoInfo = item.video_info || item.videoInfo || item.video?.video_info || {};\n      const variants = Array.isArray(videoInfo.variants) ? videoInfo.variants : [];
       const mp4 = variants.filter(v => v.content_type === "video/mp4" || /\.mp4(?:$|[?#])/i.test(v.url || ""))
         .sort((x, y) => Number(y.bitrate || 0) - Number(x.bitrate || 0));
       video ||= mp4.map(v => safeVideo(v.url || "")).find(Boolean) || "";
@@ -71,14 +73,14 @@ function extractTweets(html) {
   }).filter(Boolean);
 }
 export default async function narrativePostHandler(req, res) {
-  res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
   const mint = String(req.query?.mint || "");
   const symbol = String(req.query?.symbol || "").replace(/^\$/, "").trim().slice(0, 20);
   const name = String(req.query?.name || "").trim().slice(0, 80);
   const handle = String(req.query?.handle || "").replace(/^@/, "").trim();
   const postId = String(req.query?.postId || "").trim();
-  if (!MINT_RE.test(mint) || !HANDLE_RE.test(handle) || (postId && !/^\\d{10,25}$/.test(postId))) {
+  if (!MINT_RE.test(mint) || !HANDLE_RE.test(handle) || (postId && !/^\d{10,25}$/.test(postId))) {
     return res.status(400).json({ error: "A valid token address and official X handle are required" });
   }
   const key = mint + ":" + handle.toLowerCase() + ":" + (postId || "latest");
