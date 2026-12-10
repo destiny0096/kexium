@@ -6,6 +6,7 @@ on:
     paths:
       - "api/**"
       - "server.js"
+      - "index.html"
       - ".github/workflows/kexium-node-check.yml"
   workflow_dispatch:
 permissions:
@@ -22,3 +23,44 @@ jobs:
         run: node --check api/token-lifecycle.js
       - name: Check server syntax
         run: node --check server.js
+
+      - name: Check inline discovery scripts
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const html = fs.readFileSync('index.html', 'utf8');
+          const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)];
+          for (const [index, match] of scripts.entries()) {
+            if (match[1].trim()) new Function(match[1]);
+          }
+          console.log(`Validated ${scripts.length} inline script blocks`);
+          NODE
+      - name: Smoke-test live Last Chance API
+        run: |
+          node --input-type=module <<'NODE'
+          const url = 'https://kexium.onrender.com/api/token-lifecycle?category=last&limit=15';
+          const request = async () => {
+            const started = Date.now();
+            const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+            const body = await response.json();
+            const items = Array.isArray(body.items) ? body.items : [];
+            const elapsed = Date.now() - started;
+            const summary = {
+              status: response.status,
+              elapsed_ms: elapsed,
+              items: items.length,
+              images: items.filter(item => item.image_url).length,
+              liquidity: items.filter(item => Number(item.liquidity_usd) > 0).length,
+              volume_24h: items.filter(item => Number(item.volume_24h_usd) >= 0 && item.volume_24h_usd != null).length,
+              newest: items[0]?.created_at || null
+            };
+            console.log(JSON.stringify(summary));
+            if (!response.ok || !body.success || !Array.isArray(body.items) || items.length === 0 || elapsed > 12000) {
+              throw new Error('Last Chance live API smoke test failed');
+            }
+            return summary;
+          };
+          await request();
+          await new Promise(resolve => setTimeout(resolve, 7000));
+          await request();
+          NODE
