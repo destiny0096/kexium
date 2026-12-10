@@ -1,0 +1,20 @@
+name: Pump.fun API validation (isolated)
+on:
+  push:
+    branches:
+      - test/pumpfun-api-validation
+    paths:
+      - ".github/workflows/pumpfun-api-validation.yml"
+      - "scripts/pumpfun-api-validation.mjs"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout isolated test branch
+        uses: actions/checkout@v4
+      - name: Run live API checks (no keys, no paid services)
+        run: node scripts/pumpfun-api-validation.mjs
