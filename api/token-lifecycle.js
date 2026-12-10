@@ -979,19 +979,22 @@ function refreshLastChanceFastCache(rows) {
     // price, or the initial list response.
     lastChanceFastCache.metrics = { ...lastChanceFastCache.metrics, ...metrics };
     lastChanceFastCache.at = Date.now();
-    void Promise.all(selected.map(async row => {
-      const mint = row.mint || row.token_mint;
-      if (!mint) return [mint, null];
-      if (pumpCoinMap[mint]?.image_url) return [mint, pumpCoinMap[mint].image_url];
-      const stored = normalizeImageUrl(row.image_url || row.image_uri || row.image);
-      if (stored) return [mint, stored];
-      const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri || pumpCoinMap[mint]?.metadata_uri;
-      return [mint, await fetchMetadataImage(uri)];
-    })).then(entries => {
+    try {
+      const entries = await Promise.all(selected.map(async row => {
+        const mint = row.mint || row.token_mint;
+        if (!mint) return [mint, null];
+        if (pumpCoinMap[mint]?.image_url) return [mint, pumpCoinMap[mint].image_url];
+        const stored = normalizeImageUrl(row.image_url || row.image_uri || row.image);
+        if (stored) return [mint, stored];
+        const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri || pumpCoinMap[mint]?.metadata_uri;
+        return [mint, await fetchMetadataImage(uri)];
+      }));
       const resolved = Object.fromEntries(entries.filter(([mint, url]) => mint && url));
       lastChanceFastCache.images = { ...lastChanceFastCache.images, ...resolved };
       console.info("KEXIUM Last Chance image enrichment", { requested: selected.length, resolved: Object.keys(resolved).length });
-    }).catch(error => console.warn("KEXIUM Last Chance image enrichment failed:", error?.message || error));
+    } catch (error) {
+      console.warn("KEXIUM Last Chance image enrichment failed:", error?.message || error);
+    }
 
     // Chord metadata can be slower than the live curve and market feeds. Run
     // it after the first response and merge only missing fields when it lands.
@@ -1059,7 +1062,10 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
   // as if the token had just launched.
   const created = asTimestamp(details.created_at || row.created || row.created_at || row.launch_time || market.created_at);
   const graduatedAt = asTimestamp(row.graduated_at || row.migrated_at || row.completed_at);
-  const priceCandidate = Number(market.price_usd ?? row.price_usd ?? row.price ?? details.price_usd);
+  const positivePrice = [market.price_usd, row.price_usd, row.price, details.price_usd]
+    .map(value => value == null || value === "" ? NaN : Number(value))
+    .find(value => Number.isFinite(value) && value > 0);
+  const priceCandidate = positivePrice ?? NaN;
   const supplyCandidate = Number(row.token_supply);
   const derivedCap = Number.isFinite(priceCandidate) && priceCandidate > 0 &&
     Number.isFinite(supplyCandidate) && supplyCandidate > 0 ? priceCandidate * supplyCandidate : null;
@@ -1109,7 +1115,10 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
       // Shrine stores Pump.fun graduation progress as a percentage (0-100).
       // PumpData and Pump.fun live readers are normalized to the same scale.
       // Do not multiply small percentages (e.g. 0.6%) by 100.
-      const value = raw == null || raw === "" ? NaN : Number(raw);
+      const parsed = raw == null || raw === "" ? NaN : Number(raw);
+      // Pump.fun curve values from Shrine are sometimes fractions (0-1)
+      // and sometimes percentages (0-100). Normalize fractions to percent.
+      const value = Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed * 100 : parsed;
       return Number.isFinite(value) && value >= 0 && value < 100 ? value : null;
     })(),
     market_cap_usd: Number.isFinite(marketCap) && marketCap > 0 ? marketCap : null,
