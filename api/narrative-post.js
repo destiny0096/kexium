@@ -21,7 +21,7 @@ function safeImage(value = "") {
 function safeVideo(value = "") {
   try {
     const url = new URL(value);
-    return url.protocol === "https:" && url.hostname === "video.twimg.com" && /\\.(mp4|m3u8)(?:$|[?#])/i.test(url.href) ? url.href : "";
+    return url.protocol === "https:" && url.hostname === "video.twimg.com" && /\.(mp4|m3u8)(?:$|[?#])/i.test(url.href) ? url.href : "";
   } catch { return ""; }
 }
 function extractTweets(html) {
@@ -31,13 +31,13 @@ function extractTweets(html) {
     const textHtml = block.match(/<p\b[^>]*class=["'][^"']*timeline-Tweet-text[^"']*["'][^>]*>([\s\S]*?)<\/p>/i)?.[1] || "";
     const text = stripHtml(textHtml);
     const time = block.match(/<time\b[^>]*datetime=["']([^"']+)["']/i)?.[1] || "";
-    const imageCandidates = [...block.matchAll(/<(?:img|source)\\b[^>]*(?:src|data-src|data-original)=["']([^"']+)["']/gi)]
+    const imageCandidates = [...block.matchAll(/<(?:img|source)\b[^>]*(?:src|data-src|data-original)=["']([^"']+)["']/gi)]
       .map(match => safeImage(decodeHtml(match[1])));
     const posterCandidates = [...block.matchAll(/poster=["']([^"']+)["']/gi)]
       .map(match => safeImage(decodeHtml(match[1])));
     const images = [...new Set([...imageCandidates, ...posterCandidates].filter(Boolean))]
-      .filter(url => /\\/media\\//.test(url));
-    const videoCandidates = [...block.matchAll(/<(?:video|source)\\b[^>]*src=["']([^"']+)["']/gi)]
+      .filter(url => /\/media\//.test(url));
+    const videoCandidates = [...block.matchAll(/<(?:video|source)\b[^>]*src=["']([^"']+)["']/gi)]
       .map(match => safeVideo(decodeHtml(match[1])));
     const video = [...new Set(videoCandidates)].find(Boolean) || "";
     return id && text ? { id, text, published: time, image: images[0] || "", video } : null;
