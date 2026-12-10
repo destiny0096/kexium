@@ -1,4 +1,4 @@
-name: Pump.fun API validation (isolated)
+name: Pump.fun API validation (isolated) # isolated live test only
 on:
   push:
     branches:
