@@ -947,18 +947,21 @@ function refreshLastChanceFastCache(rows) {
 
     // Fast market sources are the critical path. Do not let Shrine's paced,
     // one-token-at-a-time metadata endpoint hold back prices or images.
-    const [gecko, dex, curve, pumpCoins] = await Promise.allSettled([
+    const [gecko, dex, curve, pumpCoins, pumpPrices] = await Promise.allSettled([
       fetchGeckoLastMetrics(selected),
       fetchDexScreenerLastMetrics(mints),
       fetchPumpDataLastProgress(),
-      Promise.all(pumpMints.map(async mint => [mint, await fetchCachedPumpCoinDetails(mint)]))
+      Promise.all(pumpMints.map(async mint => [mint, await fetchCachedPumpCoinDetails(mint)])),
+      fetchPumpDataPrices(pumpMints)
     ]);
     const pumpCoinMap = pumpCoins.status === "fulfilled" ? Object.fromEntries(pumpCoins.value.filter(([, value]) => value)) : {};
+    const pumpPriceMap = pumpPrices.status === "fulfilled" ? pumpPrices.value : {};
     const metrics = {};
     for (const mint of mints) {
       metrics[mint] = {};
       for (const source of [
         pumpCoinMap[mint] || null,
+        pumpPriceMap[mint] || null,
         gecko.status === "fulfilled" ? gecko.value[mint] : null,
         dex.status === "fulfilled" ? dex.value[mint] : null
       ]) {
@@ -1160,7 +1163,20 @@ export default async function handler(req, res) {
           mint
         });
       }
-      sourceRows = [...uniqueRows.values()].sort((a, b) =>
+      // Collapse copied launches that reuse the exact same metadata URI,
+      // name and symbol. Keep separate mints when their token identity differs.
+      const uniqueLaunchIdentity = new Map();
+      for (const row of uniqueRows.values()) {
+        const metadataUri = String(row.metadata_uri || row.metadataUri || row.token_uri || "").trim().replace(/\\/$/, "").toLowerCase();
+        const identity = metadataUri
+          ? [String(row.name || "").trim().toLowerCase(), String(row.symbol || "").trim().toLowerCase(), metadataUri].join("|")
+          : String(row.mint || "").trim();
+        const prior = uniqueLaunchIdentity.get(identity);
+        if (!prior || timestampValue(row.created_at || row.created || row.launch_time) > timestampValue(prior.created_at || prior.created || prior.launch_time)) {
+          uniqueLaunchIdentity.set(identity, row);
+        }
+      }
+      sourceRows = [...uniqueLaunchIdentity.values()].sort((a, b) =>
         timestampValue(b.created_at || b.created || b.launch_time) - timestampValue(a.created_at || a.created || a.launch_time) ||
         (Number(b._progress) || 0) - (Number(a._progress) || 0)
       );
