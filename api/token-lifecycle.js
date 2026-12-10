@@ -547,7 +547,9 @@ async function fetchPumpDataPrices(mints) {
       result[mint] = {
         market_cap_usd: row?.market_cap_usd ?? row?.mcap_usd ?? row?.market_cap ?? null,
         price_usd: row?.price_usd ?? row?.price ?? null,
-        graduation_progress: Number.isFinite(parsedProgress)
+        // Keep PumpData's value as an explicit percent field so values
+        // below 1% are not mistaken for a 0-1 fraction a second time.
+        graduation_progress_percent: Number.isFinite(parsedProgress)
           ? Math.max(0, Math.min(100, parsedProgress <= 1 ? parsedProgress * 100 : parsedProgress)) : null,
         last_trade: row?.last_trade || null,
         price_source: row?.source || null
@@ -1035,8 +1037,8 @@ function refreshLastChanceFastCache(rows) {
       // secondary metadata source overwrite a verified market valuation.
       // PumpData /price.json reports curve_progress as a fraction (0-1);
       // fetchPumpDataPrices normalizes it to the UI's percentage scale (0-100).
-      if (pumpPriceMap[mint]?.graduation_progress != null) {
-        metrics[mint].graduation_progress = pumpPriceMap[mint].graduation_progress;
+      if (pumpPriceMap[mint]?.graduation_progress_percent != null) {
+        metrics[mint].graduation_progress_percent = pumpPriceMap[mint].graduation_progress_percent;
       }
     }
 
@@ -1177,13 +1179,14 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     source: row.source || null,
     graduated_pool_address: row.graduated_pool_address || null,
     graduation_progress: category === "graduated" ? 100 : (() => {
+      const explicitPercent = market.graduation_progress_percent ?? row.graduation_progress_percent;
+      if (explicitPercent != null && explicitPercent !== "") {
+        const value = Number(explicitPercent);
+        return Number.isFinite(value) && value >= 0 && value < 100 ? value : null;
+      }
       const raw = market.graduation_progress ?? row._progress ?? row.graduation_progress;
-      // Shrine stores Pump.fun graduation progress as a percentage (0-100).
-      // PumpData and Pump.fun live readers are normalized to the same scale.
-      // Do not multiply small percentages (e.g. 0.6%) by 100.
       const parsed = raw == null || raw === "" ? NaN : Number(raw);
-      // Pump.fun curve values from Shrine are sometimes fractions (0-1)
-      // and sometimes percentages (0-100). Normalize fractions to percent.
+      // Legacy DB/Shrine curve values can be fractions (0-1) or percentages.
       const value = Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed * 100 : parsed;
       return Number.isFinite(value) && value >= 0 && value < 100 ? value : null;
     })(),
