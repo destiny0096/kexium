@@ -975,7 +975,12 @@ async function fetchChordTokenInfo(mint) {
       const response = await fetch("https://api.getchord.xyz/v1/chains/solana/token/" + encodeURIComponent(mint), {
         headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(4500)
       });
-      if (!response.ok) return cached?.value || null;
+      if (!response.ok) {
+        // Cache misses and transient provider errors briefly; otherwise every
+        // 4-second Last Chance refresh can fan out another request per token.
+        chordTokenCache.set(mint, { at: Date.now(), value: cached?.value || null });
+        return cached?.value || null;
+      }
       const item = await response.json();
       const price = Number(item.priceUsd);
       const supply = Number(item.supply);
@@ -1002,8 +1007,10 @@ async function fetchChordTokenInfo(mint) {
         chordTokenCache.set(mint, { at: Date.now(), value });
         return value;
       }
+      chordTokenCache.set(mint, { at: Date.now(), value: cached?.value || null });
       return cached?.value || null;
     } catch (error) {
+      chordTokenCache.set(mint, { at: Date.now(), value: cached?.value || null });
       console.warn("KEXIUM Last Chance Chord token lookup unavailable:", mint, error?.message || error);
       return cached?.value || null;
     }
