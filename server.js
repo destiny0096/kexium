@@ -43,6 +43,41 @@ app.get("/api/narrative-media", async (req, res) => {
   }
 });
 
+// Proxy X-hosted videos with byte-range support so mobile browsers can seek and keep playback stable.
+app.get("/api/narrative-video", async (req, res) => {
+  try {
+    const source = new URL(String(req.query?.url || ""));
+    if (source.protocol !== "https:" || source.hostname !== "video.twimg.com" ||
+        !/\.(mp4|m3u8)(?:$|[?#])/i.test(source.href)) {
+      return res.status(400).json({ error: "Unsupported video host" });
+    }
+    const headers = {
+      accept: "video/mp4,application/vnd.apple.mpegurl,*/*",
+      referer: "https://x.com/",
+      "user-agent": "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 KEXIUM/1.0"
+    };
+    if (req.headers.range) headers.range = req.headers.range;
+    const upstream = await fetch(source.href, { headers, signal: AbortSignal.timeout(20000) });
+    if (!upstream.ok && upstream.status !== 206) {
+      return res.status(502).json({ error: "Original X video could not be retrieved" });
+    }
+    const type = upstream.headers.get("content-type") || (source.pathname.toLowerCase().endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp4");
+    res.status(upstream.status);
+    res.setHeader("Content-Type", type);
+    res.setHeader("Accept-Ranges", upstream.headers.get("accept-ranges") || "bytes");
+    for (const header of ["content-length", "content-range"]) {
+      const value = upstream.headers.get(header);
+      if (value) res.setHeader(header, value);
+    }
+    res.setHeader("Cache-Control", "private, max-age=300");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return res.send(Buffer.from(await upstream.arrayBuffer()));
+  } catch (error) {
+    console.warn("KEXIUM narrative video proxy failed:", error?.message || error);
+    return res.status(502).json({ error: "Could not retrieve original X video" });
+  }
+});
+
 app.get("/healthz", (_req, res) => res.status(200).json({ ok: true, service: "kexium" }));
 
 // Shrine's free, keyless launch and migration streams provide a live fallback
