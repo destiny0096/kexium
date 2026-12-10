@@ -26,32 +26,39 @@ function safeVideo(value = "") {
 }
 async function fetchTweetMedia(id) {
   try {
-    const response = await fetch("https://cdn.syndication.twimg.com/tweet-result?id=" + encodeURIComponent(id) + "&lang=en", {
-      headers: { accept: "application/json", "user-agent": "Mozilla/5.0 KEXIUM narrative media" },
-      signal: AbortSignal.timeout(7000)
+    const response = await fetch("https://api.fxtwitter.com/2/status/" + encodeURIComponent(id), {
+      headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 narrative-post-media" },
+      signal: AbortSignal.timeout(9000)
     });
-    if (!response.ok) return { image: "", video: "" };
-    const tweet = await response.json();
-    const media = [
-      ...(Array.isArray(tweet.mediaDetails) ? tweet.mediaDetails : []),
-      ...(Array.isArray(tweet.extended_entities?.media) ? tweet.extended_entities.media : []),
-      ...(Array.isArray(tweet.entities?.media) ? tweet.entities.media : []),
-      ...(Array.isArray(tweet.photos) ? tweet.photos.map(photo => ({ ...photo, media_url_https: photo.url || photo.src })) : []),
-      ...(tweet.video ? [tweet.video] : [])
-    ];
-    let image = "", video = "";
-    for (const item of media) {
-      image ||= safeImage(item.media_url_https || item.media_url || item.preview_image_url || item.media_url || item.url || item.src || "");
-      const videoInfo = item.video_info || item.videoInfo || item.video?.video_info || {};
-      const variants = Array.isArray(videoInfo.variants) ? videoInfo.variants : [];
-      const mp4 = variants.filter(v => v.content_type === "video/mp4" || /\.mp4(?:$|[?#])/i.test(v.url || ""))
-        .sort((x, y) => Number(y.bitrate || 0) - Number(x.bitrate || 0));
-      video ||= mp4.map(v => safeVideo(v.url || "")).find(Boolean) || "";
-      if (!image && item.type === "video") image = safeImage(item.media_url_https || "");
+    if (!response.ok) return { image: "", video: "", text: "", published: "" };
+    const payload = await response.json();
+    const tweet = payload?.status || payload?.tweet || {};
+    const media = tweet.media || {};
+    const photos = Array.isArray(media.photos) ? media.photos : [];
+    const videos = Array.isArray(media.videos) ? media.videos : [];
+    const all = Array.isArray(media.all) ? media.all : [];
+    let image = "";
+    for (const item of [...photos, ...all, ...videos]) {
+      image ||= safeImage(item.url || item.preview_url || item.previewUrl || item.thumbnail_url || item.thumbnailUrl || "");
+      if (image) break;
     }
-    return { image, video };
-  } catch {
-    return { image: "", video: "" };
+    let video = "";
+    for (const item of [...videos, ...all]) {
+      const formats = Array.isArray(item.formats) ? item.formats : [];
+      const mp4 = formats.filter(v => v.container === "mp4" || /\.mp4(?:$|[?#])/i.test(v.url || ""))
+        .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+      video ||= mp4.map(v => safeVideo(v.url || "")).find(Boolean) || safeVideo(item.url || item.transcode_url || "") || "";
+      if (video) break;
+    }
+    return {
+      image,
+      video,
+      text: typeof tweet.text === "string" ? tweet.text : "",
+      published: tweet.created_at || ""
+    };
+  } catch (error) {
+    console.warn("KEXIUM FxTwitter media lookup failed:", error?.message || error);
+    return { image: "", video: "", text: "", published: "" };
   }
 }
 function extractTweets(html) {
@@ -94,10 +101,10 @@ export default async function narrativePostHandler(req, res) {
         found: true,
         url: "https://x.com/" + handle + "/status/" + postId,
         author: "@" + handle,
-        published: "",
+        published: media.published || "",
         image: media.image,
         video: media.video,
-        text: ""
+        text: media.text || ""
       };
       cache.set(key, { value, expiresAt: Date.now() + 6 * 60 * 60 * 1000 });
       return res.status(200).json(value);
@@ -129,13 +136,14 @@ export default async function narrativePostHandler(req, res) {
       return { ...tweet, score };
     }).filter(tweet => tweet.score >= 55).sort((a, b) => b.score - a.score);
     const best = scored[0];
+    const mediaFallback = best ? await fetchTweetMedia(best.id) : { image: "", video: "" };
     const value = best ? {
       found: true,
       url: "https://x.com/" + handle + "/status/" + best.id,
       author: "@" + handle,
       published: best.published || "",
-      image: best.image || "",
-      video: best.video || "",
+      image: best.image || mediaFallback.image || "",
+      video: best.video || mediaFallback.video || "",
       text: best.text
     } : { found: false };
     cache.set(key, { value, expiresAt: Date.now() + 6 * 60 * 60 * 1000 });
