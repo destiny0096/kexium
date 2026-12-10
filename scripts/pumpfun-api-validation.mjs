@@ -1,6 +1,6 @@
 const BASE = "https://pumpdata.fun";
 const PUMP = "https://frontend-api-v3.pump.fun";
-const timeout = 15000;
+const timeout = 15000; // isolated live endpoint validation; no KEXIUM runtime imports
 
 async function getJson(label, url) {
   const response = await fetch(url, {
