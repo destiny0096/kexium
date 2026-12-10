@@ -64,6 +64,18 @@ if (shrine.ok) {
     if (metadata.ok) {
       report.token_metadata_keys = Object.keys(metadata.body || {});
       report.token_metadata_image = metadata.body?.image || metadata.body?.image_url || null;
+    } else {
+      const path = shrine.body.uri.match(/\/ipfs\/(.+)$/)?.[1];
+      if (path) {
+        for (const gateway of ["https://gateway.pinata.cloud/ipfs/","https://dweb.link/ipfs/","https://nftstorage.link/ipfs/"]) {
+          const fallback = await attempt("IPFS metadata fallback " + gateway, gateway + path);
+          if (fallback.ok) {
+            report.ipfs_fallback_image = fallback.body?.image || fallback.body?.image_url || null;
+            report.ipfs_fallback_gateway = gateway;
+            if (report.ipfs_fallback_image) break;
+          }
+        }
+      }
     }
   }
 }
