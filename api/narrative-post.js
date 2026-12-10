@@ -24,6 +24,33 @@ function safeVideo(value = "") {
     return url.protocol === "https:" && url.hostname === "video.twimg.com" && /\.(mp4|m3u8)(?:$|[?#])/i.test(url.href) ? url.href : "";
   } catch { return ""; }
 }
+async function fetchTweetMedia(id) {
+  try {
+    const response = await fetch("https://cdn.syndication.twimg.com/tweet-result?id=" + encodeURIComponent(id) + "&lang=en", {
+      headers: { accept: "application/json", "user-agent": "Mozilla/5.0 KEXIUM narrative media" },
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!response.ok) return { image: "", video: "" };
+    const tweet = await response.json();
+    const media = [
+      ...(Array.isArray(tweet.mediaDetails) ? tweet.mediaDetails : []),
+      ...(Array.isArray(tweet.extended_entities?.media) ? tweet.extended_entities.media : []),
+      ...(Array.isArray(tweet.entities?.media) ? tweet.entities.media : [])
+    ];
+    let image = "", video = "";
+    for (const item of media) {
+      image ||= safeImage(item.media_url_https || item.media_url || item.preview_image_url || "");
+      const variants = Array.isArray(item.video_info?.variants) ? item.video_info.variants : [];
+      const mp4 = variants.filter(v => v.content_type === "video/mp4" || /\.mp4(?:$|[?#])/i.test(v.url || ""))
+        .sort((x, y) => Number(y.bitrate || 0) - Number(x.bitrate || 0));
+      video ||= mp4.map(v => safeVideo(v.url || "")).find(Boolean) || "";
+      if (!image && item.type === "video") image = safeImage(item.media_url_https || "");
+    }
+    return { image, video };
+  } catch {
+    return { image: "", video: "" };
+  }
+}
 function extractTweets(html) {
   const blocks = html.match(/<div\b[^>]*class=["'][^"']*timeline-Tweet[^"']*["'][^>]*>[\s\S]*?(?=<div\b[^>]*class=["'][^"']*timeline-Tweet[^"']*["']|$)/gi) || [];
   return blocks.map(block => {
@@ -50,13 +77,28 @@ export default async function narrativePostHandler(req, res) {
   const symbol = String(req.query?.symbol || "").replace(/^\$/, "").trim().slice(0, 20);
   const name = String(req.query?.name || "").trim().slice(0, 80);
   const handle = String(req.query?.handle || "").replace(/^@/, "").trim();
-  if (!MINT_RE.test(mint) || !HANDLE_RE.test(handle)) {
+  const postId = String(req.query?.postId || "").trim();
+  if (!MINT_RE.test(mint) || !HANDLE_RE.test(handle) || (postId && !/^\\d{10,25}$/.test(postId))) {
     return res.status(400).json({ error: "A valid token address and official X handle are required" });
   }
   const key = mint + ":" + handle.toLowerCase();
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) return res.status(200).json(cached.value);
   try {
+    if (postId) {
+      const media = await fetchTweetMedia(postId);
+      const value = {
+        found: true,
+        url: "https://x.com/" + handle + "/status/" + postId,
+        author: "@" + handle,
+        published: "",
+        image: media.image,
+        video: media.video,
+        text: ""
+      };
+      cache.set(key, { value, expiresAt: Date.now() + 6 * 60 * 60 * 1000 });
+      return res.status(200).json(value);
+    }
     const endpoint = "https://syndication.twitter.com/srv/timeline-profile/screen-name/" +
       encodeURIComponent(handle) + "?showReplies=false&showHeader=false&showFooter=false&showBorder=false&transparent=false";
     const response = await fetch(endpoint, {
