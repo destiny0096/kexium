@@ -676,30 +676,58 @@ async function fetchPumpDataCandleVolumes(mints) {
   return output;
 }
 
+const dexScreenerTokenMetricsCache = new Map();
+let dexScreenerRateLimitedUntil = 0;
+const DEXSCREENER_METRICS_TTL_MS = 90 * 1000;
+const DEXSCREENER_EMPTY_TTL_MS = 30 * 1000;
+const DEXSCREENER_RATE_LIMIT_COOLDOWN_MS = 5 * 60 * 1000;
+
 async function fetchDexScreenerGraduatedMetrics(mints) {
   const unique = [...new Set(mints.filter(Boolean))];
   const output = {};
-  // DexScreener accepts up to 30 Solana token addresses per request.
-  for (let offset = 0; offset < unique.length; offset += 30) {
-    const batch = unique.slice(offset, offset + 30);
+  const now = Date.now();
+  const stale = [];
+  for (const mint of unique) {
+    const cached = dexScreenerTokenMetricsCache.get(mint);
+    const ttl = cached?.value && Object.keys(cached.value).length
+      ? DEXSCREENER_METRICS_TTL_MS : DEXSCREENER_EMPTY_TTL_MS;
+    if (cached && now - cached.at < ttl) {
+      if (cached.value && Object.keys(cached.value).length) output[mint] = { ...cached.value };
+    } else {
+      stale.push(mint);
+    }
+  }
+
+  // Respect provider cooldown and serve stale cached data instead of creating
+  // a burst of single-token fallback requests after a 429 response.
+  if (Date.now() < dexScreenerRateLimitedUntil) return output;
+
+  for (let offset = 0; offset < stale.length; offset += 30) {
+    const batch = stale.slice(offset, offset + 30);
     try {
       const response = await fetch(
         "https://api.dexscreener.com/tokens/v1/solana/" + batch.map(encodeURIComponent).join(","),
         { headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(6000) }
       );
+      if (response.status === 429) {
+        dexScreenerRateLimitedUntil = Date.now() + DEXSCREENER_RATE_LIMIT_COOLDOWN_MS;
+        console.warn("KEXIUM DexScreener rate limited; cached metrics will be served during cooldown");
+        break;
+      }
       if (!response.ok) {
         console.warn("KEXIUM DexScreener graduated lookup HTTP", response.status);
         continue;
       }
       const pairs = await response.json();
       if (!Array.isArray(pairs)) continue;
+      const bestByMint = {};
       for (const pair of pairs) {
         const mint = pair?.baseToken?.address;
         if (!mint || !batch.includes(mint)) continue;
         const liquidity = Number(pair.liquidity?.usd || 0);
-        const previous = output[mint];
+        const previous = bestByMint[mint];
         if (previous && Number(previous._liquidity_rank || 0) > liquidity) continue;
-        output[mint] = {
+        bestByMint[mint] = {
           price_usd: pair.priceUsd == null ? null : Number(pair.priceUsd),
           market_cap_usd: pair.marketCap ?? null,
           fdv_usd: pair.fdv ?? null,
@@ -716,49 +744,17 @@ async function fetchDexScreenerGraduatedMetrics(mints) {
           _liquidity_rank: liquidity
         };
       }
+      for (const mint of batch) {
+        const value = bestByMint[mint] || null;
+        if (value) delete value._liquidity_rank;
+        dexScreenerTokenMetricsCache.set(mint, { at: Date.now(), value: value || {} });
+        if (value) output[mint] = value;
+      }
     } catch (error) {
       console.warn("KEXIUM DexScreener graduated lookup failed:", error?.message || error);
     }
-    if (offset + 30 < unique.length) await new Promise(resolve => setTimeout(resolve, 300));
+    if (offset + 30 < stale.length) await new Promise(resolve => setTimeout(resolve, 300));
   }
-  // If the batched endpoint has no pair for a mint, try DexScreener's
-  // single-token lookup. This is still free and avoids Jupiter/Helius quotas.
-  const missing = unique.filter(mint => !output[mint] ||
-    ["price_usd","market_cap_usd","fdv_usd","liquidity_usd","volume_24h_usd","image_url"].every(key => output[mint][key] == null));
-  let fallbackCursor = 0;
-  const fallbackWorker = async () => {
-    while (fallbackCursor < missing.length) {
-      const mint = missing[fallbackCursor++];
-      try {
-        const response = await fetch("https://api.dexscreener.com/latest/dex/tokens/" + encodeURIComponent(mint), {
-          headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(5000)
-        });
-        if (!response.ok) continue;
-        const payload = await response.json();
-        const pairs = Array.isArray(payload?.pairs) ? payload.pairs : [];
-        const pair = pairs.filter(item => String(item.chainId || "").toLowerCase() === "solana")
-          .sort((a,b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0];
-        if (!pair) continue;
-        const value = {
-          price_usd: pair.priceUsd == null ? null : Number(pair.priceUsd),
-          market_cap_usd: pair.marketCap ?? null,
-          fdv_usd: pair.fdv ?? null,
-          liquidity_usd: pair.liquidity?.usd ?? null,
-          volume_24h_usd: pair.volume?.h24 ?? null,
-          price_change_24h: pair.priceChange?.h24 ?? null,
-          image_url: normalizeImageUrl(pair.info?.imageUrl || pair.info?.header || null),
-          dex_id: pair.dexId || null,
-          pair_address: pair.pairAddress || null
-        };
-        output[mint] = { ...(output[mint] || {}), ...Object.fromEntries(Object.entries(value).filter(([,v]) => v != null)) };
-      } catch (error) {
-        console.warn("KEXIUM DexScreener single-token fallback failed:", mint, error?.message || error);
-      }
-      await new Promise(resolve => setTimeout(resolve, 300));
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(3, missing.length) }, fallbackWorker));
-  for (const value of Object.values(output)) delete value._liquidity_rank;
   return output;
 }
 
