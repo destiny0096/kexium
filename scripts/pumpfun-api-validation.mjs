@@ -45,6 +45,11 @@ if (price.ok) {
   report.price_item = item;
 } else report.price_error = price.error;
 
+const now = await attempt("PumpData per-token now endpoint", BASE + "/now/" + encodeURIComponent(create.mint) + ".json");
+if (now.ok) {
+  report.now_keys = Object.keys(now.body || {});
+  report.now_volume_fields = Object.fromEntries(Object.entries(now.body || {}).filter(([key]) => /volume|liquidity|reserve|flow|trade/i.test(key)));
+}
 const candles = await attempt("PumpData 24h candles for fresh launch", BASE + "/candles/" + encodeURIComponent(create.mint) + ".json?res=1h&limit=24");
 if (candles.ok) {
   const bars = Array.isArray(candles.body?.candles) ? candles.body.candles :
