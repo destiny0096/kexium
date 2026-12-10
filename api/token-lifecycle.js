@@ -973,19 +973,24 @@ function refreshLastChanceFastCache(rows) {
       if (pumpCoinMap[mint]?.graduation_progress != null) metrics[mint].graduation_progress = pumpCoinMap[mint].graduation_progress;
     }
 
-    const images = {};
-    await Promise.all(selected.map(async row => {
-      const mint = row.mint || row.token_mint;
-      if (!mint) return;
-      if (pumpCoinMap[mint]?.image_url) images[mint] = pumpCoinMap[mint].image_url;
-      if (normalizeImageUrl(row.image_url || row.image_uri || row.image) || images[mint]) return;
-      const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri || pumpCoinMap[mint]?.metadata_uri;
-      const image = await fetchMetadataImage(uri);
-      if (image) images[mint] = image;
-    }));
+    // Publish live metrics immediately. Token metadata/image gateways can be
+    // slow or rate-limited, so image resolution must never hold back progress,
+    // price, or the initial list response.
     lastChanceFastCache.metrics = { ...lastChanceFastCache.metrics, ...metrics };
-    lastChanceFastCache.images = { ...lastChanceFastCache.images, ...images };
     lastChanceFastCache.at = Date.now();
+    void Promise.all(selected.map(async row => {
+      const mint = row.mint || row.token_mint;
+      if (!mint) return [mint, null];
+      if (pumpCoinMap[mint]?.image_url) return [mint, pumpCoinMap[mint].image_url];
+      const stored = normalizeImageUrl(row.image_url || row.image_uri || row.image);
+      if (stored) return [mint, stored];
+      const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri || pumpCoinMap[mint]?.metadata_uri;
+      return [mint, await fetchMetadataImage(uri)];
+    })).then(entries => {
+      const resolved = Object.fromEntries(entries.filter(([mint, url]) => mint && url));
+      lastChanceFastCache.images = { ...lastChanceFastCache.images, ...resolved };
+      console.info("KEXIUM Last Chance image enrichment", { requested: selected.length, resolved: Object.keys(resolved).length });
+    }).catch(error => console.warn("KEXIUM Last Chance image enrichment failed:", error?.message || error));
 
     // Chord metadata can be slower than the live curve and market feeds. Run
     // it after the first response and merge only missing fields when it lands.
@@ -1095,10 +1100,10 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     graduated_pool_address: row.graduated_pool_address || null,
     graduation_progress: category === "graduated" ? 100 : (() => {
       const raw = market.graduation_progress ?? row._progress ?? row.graduation_progress;
-      const parsed = (typeof raw === "number" || (typeof raw === "string" && raw.trim() !== "")) ? Number(raw) : NaN;
-      // Database lifecycle values are stored as a 0-1 curve fraction, while
-      // live provider values are normalized to 0-100. Convert fractions here.
-      const value = Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed * 100 : parsed;
+      // Shrine stores Pump.fun graduation progress as a percentage (0-100).
+      // PumpData and Pump.fun live readers are normalized to the same scale.
+      // Do not multiply small percentages (e.g. 0.6%) by 100.
+      const value = parsed;
       return Number.isFinite(value) && value >= 0 && value < 100 ? value : null;
     })(),
     market_cap_usd: Number.isFinite(marketCap) && marketCap > 0 ? marketCap : null,
@@ -1199,10 +1204,10 @@ export default async function handler(req, res) {
       ]);
       const fastMetrics = lastChanceFastCache.metrics;
       const fastImages = lastChanceFastCache.images;
-      const items = selected.map(row => normalizeItem(row, "last", fastMetrics, fastImages, {}))
-        // Last Chance cards must have a real Pump.fun bonding-curve reading.
-        // Hide unverified rows rather than displaying a misleading empty bar.
-        .filter(item => Number.isFinite(item.graduation_progress) && item.graduation_progress >= 0 && item.graduation_progress < 100);
+      // Keep every eligible Pump.fun launch visible. Progress is sourced from
+      // the saved live curve reading first and refreshed independently; never
+      // collapse the feed to only tokens whose optional enrichment succeeded.
+      const items = selected.map(row => normalizeItem(row, "last", fastMetrics, fastImages, {}));
       return res.status(200).json({
         success: true,
         category: "last",
