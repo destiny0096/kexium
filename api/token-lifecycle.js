@@ -418,7 +418,7 @@ async function fetchMetadataImage(uri) {
     host === "cdn.tokencdn.xyz" || host === "gg.sc" ||
     host === "api.vortexdeployer.com" || host === "j7m.io" ||
     host === "metadata.j7tracker.io" || host === "ipfs.launchblitz.ai" ||
-    host === "meta.thecompanysol.fun" || host === "bouncyapple.pages.dev" ||
+    host === "meta.thecompanysol.fun" || host === "bouncyapple.pages.dev" || host === "qleaf.fun" ||
     host === "meta.sdfgsdfsdf.uk" || host === "pf.jake-98.workers.dev" ||
     (host === "storage.googleapis.com" && (parsed.pathname.startsWith("/pump-fun-metadata/metadata/") || parsed.pathname.startsWith("/padre-user-content-store/coin-launch-metadata-"))) ||
     host === "turbo-gateway.com" || host === "arweave.net";
@@ -1145,6 +1145,7 @@ function applyCurveLiquidity(mint) {
       (realTokens / Math.pow(10, decimals)) * price;
     if (Number.isFinite(curveLiquidity) && curveLiquidity > 0) {
       lastChanceFastCache.metrics[mint] = { ...current, curve_liquidity_usd: curveLiquidity };
+      console.info("KEXIUM Last Chance curve liquidity", { mint, usd: curveLiquidity });
     }
   }
 }
@@ -1176,9 +1177,15 @@ function mergeShrineInfoIntoLastChanceCache(mint, info, fallbackMetadataUri = nu
           ...(lastChanceFastCache.metrics[mint] || {}),
           image_url: resolved
         };
+        console.info("KEXIUM Last Chance image resolved", { mint, image: resolved });
+      } else {
+        console.info("KEXIUM Last Chance metadata has no resolvable image", { mint, uri });
       }
       return resolved;
-    }).catch(() => null).finally(() => lastChanceMetadataImageInFlight.delete(mint));
+    }).catch(error => {
+      console.warn("KEXIUM Last Chance image lookup failed", { mint, error: error?.message || error });
+      return null;
+    }).finally(() => lastChanceMetadataImageInFlight.delete(mint));
     lastChanceMetadataImageInFlight.set(mint, task);
   }
 }
