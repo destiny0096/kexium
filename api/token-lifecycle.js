@@ -591,7 +591,8 @@ function takePumpDataCandleBudget() {
 }
 async function fetchPumpDataCandleVolume(mint) {
   const cached = pumpDataCandleCache.get(mint);
-  const ttl = process.env.PUMPDATA_API_KEY ? 10 * 60 * 1000 : 6 * 60 * 60 * 1000;
+  const ttl = cached?.value == null ? 60 * 60 * 1000 :
+    (process.env.PUMPDATA_API_KEY ? 10 * 60 * 1000 : 6 * 60 * 60 * 1000);
   if (cached && Date.now() - cached.at < ttl) return cached.value;
   if (pumpDataCandleInFlight.has(mint)) return pumpDataCandleInFlight.get(mint);
   if (!takePumpDataCandleBudget()) return cached?.value ?? null;
@@ -1378,7 +1379,7 @@ export default async function handler(req, res) {
       const refresh = refreshLastChanceFastCache(selected);
       await Promise.race([
         refresh,
-        new Promise(resolve => setTimeout(resolve, 3200))
+        new Promise(resolve => setTimeout(resolve, 1200))
       ]);
       const fastMetrics = lastChanceFastCache.metrics;
       const fastImages = lastChanceFastCache.images;
