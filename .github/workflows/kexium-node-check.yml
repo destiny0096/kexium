@@ -1,0 +1,24 @@
+name: KEXIUM Node checks
+on:
+  push:
+    branches:
+      - render-hosting
+    paths:
+      - "api/**"
+      - "server.js"
+      - ".github/workflows/kexium-node-check.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check lifecycle API syntax
+        run: node --check api/token-lifecycle.js
+      - name: Check server syntax
+        run: node --check server.js
