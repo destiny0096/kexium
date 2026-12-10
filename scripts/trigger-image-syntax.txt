@@ -1,0 +1,1 @@
+Run image integration and UI syntax checks after correcting the regex.
