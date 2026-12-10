@@ -15,7 +15,13 @@ function stripHtml(value = "") {
 function safeImage(value = "") {
   try {
     const url = new URL(value);
-    return url.protocol === "https:" && (url.hostname === "pbs.twimg.com" || url.hostname.endsWith(".twimg.com")) ? url.href : "";
+    return url.protocol === "https:" && (url.hostname === "pbs.twimg.com" || url.hostname.endsWith(".twimg.com")) && !url.hostname.startsWith("video.") ? url.href : "";
+  } catch { return ""; }
+}
+function safeVideo(value = "") {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname === "video.twimg.com" && /\\.(mp4|m3u8)(?:$|[?#])/i.test(url.href) ? url.href : "";
   } catch { return ""; }
 }
 function extractTweets(html) {
@@ -25,10 +31,16 @@ function extractTweets(html) {
     const textHtml = block.match(/<p\b[^>]*class=["'][^"']*timeline-Tweet-text[^"']*["'][^>]*>([\s\S]*?)<\/p>/i)?.[1] || "";
     const text = stripHtml(textHtml);
     const time = block.match(/<time\b[^>]*datetime=["']([^"']+)["']/i)?.[1] || "";
-    const images = [...block.matchAll(/<img\b[^>]*src=["']([^"']+)["']/gi)]
-      .map(match => safeImage(decodeHtml(match[1]))).filter(Boolean);
-    const media = [...new Set(images)].filter(url => /\/media\//.test(url));
-    return id && text ? { id, text, published: time, image: media[0] || "" } : null;
+    const imageCandidates = [...block.matchAll(/<(?:img|source)\\b[^>]*(?:src|data-src|data-original)=["']([^"']+)["']/gi)]
+      .map(match => safeImage(decodeHtml(match[1])));
+    const posterCandidates = [...block.matchAll(/poster=["']([^"']+)["']/gi)]
+      .map(match => safeImage(decodeHtml(match[1])));
+    const images = [...new Set([...imageCandidates, ...posterCandidates].filter(Boolean))]
+      .filter(url => /\\/media\\//.test(url));
+    const videoCandidates = [...block.matchAll(/<(?:video|source)\\b[^>]*src=["']([^"']+)["']/gi)]
+      .map(match => safeVideo(decodeHtml(match[1])));
+    const video = [...new Set(videoCandidates)].find(Boolean) || "";
+    return id && text ? { id, text, published: time, image: images[0] || "", video } : null;
   }).filter(Boolean);
 }
 export default async function narrativePostHandler(req, res) {
@@ -78,6 +90,7 @@ export default async function narrativePostHandler(req, res) {
       author: "@" + handle,
       published: best.published || "",
       image: best.image || "",
+      video: best.video || "",
       text: best.text
     } : { found: false };
     cache.set(key, { value, expiresAt: Date.now() + 6 * 60 * 60 * 1000 });
