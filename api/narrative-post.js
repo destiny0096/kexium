@@ -81,7 +81,7 @@ export default async function narrativePostHandler(req, res) {
   if (!MINT_RE.test(mint) || !HANDLE_RE.test(handle) || (postId && !/^\\d{10,25}$/.test(postId))) {
     return res.status(400).json({ error: "A valid token address and official X handle are required" });
   }
-  const key = mint + ":" + handle.toLowerCase();
+  const key = mint + ":" + handle.toLowerCase() + ":" + (postId || "latest");
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) return res.status(200).json(cached.value);
   try {
