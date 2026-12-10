@@ -309,7 +309,9 @@ function startShrineStreams() {
       // The free Shrine metadata endpoint is limited to one request per second.
       // Put every fresh launch at the front so the newest visible cards are enriched first.
       subscribeLastChanceMint(mint, pool);
-      enqueueShrineMetadata(mint, true);
+      // Pump.fun active-token metadata is handled by the paced Last Chance metadata worker.
+      // Avoid two competing Shrine metadata queues against its 1 req/sec free limit.
+      if (launchpad.source !== "pumpfun") enqueueShrineMetadata(mint, true);
       console.info("KEXIUM Shrine new token stored", { mint, launchpad: launchpad.label });
     } catch (error) {
       console.error("KEXIUM Shrine new-token database write failed:", error?.message || error);
