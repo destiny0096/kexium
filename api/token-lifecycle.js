@@ -594,7 +594,7 @@ let pumpDataCandleCooldownUntil = 0;
 function takePumpDataCandleBudget() {
   if (Date.now() < pumpDataCandleCooldownUntil) return false;
   const hasFreeKey = Boolean(process.env.PUMPDATA_API_KEY);
-  const windowMs = hasFreeKey ? 10 * 60 * 1000 : 60 * 60 * 1000;
+  const windowMs = hasFreeKey ? 60 * 1000 : 60 * 60 * 1000;
   const limit = 12;
   const window = Math.floor(Date.now() / windowMs);
   if (window !== pumpDataCandleBudgetWindow) {
@@ -1137,10 +1137,14 @@ async function fetchShrineTokenInfoBatch(mints, metadataUris = {}) {
 
 const lastChanceFastCache = { at: 0, metrics: {}, images: {} };
 const lastChanceMetadataImageInFlight = new Map();
+const lastChanceMetadataImageCheckedAt = new Map();
 function resolveLastChanceImage(mint, uri) {
   if (!mint || !uri || lastChanceFastCache.images[mint]) return Promise.resolve(null);
+  const checkedAt = lastChanceMetadataImageCheckedAt.get(mint) || 0;
+  if (checkedAt && Date.now() - checkedAt < 5 * 60 * 1000) return Promise.resolve(null);
   if (lastChanceMetadataImageInFlight.has(mint)) return lastChanceMetadataImageInFlight.get(mint);
   const task = fetchMetadataImage(uri).then(resolved => {
+    lastChanceMetadataImageCheckedAt.set(mint, Date.now());
     if (resolved) {
       lastChanceFastCache.images[mint] = resolved;
       lastChanceFastCache.metrics[mint] = {
@@ -1153,6 +1157,7 @@ function resolveLastChanceImage(mint, uri) {
     }
     return resolved;
   }).catch(error => {
+    lastChanceMetadataImageCheckedAt.set(mint, Date.now());
     console.warn("KEXIUM Last Chance image lookup failed", { mint, error: error?.message || error });
     return null;
   }).finally(() => lastChanceMetadataImageInFlight.delete(mint));
@@ -1243,7 +1248,13 @@ function refreshLastChanceFastCache(rows) {
         graduation_progress_percent: price.graduation_progress_percent ?? null
       };
     }
-    lastChanceFastCache.metrics = { ...lastChanceFastCache.metrics, ...metrics };
+    const mergedMetrics = { ...lastChanceFastCache.metrics };
+    for (const [mint, fresh] of Object.entries(metrics)) {
+      const validFields = Object.fromEntries(Object.entries(fresh)
+        .filter(([, value]) => value != null && value !== ""));
+      mergedMetrics[mint] = { ...(mergedMetrics[mint] || {}), ...validFields };
+    }
+    lastChanceFastCache.metrics = mergedMetrics;
     for (const mint of pumpMints) applyCurveLiquidity(mint);
     lastChanceFastCache.at = Date.now();
 
