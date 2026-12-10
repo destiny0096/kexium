@@ -86,13 +86,25 @@ async function fetchPumpDataLaunchEvents() {
     try {
       // Re-read a short rolling window to tolerate delayed/replayed events.
       // The in-memory mint map prevents duplicate cards between polls.
-      const since = Math.floor(Date.now() / 1000) - 600;
-      const payload = await fetchJson(PUMPDATA + "/events/since.json?since=" + since, 5000);
-      const events = Array.isArray(payload?.events) ? payload.events : [];
-      const completed = new Set(events
+      let cursor = Math.floor(Date.now() / 1000) - 600;
+      const events = [];
+      // The endpoint caps each page at 500 events. Follow its next_since cursor
+      // while more=true so bursts do not silently hide the newest create events.
+      for (let page = 0; page < 5; page++) {
+        const payload = await fetchJson(PUMPDATA + "/events/since.json?since=" + cursor, 5000);
+        const pageEvents = Array.isArray(payload?.events) ? payload.events : [];
+        events.push(...pageEvents);
+        const next = Number(payload?.next_since);
+        if (!payload?.more || !Number.isFinite(next) || next <= cursor) break;
+        cursor = next;
+      }
+      const uniqueEvents = [...new Map(events.map(event => [
+        [event?.kind, event?.mint || event?.token_mint, event?.ts || event?.slot || event?.at].join("|"), event
+      ])).values()];
+      const completed = new Set(uniqueEvents
         .filter(event => ["graduation", "migration"].includes(String(event?.kind || "").toLowerCase()))
         .map(event => event?.mint || event?.token_mint).filter(Boolean));
-      for (const event of events) {
+      for (const event of uniqueEvents) {
         if (String(event?.kind || "").toLowerCase() !== "create") continue;
         const mint = event?.mint || event?.token_mint;
         if (!mint || completed.has(mint)) continue;
@@ -122,8 +134,8 @@ async function fetchPumpDataLaunchEvents() {
       }
       pumpDataEventsAt = Date.now();
       console.info("KEXIUM PumpData live create events", {
-        received: events.length,
-        creates: events.filter(event => String(event?.kind || "").toLowerCase() === "create").length,
+        received: uniqueEvents.length,
+        creates: uniqueEvents.filter(event => String(event?.kind || "").toLowerCase() === "create").length,
         activeCached: pumpDataLaunchCache.size
       });
       return [...pumpDataLaunchCache.values()];
