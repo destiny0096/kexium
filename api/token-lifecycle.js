@@ -1135,7 +1135,7 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     .map(value => value == null || value === "" ? NaN : Number(value))
     .find(value => Number.isFinite(value) && value > 0);
   const priceCandidate = positivePrice ?? NaN;
-  const supplyCandidate = Number(row.token_supply);
+  const supplyCandidate = Number(market.token_supply ?? row.token_supply);
   const derivedCap = Number.isFinite(priceCandidate) && priceCandidate > 0 &&
     Number.isFinite(supplyCandidate) && supplyCandidate > 0 ? priceCandidate * supplyCandidate : null;
   const reportedCap = Number(market.market_cap_usd ?? row.market_cap_usd ?? row.market_cap ?? row.mc ?? details.market_cap_usd);
