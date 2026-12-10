@@ -20,3 +20,5 @@ jobs:
         run: node scripts/pumpfun-api-validation.mjs
 
 # Re-run live endpoint validation when API probes change.
+
+# Metadata image probe enabled.
