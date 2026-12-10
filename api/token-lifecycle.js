@@ -1232,21 +1232,32 @@ function refreshLastChanceFastCache(rows) {
       if (mint && image) lastChanceFastCache.images[mint] = image;
     }
 
-    // PumpData is the verified active-curve price/progress source. DexScreener
-    // and GeckoTerminal repeatedly returned 429/empty for pre-graduation curves,
-    // so do not put them on this section's critical path.
-    const pumpPriceMap = await fetchPumpDataPrices(pumpMints);
+    // Use PumpData only for active bonding-curve price/progress. Do not call
+    // its candle endpoint for volume: it frequently returns empty candles and
+    // rate-limits the whole enrichment queue. DexScreener's batched token
+    // endpoint is the independent, keyless source for pool liquidity, 24h
+    // volume and indexed token images (including PumpSwap pairs).
+    const [pumpPriceMap, dexMarketMap] = await Promise.all([
+      fetchPumpDataPrices(pumpMints),
+      fetchDexScreenerGraduatedMetrics(pumpMints)
+    ]);
     const metrics = {};
     for (const mint of pumpMints) {
       const price = pumpPriceMap[mint] || {};
+      const dex = dexMarketMap[mint] || {};
       metrics[mint] = {
-        price_usd: price.price_usd ?? null,
-        market_cap_usd: price.market_cap_usd ?? null,
-        token_supply: price.token_supply ?? null,
-        sol_usd: price.sol_usd ?? null,
-        quote_mint: price.quote_mint ?? null,
-        graduation_progress_percent: price.graduation_progress_percent ?? null
+        ...Object.fromEntries(Object.entries(dex).filter(([key, value]) =>
+          key !== "_liquidity_rank" && value != null && value !== "")),
+        ...Object.fromEntries(Object.entries({
+          price_usd: price.price_usd,
+          market_cap_usd: price.market_cap_usd,
+          token_supply: price.token_supply,
+          sol_usd: price.sol_usd,
+          quote_mint: price.quote_mint,
+          graduation_progress_percent: price.graduation_progress_percent
+        }).filter(([, value]) => value != null && value !== ""))
       };
+      if (dex.image_url) lastChanceFastCache.images[mint] = dex.image_url;
     }
     const mergedMetrics = { ...lastChanceFastCache.metrics };
     for (const [mint, fresh] of Object.entries(metrics)) {
@@ -1258,20 +1269,9 @@ function refreshLastChanceFastCache(rows) {
     for (const mint of pumpMints) applyCurveLiquidity(mint);
     lastChanceFastCache.at = Date.now();
 
-    // Candle volume and Shrine reserves/images are deliberately detached from
-    // the first response. They enrich the visible cards as soon as they resolve.
-    const candleMints = pumpMints.filter(mint => {
-      const quote = String(pumpPriceMap[mint]?.quote_mint || "").toLowerCase();
-      return !quote || quote === "sol" || quote.includes("so11111111111111111111111111111111111111112");
-    });
-    void fetchPumpDataCandleVolumes(candleMints).then(volumeMap => {
-      for (const [mint, value] of Object.entries(volumeMap)) {
-        lastChanceFastCache.metrics[mint] = {
-          ...(lastChanceFastCache.metrics[mint] || {}),
-          ...value
-        };
-      }
-    }).catch(error => console.warn("KEXIUM PumpData candle enrichment failed:", error?.message || error));
+    // No per-token candle polling here. The previous PumpData candle queue
+    // returned empty datasets for new launches and triggered 429 cooldowns.
+    // Pool volume is now taken from the single batched DexScreener response.
 
     const metadataUris = Object.fromEntries(selected.map(row => [
       row.mint || row.token_mint,
@@ -1485,7 +1485,7 @@ export default async function handler(req, res) {
       const refresh = refreshLastChanceFastCache(selected);
       await Promise.race([
         refresh,
-        new Promise(resolve => setTimeout(resolve, 1200))
+        new Promise(resolve => setTimeout(resolve, 3200))
       ]);
       const fastMetrics = lastChanceFastCache.metrics;
       const fastImages = lastChanceFastCache.images;
