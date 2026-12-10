@@ -14,3 +14,5 @@ jobs:
           node-version: 20
       - name: Test live Last Chance image path and GeckoTerminal fallback
         run: node scripts/last-chance-image-integration-test.mjs
+      - name: Validate Last Chance UI image fallback and inline script syntax
+        run: node scripts/validate-last-chance-ui.mjs
