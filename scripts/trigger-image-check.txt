@@ -1,0 +1,1 @@
+Trigger standalone image integration and UI syntax checks.
