@@ -1009,7 +1009,7 @@ function refreshLastChanceFastCache(rows) {
     console.info("KEXIUM Last Chance fast enrichment", {
       tokens: selected.length,
       marketData: Object.values(metrics).filter(value => Object.values(value).some(item => item != null)).length,
-      images: Object.keys(images).length
+      images: Object.keys(lastChanceFastCache.images).length
     });
 
     // Shrine supplies launchpad-specific metadata/progress, but its endpoint is
@@ -1109,7 +1109,7 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
       // Shrine stores Pump.fun graduation progress as a percentage (0-100).
       // PumpData and Pump.fun live readers are normalized to the same scale.
       // Do not multiply small percentages (e.g. 0.6%) by 100.
-      const value = parsed;
+      const value = raw == null || raw === "" ? NaN : Number(raw);
       return Number.isFinite(value) && value >= 0 && value < 100 ? value : null;
     })(),
     market_cap_usd: Number.isFinite(marketCap) && marketCap > 0 ? marketCap : null,
