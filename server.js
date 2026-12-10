@@ -16,6 +16,33 @@ app.all("/api/token-lifecycle", (req, res) => tokenLifecycleHandler(req, res));
 app.all("/api/setup-helius-webhook", (req, res) => setupHeliusWebhookHandler(req, res));
 app.all("/api/narrative-post", (req, res) => narrativePostHandler(req, res));
 
+// Proxy X-hosted post images through KEXIUM so mobile browsers do not lose
+// the media to cross-site CDN delivery or transient hotlink failures.
+app.get("/api/narrative-media", async (req, res) => {
+  try {
+    const source = new URL(String(req.query?.url || ""));
+    if (source.protocol !== "https:" || source.hostname !== "pbs.twimg.com") {
+      return res.status(400).json({ error: "Unsupported media host" });
+    }
+    const upstream = await fetch(source.href, {
+      headers: { accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8", referer: "https://x.com/", "user-agent": "Mozilla/5.0 KEXIUM/1.0" },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!upstream.ok) return res.status(502).json({ error: "Original post media unavailable" });
+    const type = upstream.headers.get("content-type") || "application/octet-stream";
+    if (!type.toLowerCase().startsWith("image/")) return res.status(415).json({ error: "Upstream response is not an image" });
+    const bytes = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader("Content-Type", type);
+    res.setHeader("Content-Length", String(bytes.length));
+    res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return res.status(200).send(bytes);
+  } catch (error) {
+    console.warn("KEXIUM narrative media proxy failed:", error?.message || error);
+    return res.status(502).json({ error: "Could not retrieve original post media" });
+  }
+});
+
 app.get("/healthz", (_req, res) => res.status(200).json({ ok: true, service: "kexium" }));
 
 // Shrine's free, keyless launch and migration streams provide a live fallback
