@@ -59,6 +59,7 @@ async function fetchTweetMedia(id) {
       image,
       video,
       text,
+      engagement,
       author: tweet.author?.screen_name ? "@" + tweet.author.screen_name : "",
       published: tweet.created_at || ""
     };
