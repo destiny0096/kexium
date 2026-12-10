@@ -565,6 +565,7 @@ async function fetchPumpDataPrices(mints) {
         price_usd: row?.price_usd ?? row?.price ?? null,
         token_supply: row?.supply_now ?? row?.supply ?? null,
         sol_usd: payload?.sol_usd ?? null,
+        quote_mint: row?.quote_mint ?? row?.quote ?? null,
         // Keep PumpData's value as an explicit percent field so values
         // below 1% are not mistaken for a 0-1 fraction a second time.
         graduation_progress_percent: Number.isFinite(parsedProgress)
@@ -576,6 +577,7 @@ async function fetchPumpDataPrices(mints) {
     return result;
   } catch { return {}; }
 }
+let pumpDataSolUsd = null;
 const pumpDataCandleCache = new Map();
 const pumpDataCandleInFlight = new Map();
 let pumpDataCandleBudgetWindow = 0;
@@ -620,8 +622,14 @@ async function fetchPumpDataCandleVolume(mint) {
       }
       const payload = await response.json();
       const candles = Array.isArray(payload?.candles) ? payload.candles : [];
+      const solUsd = Number(payload?.sol_usd);
+      if (Number.isFinite(solUsd) && solUsd > 0) {
+        pumpDataSolUsd = solUsd;
+        for (const knownMint of Object.keys(lastChanceFastCache.metrics)) applyCurveLiquidity(knownMint);
+      }
       if (!candles.length) {
         pumpDataCandleCache.set(mint, { at: Date.now(), value: null });
+        console.info("KEXIUM PumpData candle volume", { mint, candles: 0, quote: payload?.quote || null, solUsd: pumpDataSolUsd });
         return null;
       }
       const volume = candles.reduce((sum, candle) => {
@@ -629,6 +637,7 @@ async function fetchPumpDataCandleVolume(mint) {
         return sum + (Number.isFinite(value) && value >= 0 ? value : 0);
       }, 0);
       pumpDataCandleCache.set(mint, { at: Date.now(), value: volume });
+      console.info("KEXIUM PumpData candle volume", { mint, candles: candles.length, volumeUsd: volume, quote: payload?.quote || null, solUsd: pumpDataSolUsd });
       return volume;
     } catch (error) {
       console.warn("KEXIUM PumpData candle volume unavailable:", mint, error?.message || error);
@@ -1120,6 +1129,25 @@ async function fetchShrineTokenInfoBatch(mints, metadataUris = {}) {
 
 const lastChanceFastCache = { at: 0, metrics: {}, images: {} };
 const lastChanceMetadataImageInFlight = new Map();
+function applyCurveLiquidity(mint) {
+  const current = lastChanceFastCache.metrics[mint] || {};
+  const price = Number(current.price_usd);
+  const solUsd = Number(current.sol_usd ?? pumpDataSolUsd);
+  const decimals = Number(current.decimals);
+  const realSol = Number(current.real_sol_reserves);
+  const realTokens = Number(current.real_token_reserves);
+  const quote = String(current.quote_mint || "");
+  if (Number.isFinite(price) && price > 0 && Number.isFinite(solUsd) && solUsd > 0 &&
+      Number.isFinite(realSol) && realSol >= 0 && Number.isFinite(realTokens) && realTokens >= 0 &&
+      Number.isFinite(decimals) && decimals >= 0 && decimals <= 18 &&
+      quote.includes("So11111111111111111111111111111111111111112")) {
+    const curveLiquidity = (realSol / 1e9) * solUsd +
+      (realTokens / Math.pow(10, decimals)) * price;
+    if (Number.isFinite(curveLiquidity) && curveLiquidity > 0) {
+      lastChanceFastCache.metrics[mint] = { ...current, curve_liquidity_usd: curveLiquidity };
+    }
+  }
+}
 function mergeShrineInfoIntoLastChanceCache(mint, info, fallbackMetadataUri = null) {
   if (!mint || !info) return;
   const current = lastChanceFastCache.metrics[mint] || {};
@@ -1129,20 +1157,11 @@ function mergeShrineInfoIntoLastChanceCache(mint, info, fallbackMetadataUri = nu
     "graduation_progress", "pair_address"]) {
     if (info[key] != null && info[key] !== "") merged[key] = info[key];
   }
-  const price = Number(current.price_usd ?? info.price_usd);
-  const solUsd = Number(current.sol_usd);
-  const decimals = Number(info.decimals);
-  const realSol = Number(info.real_sol_reserves);
-  const realTokens = Number(info.real_token_reserves);
-  if (Number.isFinite(price) && price > 0 && Number.isFinite(solUsd) && solUsd > 0 &&
-      Number.isFinite(realSol) && realSol >= 0 && Number.isFinite(realTokens) && realTokens >= 0 &&
-      Number.isFinite(decimals) && decimals >= 0 && decimals <= 18 &&
-      String(info.quote_mint || "").includes("So11111111111111111111111111111111111111112")) {
-    const curveLiquidity = (realSol / 1e9) * solUsd +
-      (realTokens / Math.pow(10, decimals)) * price;
-    if (Number.isFinite(curveLiquidity) && curveLiquidity > 0) merged.curve_liquidity_usd = curveLiquidity;
+  for (const key of ["real_sol_reserves", "real_token_reserves", "decimals", "quote_mint"]) {
+    if (info[key] != null) merged[key] = info[key];
   }
   lastChanceFastCache.metrics[mint] = merged;
+  applyCurveLiquidity(mint);
   const image = normalizeImageUrl(info.image_url);
   if (image) {
     lastChanceFastCache.images[mint] = image;
@@ -1189,6 +1208,7 @@ function refreshLastChanceFastCache(rows) {
         market_cap_usd: price.market_cap_usd ?? null,
         token_supply: price.token_supply ?? null,
         sol_usd: price.sol_usd ?? null,
+        quote_mint: price.quote_mint ?? null,
         graduation_progress_percent: price.graduation_progress_percent ?? null
       };
     }
@@ -1197,7 +1217,11 @@ function refreshLastChanceFastCache(rows) {
 
     // Candle volume and Shrine reserves/images are deliberately detached from
     // the first response. They enrich the visible cards as soon as they resolve.
-    void fetchPumpDataCandleVolumes(pumpMints).then(volumeMap => {
+    const candleMints = pumpMints.filter(mint => {
+      const quote = String(pumpPriceMap[mint]?.quote_mint || "").toLowerCase();
+      return !quote || quote === "sol" || quote.includes("so11111111111111111111111111111111111111112");
+    });
+    void fetchPumpDataCandleVolumes(candleMints).then(volumeMap => {
       for (const [mint, value] of Object.entries(volumeMap)) {
         lastChanceFastCache.metrics[mint] = {
           ...(lastChanceFastCache.metrics[mint] || {}),
