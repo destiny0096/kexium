@@ -1167,7 +1167,7 @@ export default async function handler(req, res) {
       // name and symbol. Keep separate mints when their token identity differs.
       const uniqueLaunchIdentity = new Map();
       for (const row of uniqueRows.values()) {
-        const metadataUri = String(row.metadata_uri || row.metadataUri || row.token_uri || "").trim().replace(/\\/$/, "").toLowerCase();
+        const metadataUri = String(row.metadata_uri || row.metadataUri || row.token_uri || "").trim().replace(/\/+$/, "").toLowerCase();
         const identity = metadataUri
           ? [String(row.name || "").trim().toLowerCase(), String(row.symbol || "").trim().toLowerCase(), metadataUri].join("|")
           : String(row.mint || "").trim();
