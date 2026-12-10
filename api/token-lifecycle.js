@@ -443,11 +443,15 @@ async function fetchMetadataImage(uri) {
       });
       if (!response.ok) continue;
       const metadata = await response.json();
-      const files = Array.isArray(metadata?.properties?.files) ? metadata.properties.files : [];
+      const nested = metadata?.metadata || metadata?.data?.metadata ||
+        metadata?.data || metadata?.token || metadata?.content || {};
+      const files = Array.isArray(metadata?.properties?.files) ? metadata.properties.files :
+        Array.isArray(nested?.properties?.files) ? nested.properties.files : [];
       const image = metadata?.image || metadata?.image_url || metadata?.image_uri ||
-        metadata?.imageUri || metadata?.properties?.image ||
-        files.find(file => /image/i.test(file?.type || ""))?.uri ||
-        metadata?.extensions?.image || null;
+        metadata?.imageUri || metadata?.properties?.image || nested?.image ||
+        nested?.image_url || nested?.image_uri || nested?.imageUrl ||
+        nested?.properties?.image || files.find(file => /image/i.test(file?.type || ""))?.uri ||
+        metadata?.extensions?.image || nested?.extensions?.image || null;
       const imageValue = typeof image === "string" ? image :
         (image?.uri || image?.url || image?.src || image?.image || null);
       const normalized = normalizeImageUrl(imageValue);
@@ -1029,7 +1033,7 @@ async function fetchShrineTokenInfo(mint) {
   const request = (async () => {
     try {
       const response = await fetch("https://sol.shrine.trade/metadata?mint=" + encodeURIComponent(mint), {
-        headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(5000)
+        headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(2500)
       });
       if (!response.ok) return cached?.value || null;
       const payload = await response.json();
