@@ -53,6 +53,18 @@ if (candles.ok) {
   report.candle_sample = bars[0] || null;
   report.candle_keys = Object.keys(candles.body || {});
 }
+const candles5m = await attempt("PumpData 24h 5m candles for fresh launch", BASE + "/candles/" + encodeURIComponent(create.mint) + ".json?res=5m&limit=288");
+if (candles5m.ok) {
+  const bars = Array.isArray(candles5m.body?.candles) ? candles5m.body.candles : [];
+  report.candle_5m_count = bars.length;
+  report.candle_5m_volume_sample = bars[0]?.[6] ?? null;
+}
+const candles1m = await attempt("PumpData 1m candles for fresh launch", BASE + "/candles/" + encodeURIComponent(create.mint) + ".json?res=1m&limit=60");
+if (candles1m.ok) {
+  const bars = Array.isArray(candles1m.body?.candles) ? candles1m.body.candles : [];
+  report.candle_1m_count = bars.length;
+  report.candle_1m_volume_sample = bars[0]?.[6] ?? null;
+}
 const shrine = await attempt("Shrine public metadata for fresh launch", "https://sol.shrine.trade/metadata?mint=" + encodeURIComponent(create.mint));
 if (shrine.ok) {
   report.shrine_metadata_keys = Object.keys(shrine.body || {});
