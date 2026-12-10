@@ -78,37 +78,24 @@ const pumpDataLaunchCache = new Map();
 let pumpDataEventsAt = 0;
 let pumpDataEventsInFlight = null;
 async function fetchPumpDataLaunchEvents() {
-  if (Date.now() - pumpDataEventsAt < 10000 && pumpDataLaunchCache.size) {
-    return [...pumpDataLaunchCache.values()];
-  }
+  if (Date.now() - pumpDataEventsAt < 5000) return [...pumpDataLaunchCache.values()];
   if (pumpDataEventsInFlight) return pumpDataEventsInFlight;
   pumpDataEventsInFlight = (async () => {
     try {
-      // Re-read a short rolling window to tolerate delayed/replayed events.
-      // The in-memory mint map prevents duplicate cards between polls.
-      let cursor = Math.floor(Date.now() / 1000) - 600;
-      const events = [];
-      // The endpoint caps each page at 500 events. Follow its next_since cursor
-      // while more=true so bursts do not silently hide the newest create events.
-      for (let page = 0; page < 5; page++) {
-        const payload = await fetchJson(PUMPDATA + "/events/since.json?since=" + cursor, 5000);
-        const pageEvents = Array.isArray(payload?.events) ? payload.events : [];
-        events.push(...pageEvents);
-        const next = Number(payload?.next_since);
-        if (!payload?.more || !Number.isFinite(next) || next <= cursor) break;
-        cursor = next;
-      }
-      const uniqueEvents = [...new Map(events.map(event => [
-        [event?.kind, event?.mint || event?.token_mint, event?.ts || event?.slot || event?.at].join("|"), event
-      ])).values()];
-      const completed = new Set(uniqueEvents
+      // Last Chance needs only a short rolling window. The old 10-minute,
+      // multi-page scan could take 25 seconds and time out during busy launches.
+      const since = Math.floor(Date.now() / 1000) - 120;
+      const payload = await fetchJson(PUMPDATA + "/events/since.json?since=" + since, 3000);
+      const events = Array.isArray(payload?.events) ? payload.events : [];
+      const completed = new Set(events
         .filter(event => ["graduation", "migration"].includes(String(event?.kind || "").toLowerCase()))
         .map(event => event?.mint || event?.token_mint).filter(Boolean));
-      for (const event of uniqueEvents) {
+      for (const event of events) {
         if (String(event?.kind || "").toLowerCase() !== "create") continue;
         const mint = event?.mint || event?.token_mint;
         if (!mint || completed.has(mint)) continue;
-        const createdAt = asTimestamp(event.at || event.created || event.created_at || event.ts);
+        const createdAt = asTimestamp(event.at || event.created || event.created_at ||
+          event.ts || event.timestamp || event.time);
         const row = {
           mint,
           name: event.name || null,
@@ -132,14 +119,20 @@ async function fetchPumpDataLaunchEvents() {
       for (const [mint, row] of pumpDataLaunchCache) {
         if (timestampValue(row.created_at) && timestampValue(row.created_at) < cutoff) pumpDataLaunchCache.delete(mint);
       }
+      while (pumpDataLaunchCache.size > 1000) {
+        const oldest = pumpDataLaunchCache.keys().next().value;
+        if (!oldest) break;
+        pumpDataLaunchCache.delete(oldest);
+      }
       pumpDataEventsAt = Date.now();
       console.info("KEXIUM PumpData live create events", {
-        received: uniqueEvents.length,
-        creates: uniqueEvents.filter(event => String(event?.kind || "").toLowerCase() === "create").length,
+        received: events.length,
+        creates: events.filter(event => String(event?.kind || "").toLowerCase() === "create").length,
         activeCached: pumpDataLaunchCache.size
       });
       return [...pumpDataLaunchCache.values()];
     } catch (error) {
+      pumpDataEventsAt = Date.now();
       console.warn("KEXIUM PumpData live create events unavailable:", error?.message || error);
       return [...pumpDataLaunchCache.values()];
     }
@@ -149,30 +142,33 @@ async function fetchPumpDataLaunchEvents() {
 
 async function fetchLifecycleFeeds(category) {
   const cached = feedCache.get(category);
-  const cacheTtl = category === "last" ? 10000 : 45000;
+  const cacheTtl = category === "last" ? 4000 : 45000;
   if (cached && Date.now() - (feedCacheAt.get(category) || 0) < cacheTtl) return cached;
   if (feedInFlight.has(category)) return feedInFlight.get(category);
   const request = (async () => {
     const now = Math.floor(Date.now() / 1000);
     if (category === "last") {
-      if (!lifecycleDb) throw new Error("KEXIUM database is unavailable for the active-token feed");
-      // Last Chance is intentionally Pump.fun-only for now. Its graduation
-      // percentage comes from Pump.fun curve data; other launchpads stay out
-      // until their own graduation metrics can be verified.
-      const rows = await lifecycleDb`SELECT mint, name, symbol, image_url, metadata_uri,
-          created_at, graduated_at, graduation_progress, lifecycle_status,
-          market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd,
-          source, pair_address, token_supply, launchpad_name AS launchpad
-        FROM pump_launches
-        WHERE source = 'pumpfun'
-          AND graduated_at IS NULL
-          AND lifecycle_status IS DISTINCT FROM 'graduated'
-          AND (graduation_progress IS NULL OR graduation_progress < 100)
-        ORDER BY created_at DESC NULLS LAST
-        LIMIT 500`;
-      // Merge PumpData's verified live create stream with persisted launches.
-      // This surfaces brand-new Pump.fun tokens before the database worker sees them.
-      const liveLaunches = await fetchPumpDataLaunchEvents();
+      // Database and PumpData are independent sources. A transient Neon outage
+      // must not hide the live Pump.fun event feed.
+      const [dbResult, liveResult] = await Promise.allSettled([
+        Promise.resolve().then(() => lifecycleDb ? lifecycleDb`SELECT mint, name, symbol, image_url, metadata_uri,
+            created_at, graduated_at, graduation_progress, lifecycle_status,
+            market_cap_usd, fdv_usd, liquidity_usd, volume_24h_usd, price_usd,
+            source, pair_address, token_supply, launchpad_name AS launchpad
+          FROM pump_launches
+          WHERE source = 'pumpfun'
+            AND graduated_at IS NULL
+            AND lifecycle_status IS DISTINCT FROM 'graduated'
+            AND (graduation_progress IS NULL OR graduation_progress < 100)
+          ORDER BY created_at DESC NULLS LAST
+          LIMIT 500` : []),
+        fetchPumpDataLaunchEvents()
+      ]);
+      const rows = dbResult.status === "fulfilled" ? dbResult.value : [];
+      const liveLaunches = liveResult.status === "fulfilled" ? liveResult.value : [...pumpDataLaunchCache.values()];
+      if (dbResult.status === "rejected") {
+        console.warn("KEXIUM Last Chance database query unavailable; using live PumpData cache:", dbResult.reason?.message || dbResult.reason);
+      }
       const byMint = new Map();
       for (const row of [...rows, ...liveLaunches]) {
         const mint = String(row?.mint || row?.token_mint || "").trim();
@@ -197,7 +193,12 @@ async function fetchLifecycleFeeds(category) {
       const result = { graduated: [], lastChance };
       feedCache.set(category, result);
       feedCacheAt.set(category, Date.now());
-      console.info("KEXIUM Last Chance active-token feed", { count: lastChance.length });
+      console.info("KEXIUM Last Chance active-token feed", {
+        count: lastChance.length,
+        databaseRows: rows.length,
+        liveEvents: liveLaunches.length,
+        databaseAvailable: dbResult.status === "fulfilled"
+      });
       return result;
     }
     if (category === "graduated") {
@@ -396,7 +397,8 @@ function normalizeImageUrl(value) {
   if (typeof value !== "string" || !value.trim()) return null;
   const image = value.trim();
   if (/^https?:\/\//i.test(image) && !/lens\.google\.com|google\.com\/uploadbyurl/i.test(image)) return image;
-  if (image.startsWith("ipfs://")) return "https://ipfs.io/ipfs/" + image.slice(7).replace(/^ipfs\//, "");
+  if (image.startsWith("ipfs://")) return "https://gateway.pinata.cloud/ipfs/" + image.slice(7).replace(/^ipfs\//, "");
+  if (/^https?:\/\/(?:ipfs\.io|dweb\.link)\/ipfs\//i.test(image)) return image.replace(/^https?:\/\/(?:ipfs\.io|dweb\.link)\/ipfs\//i, "https://gateway.pinata.cloud/ipfs/");
   if (image.startsWith("ar://")) return "https://arweave.net/" + image.slice(5);
   return null;
 }
@@ -404,31 +406,41 @@ function normalizeImageUrl(value) {
 async function fetchMetadataImage(uri) {
   if (typeof uri !== "string" || !uri.trim()) return null;
   let url = uri.trim();
-  if (url.startsWith("ipfs://")) url = "https://ipfs.io/ipfs/" + url.slice(7).replace(/^ipfs\//, "");
+  if (url.startsWith("ipfs://")) url = "https://gateway.pinata.cloud/ipfs/" + url.slice(7).replace(/^ipfs\//, "");
   else if (url.startsWith("ar://")) url = "https://arweave.net/" + url.slice(5);
   let parsed;
   try { parsed = new URL(url); } catch { return null; }
   const host = parsed.hostname.toLowerCase();
-  const allowed = host === "ipfs.io" || host === "arweave.net" ||
-    host === "gateway.pinata.cloud" || host === "nftstorage.link" ||
-    host === "w3s.link" || host === "dweb.link" ||
+  const allowed = host === "ipfs.io" || host === "gateway.pinata.cloud" ||
+    host === "nftstorage.link" || host === "w3s.link" || host === "dweb.link" ||
     host === "ipfs.filebase.io" || host.endsWith(".myfilebase.com") ||
     host === "meta.uxento.io" || host === "m.rapidlaunch.io" ||
     host === "cdn.tokencdn.xyz" || host === "gg.sc" ||
     host === "api.vortexdeployer.com" || host === "j7m.io" ||
+    host === "metadata.j7tracker.io" || host === "ipfs.launchblitz.ai" ||
+    host === "meta.thecompanysol.fun" || host === "bouncyapple.pages.dev" ||
     host === "meta.sdfgsdfsdf.uk" || host === "pf.jake-98.workers.dev" ||
     (host === "storage.googleapis.com" && (parsed.pathname.startsWith("/pump-fun-metadata/metadata/") || parsed.pathname.startsWith("/padre-user-content-store/coin-launch-metadata-"))) ||
-    host === "turbo-gateway.com";
+    host === "turbo-gateway.com" || host === "arweave.net";
   if (parsed.protocol !== "https:" || !allowed) return null;
   const ipfsMatch = parsed.pathname.match(/\/ipfs\/(.+)$/);
-  const candidates = [parsed.toString()];
+  const candidates = [];
   if (ipfsMatch) {
     const path = ipfsMatch[1];
-    candidates.push("https://ipfs.io/ipfs/" + path, "https://gateway.pinata.cloud/ipfs/" + path, "https://dweb.link/ipfs/" + path);
+    candidates.push(
+      "https://gateway.pinata.cloud/ipfs/" + path,
+      "https://dweb.link/ipfs/" + path,
+      "https://nftstorage.link/ipfs/" + path,
+      "https://ipfs.io/ipfs/" + path
+    );
   }
+  candidates.push(parsed.toString());
   for (const candidate of [...new Set(candidates)]) {
     try {
-      const response = await fetch(candidate, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(2500) });
+      const response = await fetch(candidate, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(1800)
+      });
       if (!response.ok) continue;
       const metadata = await response.json();
       const files = Array.isArray(metadata?.properties?.files) ? metadata.properties.files : [];
@@ -548,6 +560,7 @@ async function fetchPumpDataPrices(mints) {
         market_cap_usd: row?.market_cap_usd ?? row?.mcap_usd ?? row?.market_cap ?? null,
         price_usd: row?.price_usd ?? row?.price ?? null,
         token_supply: row?.supply_now ?? row?.supply ?? null,
+        sol_usd: payload?.sol_usd ?? null,
         // Keep PumpData's value as an explicit percent field so values
         // below 1% are not mistaken for a 0-1 fraction a second time.
         graduation_progress_percent: Number.isFinite(parsedProgress)
@@ -559,6 +572,75 @@ async function fetchPumpDataPrices(mints) {
     return result;
   } catch { return {}; }
 }
+const pumpDataCandleCache = new Map();
+const pumpDataCandleInFlight = new Map();
+let pumpDataCandleBudgetWindow = 0;
+let pumpDataCandleBudgetUsed = 0;
+function takePumpDataCandleBudget() {
+  const hasFreeKey = Boolean(process.env.PUMPDATA_API_KEY);
+  const windowMs = hasFreeKey ? 10 * 60 * 1000 : 60 * 60 * 1000;
+  const limit = 12;
+  const window = Math.floor(Date.now() / windowMs);
+  if (window !== pumpDataCandleBudgetWindow) {
+    pumpDataCandleBudgetWindow = window;
+    pumpDataCandleBudgetUsed = 0;
+  }
+  if (pumpDataCandleBudgetUsed >= limit) return false;
+  pumpDataCandleBudgetUsed += 1;
+  return true;
+}
+async function fetchPumpDataCandleVolume(mint) {
+  const cached = pumpDataCandleCache.get(mint);
+  const ttl = process.env.PUMPDATA_API_KEY ? 10 * 60 * 1000 : 6 * 60 * 60 * 1000;
+  if (cached && Date.now() - cached.at < ttl) return cached.value;
+  if (pumpDataCandleInFlight.has(mint)) return pumpDataCandleInFlight.get(mint);
+  if (!takePumpDataCandleBudget()) return cached?.value ?? null;
+  const request = (async () => {
+    try {
+      const headers = { accept: "application/json" };
+      if (process.env.PUMPDATA_API_KEY) headers["x-api-key"] = process.env.PUMPDATA_API_KEY;
+      const response = await fetch(PUMPDATA + "/candles/" + encodeURIComponent(mint) + ".json?res=1h&limit=24", {
+        headers, cache: "no-store", signal: AbortSignal.timeout(3500)
+      });
+      if (!response.ok) {
+        console.warn("KEXIUM PumpData candle volume HTTP", response.status);
+        return cached?.value ?? null;
+      }
+      const payload = await response.json();
+      const candles = Array.isArray(payload?.candles) ? payload.candles : [];
+      if (!candles.length) {
+        pumpDataCandleCache.set(mint, { at: Date.now(), value: null });
+        return null;
+      }
+      const volume = candles.reduce((sum, candle) => {
+        const value = Number(Array.isArray(candle) ? candle[6] : candle?.volume_usd);
+        return sum + (Number.isFinite(value) && value >= 0 ? value : 0);
+      }, 0);
+      pumpDataCandleCache.set(mint, { at: Date.now(), value: volume });
+      return volume;
+    } catch (error) {
+      console.warn("KEXIUM PumpData candle volume unavailable:", mint, error?.message || error);
+      return cached?.value ?? null;
+    }
+  })().finally(() => pumpDataCandleInFlight.delete(mint));
+  pumpDataCandleInFlight.set(mint, request);
+  return request;
+}
+async function fetchPumpDataCandleVolumes(mints) {
+  const unique = [...new Set(mints.filter(Boolean))].slice(0, 15);
+  const output = {};
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < unique.length) {
+      const mint = unique[cursor++];
+      const value = await fetchPumpDataCandleVolume(mint);
+      if (value != null) output[mint] = { volume_24h_usd: value };
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, unique.length) }, worker));
+  return output;
+}
+
 async function fetchDexScreenerGraduatedMetrics(mints) {
   const unique = [...new Set(mints.filter(Boolean))];
   const output = {};
@@ -927,42 +1009,38 @@ const shrineTokenInfoCache = new Map();
 const shrineTokenInfoInFlight = new Map();
 async function fetchShrineTokenInfo(mint) {
   const cached = shrineTokenInfoCache.get(mint);
-  if (cached && Date.now() - cached.at < 60000) return cached.value;
+  const cacheTtl = cached?.value?.image_url ? 60000 : 15000;
+  if (cached && Date.now() - cached.at < cacheTtl) return cached.value;
   if (shrineTokenInfoInFlight.has(mint)) return shrineTokenInfoInFlight.get(mint);
   const request = (async () => {
     try {
-      const response = await fetch("https://sol.shrine.trade/api/token-info?mint=" + encodeURIComponent(mint), {
-        headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(6000)
+      const response = await fetch("https://sol.shrine.trade/metadata?mint=" + encodeURIComponent(mint), {
+        headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(5000)
       });
       if (!response.ok) return cached?.value || null;
       const payload = await response.json();
-      // Shrine has returned token data in both flat and wrapped response shapes.
-      // Normalize the wrapper first; otherwise valid nested images/progress are
-      // silently discarded and the UI can only show partial launch-event fields.
       const item = payload?.token || payload?.data?.token || payload?.data ||
         payload?.result?.token || payload?.result || payload;
       const metadata = item?.metadata || item?.tokenMetadata || item?.token_metadata || {};
-      const launchpad = item?.launchpad && typeof item.launchpad === "object" ? item.launchpad : {};
+      const pumpfun = item?.pumpfun || item?.pump_fun || {};
       const bonding = item?.bonding_curve || item?.bondingCurve || item?.curve || {};
       const rawProgress = item.graduation_progress ?? item.graduationProgress ??
         item.bonding_curve_progress ?? item.bondingCurveProgress ?? item.curve_progress ??
-        item.curveProgress ?? item.progress ?? launchpad.graduation_progress ??
-        launchpad.graduationProgress ?? launchpad.progress ?? item.meteora?.graduation_progress ??
-        item.meteora?.progress ?? item.bonk?.graduation_progress ?? item.bonk?.progress ??
-        item.stonkfun?.graduation_progress ?? item.stonkfun?.progress ??
-        item.raydium?.graduation_progress ?? item.raydium?.progress ??
-        bonding.graduation_progress ?? bonding.progress ?? bonding.completion;
+        item.curveProgress ?? item.progress ?? pumpfun.graduation_progress ??
+        bonding.graduation_progress ?? bonding.progress ?? null;
       const parsedProgress = rawProgress == null || rawProgress === "" ? NaN : Number(rawProgress);
       const imageValue = item.image || item.image_url || item.imageUrl || item.image_uri ||
         item.imageUri || item.icon || item.logo || metadata.image || metadata.image_url ||
         metadata.imageUri || metadata.image_uri || metadata.properties?.image ||
         item.extensions?.image || null;
+      const uri = item.metadata_uri || item.metadataUri || item.uri || metadata.uri || null;
       const value = {
         name: item.name || metadata.name || null,
         symbol: item.symbol || metadata.symbol || null,
+        description: item.description || metadata.description || null,
         image_url: normalizeImageUrl(typeof imageValue === "string" ? imageValue :
           (imageValue?.uri || imageValue?.url || imageValue?.src || null)),
-        metadata_uri: item.metadata_uri || item.metadataUri || item.uri || metadata.uri || null,
+        metadata_uri: uri,
         created_at: asTimestamp(item.created_at || item.createdAt || item.timestamp || item.firstSeen),
         price_usd: item.priceUSD ?? item.price_usd ?? item.priceUsd ?? null,
         market_cap_usd: item.marketCapUSD ?? item.market_cap_usd ?? item.marketCapUsd ?? null,
@@ -971,32 +1049,39 @@ async function fetchShrineTokenInfo(mint) {
         graduation_progress: Number.isFinite(parsedProgress)
           ? Math.max(0, Math.min(100, parsedProgress <= 1 ? parsedProgress * 100 : parsedProgress)) : null,
         launchpad: typeof item.launchpad === "string" ? item.launchpad :
-          (item.protocol || launchpad.name || launchpad.protocol || null),
-        pair_address: item.pool || item.pair || item.pair_address || null
+          (item.protocol || item.program || null),
+        pair_address: item.pool || item.pair || item.pair_address || null,
+        real_sol_reserves: pumpfun.real_sol_reserves ?? item.real_sol_reserves ?? bonding.real_sol_reserves ?? null,
+        real_token_reserves: pumpfun.real_token_reserves ?? item.real_token_reserves ?? bonding.real_token_reserves ?? null,
+        decimals: item.decimals ?? null,
+        quote_mint: pumpfun.quote_mint || item.quote || null,
+        metadata_fetched: item.metadata_fetched ?? null
       };
       shrineTokenInfoCache.set(mint, { at: Date.now(), value });
       return value;
     } catch (error) {
-      console.warn("KEXIUM Last Chance Shrine token info unavailable:", mint, error?.message || error);
+      console.warn("KEXIUM Last Chance Shrine metadata unavailable:", mint, error?.message || error);
       return cached?.value || null;
     }
   })().finally(() => shrineTokenInfoInFlight.delete(mint));
   shrineTokenInfoInFlight.set(mint, request);
   return request;
 }
+let shrineMetadataBatchInFlight = null;
 async function fetchShrineTokenInfoBatch(mints) {
-  const output = {};
-  let cursor = 0;
-  const worker = async () => {
-    while (cursor < mints.length) {
-      const mint = mints[cursor++];
+  if (shrineMetadataBatchInFlight) return shrineMetadataBatchInFlight;
+  const unique = [...new Set(mints.filter(Boolean))].slice(0, 15);
+  shrineMetadataBatchInFlight = (async () => {
+    const output = {};
+    for (const mint of unique) {
       const value = await fetchShrineTokenInfo(mint);
       if (value) output[mint] = value;
-      await new Promise(resolve => setTimeout(resolve, 350));
+      // Shrine's documented free metadata limit is one request per second.
+      await new Promise(resolve => setTimeout(resolve, 1050));
     }
-  };
-  await Promise.all(Array.from({ length: Math.min(1, mints.length) }, worker));
-  return output;
+    return output;
+  })().finally(() => { shrineMetadataBatchInFlight = null; });
+  return shrineMetadataBatchInFlight;
 }
 
 const lastChanceFastCache = { at: 0, metrics: {}, images: {} };
@@ -1004,109 +1089,104 @@ let lastChanceRefreshInFlight = null;
 function refreshLastChanceFastCache(rows) {
   if (lastChanceRefreshInFlight) return lastChanceRefreshInFlight;
   lastChanceRefreshInFlight = (async () => {
-    const selected = rows.slice(0, 30);
+    const selected = rows.slice(0, 15);
     const mints = selected.map(row => row.mint || row.token_mint).filter(Boolean);
-    const pumpMints = selected.filter(row => String(row.source || "").toLowerCase().includes("pump") || String(row.mint || "").endsWith("pump"))
-      .map(row => row.mint || row.token_mint).filter(Boolean).slice(0, 30);
-
-    // Fast market sources are the critical path. Do not let Shrine's paced,
-    // one-token-at-a-time metadata endpoint hold back prices or images.
-    const [gecko, dex, pumpPrices] = await Promise.allSettled([
-      fetchGeckoLastMetrics(selected),
-      fetchDexScreenerLastMetrics(mints),
-      fetchPumpDataPrices(pumpMints)
-    ]);
-    // PumpData is the authoritative Pump.fun price and bonding-curve source.
-    // Do not call the Pump.fun frontend endpoints that returned 404 in validation.
-    const pumpCoinMap = {};
-    const pumpPriceMap = pumpPrices.status === "fulfilled" ? pumpPrices.value : {};
-    const metrics = {};
-    for (const mint of mints) {
-      metrics[mint] = {};
-      for (const source of [
-        pumpCoinMap[mint] || null,
-        pumpPriceMap[mint] || null,
-        gecko.status === "fulfilled" ? gecko.value[mint] : null,
-        dex.status === "fulfilled" ? dex.value[mint] : null
-      ]) {
-        if (!source) continue;
-        for (const [key, value] of Object.entries(source)) {
-          if (value !== null && value !== undefined && value !== "" && metrics[mint][key] == null) metrics[mint][key] = value;
-        }
-      }
-      // Keep market cap from the launchpad/market providers; do not let a
-      // secondary metadata source overwrite a verified market valuation.
-      // PumpData /price.json reports curve_progress as a fraction (0-1);
-      // fetchPumpDataPrices normalizes it to the UI's percentage scale (0-100).
-      if (pumpPriceMap[mint]?.graduation_progress_percent != null) {
-        metrics[mint].graduation_progress_percent = pumpPriceMap[mint].graduation_progress_percent;
-      }
+    const pumpMints = selected.filter(row => String(row.source || "").toLowerCase().includes("pump") ||
+      String(row.mint || "").endsWith("pump")).map(row => row.mint || row.token_mint).filter(Boolean);
+    for (const row of selected) {
+      const mint = row.mint || row.token_mint;
+      const image = normalizeImageUrl(row.image_url || row.image_uri || row.image);
+      if (mint && image) lastChanceFastCache.images[mint] = image;
     }
 
-    // Publish live metrics immediately. Token metadata/image gateways can be
-    // slow or rate-limited, so image resolution must never hold back progress,
-    // price, or the initial list response.
+    // PumpData is the verified active-curve price/progress source. DexScreener
+    // and GeckoTerminal repeatedly returned 429/empty for pre-graduation curves,
+    // so do not put them on this section's critical path.
+    const pumpPriceMap = await fetchPumpDataPrices(pumpMints);
+    const metrics = {};
+    for (const mint of pumpMints) {
+      const price = pumpPriceMap[mint] || {};
+      metrics[mint] = {
+        price_usd: price.price_usd ?? null,
+        market_cap_usd: price.market_cap_usd ?? null,
+        token_supply: price.token_supply ?? null,
+        sol_usd: price.sol_usd ?? null,
+        graduation_progress_percent: price.graduation_progress_percent ?? null
+      };
+    }
     lastChanceFastCache.metrics = { ...lastChanceFastCache.metrics, ...metrics };
     lastChanceFastCache.at = Date.now();
-    try {
-      const entries = await Promise.all(selected.map(async row => {
-        const mint = row.mint || row.token_mint;
-        if (!mint) return [mint, null];
-        if (pumpCoinMap[mint]?.image_url) return [mint, pumpCoinMap[mint].image_url];
-        const stored = normalizeImageUrl(row.image_url || row.image_uri || row.image);
-        if (stored) return [mint, stored];
-        const uri = row.metadata_uri || row.metadataUri || row.token_uri || row.uri || pumpCoinMap[mint]?.metadata_uri;
-        return [mint, await fetchMetadataImage(uri)];
-      }));
-      const resolved = Object.fromEntries(entries.filter(([mint, url]) => mint && url));
-      lastChanceFastCache.images = { ...lastChanceFastCache.images, ...resolved };
-      console.info("KEXIUM Last Chance image enrichment", { requested: selected.length, resolved: Object.keys(resolved).length });
-    } catch (error) {
-      console.warn("KEXIUM Last Chance image enrichment failed:", error?.message || error);
-    }
 
-    // Chord metadata can be slower than the live curve and market feeds. Run
-    // it after the first response and merge only missing fields when it lands.
-    void fetchChordTokenInfoBatch(mints).then(chordInfoMap => {
-      for (const [mint, info] of Object.entries(chordInfoMap)) {
+    // Candle volume and Shrine reserves/images are deliberately detached from
+    // the first response. They enrich the visible cards as soon as they resolve.
+    void fetchPumpDataCandleVolumes(pumpMints).then(volumeMap => {
+      for (const [mint, value] of Object.entries(volumeMap)) {
+        lastChanceFastCache.metrics[mint] = {
+          ...(lastChanceFastCache.metrics[mint] || {}),
+          ...value
+        };
+      }
+    }).catch(error => console.warn("KEXIUM PumpData candle enrichment failed:", error?.message || error));
+
+    void fetchShrineTokenInfoBatch(pumpMints).then(async shrineInfoMap => {
+      const imageJobs = [];
+      for (const [mint, info] of Object.entries(shrineInfoMap)) {
         const current = lastChanceFastCache.metrics[mint] || {};
         const merged = { ...current };
-        for (const [key, value] of Object.entries(info || {})) {
-          if (merged[key] == null && value != null && value !== "") merged[key] = value;
+        for (const key of ["name", "symbol", "description", "image_url", "metadata_uri",
+          "price_usd", "market_cap_usd", "liquidity_usd", "volume_24h_usd",
+          "graduation_progress", "pair_address"]) {
+          if (info[key] != null && info[key] !== "") merged[key] = info[key];
+        }
+        const price = Number(current.price_usd ?? info.price_usd);
+        const solUsd = Number(current.sol_usd);
+        const decimals = Number(info.decimals);
+        const realSol = Number(info.real_sol_reserves);
+        const realTokens = Number(info.real_token_reserves);
+        if (Number.isFinite(price) && price > 0 && Number.isFinite(solUsd) && solUsd > 0 &&
+            Number.isFinite(realSol) && realSol >= 0 && Number.isFinite(realTokens) && realTokens >= 0 &&
+            Number.isFinite(decimals) && decimals >= 0 && decimals <= 18 &&
+            String(info.quote_mint || "").includes("So11111111111111111111111111111111111111112")) {
+          const solReserveUsd = (realSol / 1e9) * solUsd;
+          const tokenReserveUsd = (realTokens / Math.pow(10, decimals)) * price;
+          const curveLiquidity = solReserveUsd + tokenReserveUsd;
+          if (Number.isFinite(curveLiquidity) && curveLiquidity > 0) merged.curve_liquidity_usd = curveLiquidity;
         }
         lastChanceFastCache.metrics[mint] = merged;
-        if (!lastChanceFastCache.images[mint] && info?.image_url) lastChanceFastCache.images[mint] = info.image_url;
+        if (info.image_url) lastChanceFastCache.images[mint] = info.image_url;
+        else if (info.metadata_uri && !lastChanceFastCache.images[mint]) imageJobs.push([mint, info.metadata_uri]);
       }
-    }).catch(error => console.warn("KEXIUM Last Chance secondary metadata enrichment failed:", error?.message || error));
-    console.info("KEXIUM Last Chance fast enrichment", {
-      tokens: selected.length,
-      marketData: Object.values(metrics).filter(value => Object.values(value).some(item => item != null)).length,
-      images: Object.keys(lastChanceFastCache.images).length
-    });
 
-    // Shrine supplies launchpad-specific metadata/progress, but its endpoint is
-    // paced. Update the cache when each batch finishes without blocking cards.
-    void fetchShrineTokenInfoBatch(mints.slice(0, 15)).then(shrineInfoMap => {
-      const shrineMetrics = {};
-      const shrineImages = {};
-      for (const [mint, info] of Object.entries(shrineInfoMap)) {
-        shrineMetrics[mint] = {};
-        for (const key of ["graduation_progress", "name", "symbol", "price_usd", "market_cap_usd",
-          "liquidity_usd", "volume_24h_usd", "launchpad", "pair_address", "metadata_uri"]) {
-          if (info[key] != null && info[key] !== "") shrineMetrics[mint][key] = info[key];
+      // Fetch missing metadata images via several public IPFS gateways; these
+      // requests never delay token discovery or the first card render.
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < imageJobs.length) {
+          const [mint, uri] = imageJobs[cursor++];
+          const image = await fetchMetadataImage(uri);
+          if (image) {
+            lastChanceFastCache.images[mint] = image;
+            lastChanceFastCache.metrics[mint] = {
+              ...(lastChanceFastCache.metrics[mint] || {}),
+              image_url: image
+            };
+          }
         }
-        if (info.image_url) shrineImages[mint] = info.image_url;
-      }
-      for (const [mint, value] of Object.entries(shrineMetrics)) {
-        lastChanceFastCache.metrics[mint] = { ...(lastChanceFastCache.metrics[mint] || {}), ...value };
-      }
-      lastChanceFastCache.images = { ...lastChanceFastCache.images, ...shrineImages };
+      };
+      await Promise.all(Array.from({ length: Math.min(4, imageJobs.length) }, worker));
       console.info("KEXIUM Last Chance Shrine metadata enrichment", {
-        requested: Math.min(15, mints.length),
+        requested: pumpMints.length,
         enriched: Object.keys(shrineInfoMap).length,
-        images: Object.keys(shrineImages).length
+        images: imageJobs.length,
+        resolvedImages: imageJobs.filter(([mint]) => Boolean(lastChanceFastCache.images[mint])).length
       });
     }).catch(error => console.warn("KEXIUM Last Chance Shrine metadata batch failed:", error?.message || error));
+
+    console.info("KEXIUM Last Chance fast enrichment", {
+      tokens: selected.length,
+      marketData: Object.keys(metrics).length,
+      source: "pumpdata-price"
+    });
   })().catch(error => {
     console.warn("KEXIUM Last Chance background refresh failed:", error?.message || error);
   }).finally(() => { lastChanceRefreshInFlight = null; });
@@ -1154,7 +1234,7 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     mint,
     name: market.name || details.name || (row.name && row.name !== "Unknown token" ? row.name : null) || row.symbol || "Unknown token",
     symbol: market.symbol || (row.symbol && row.symbol !== "TOKEN" ? row.symbol : null) || details.symbol || "TOKEN",
-    description: row.description || details.description || null,
+    description: row.description || market.description || details.description || null,
     image_url: market.image_url || metadataImages[mint] || details.image_url ||
       (() => { const candidate = normalizeImageUrl(row.image_url || row.image_uri || row.image); return imageUrlMatchesMint(candidate, mint) ? candidate : null; })(),
     created_at: created,
@@ -1193,7 +1273,7 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
     })(),
     market_cap_usd: Number.isFinite(marketCap) && marketCap > 0 ? marketCap : null,
     fdv_usd: Number.isFinite(fdv) && fdv > 0 ? fdv : null,
-    liquidity_usd: (() => { const value = Number(market.liquidity_usd ?? row.liquidity_usd ?? row.liquidity); return Number.isFinite(value) && value > 0 ? value : null; })(),
+    liquidity_usd: (() => { const value = Number(market.liquidity_usd ?? market.curve_liquidity_usd ?? row.liquidity_usd ?? row.liquidity); return Number.isFinite(value) && value > 0 ? value : null; })(),
     volume_24h_usd: (() => { const value = Number(market.volume_24h_usd ?? row.volume_24h_usd ?? row.volume_24h ?? row.volume); return Number.isFinite(value) && value > 0 ? value : null; })(),
     price_usd: (() => { const value = Number(market.price_usd ?? row.price_usd ?? row.price ?? details.price_usd); return Number.isFinite(value) && value > 0 ? value : null; })(),
     price_change_24h: market.price_change_24h ?? row.price_change_24h ?? row.price_change ?? null,
