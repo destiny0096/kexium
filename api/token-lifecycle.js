@@ -547,6 +547,7 @@ async function fetchPumpDataPrices(mints) {
       result[mint] = {
         market_cap_usd: row?.market_cap_usd ?? row?.mcap_usd ?? row?.market_cap ?? null,
         price_usd: row?.price_usd ?? row?.price ?? null,
+        token_supply: row?.supply_now ?? row?.supply ?? null,
         // Keep PumpData's value as an explicit percent field so values
         // below 1% are not mistaken for a 0-1 fraction a second time.
         graduation_progress_percent: Number.isFinite(parsedProgress)
