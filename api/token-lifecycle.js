@@ -74,6 +74,67 @@ function asTimestamp(value) {
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
+const pumpDataLaunchCache = new Map();
+let pumpDataEventsAt = 0;
+let pumpDataEventsInFlight = null;
+async function fetchPumpDataLaunchEvents() {
+  if (Date.now() - pumpDataEventsAt < 10000 && pumpDataLaunchCache.size) {
+    return [...pumpDataLaunchCache.values()];
+  }
+  if (pumpDataEventsInFlight) return pumpDataEventsInFlight;
+  pumpDataEventsInFlight = (async () => {
+    try {
+      // Re-read a short rolling window to tolerate delayed/replayed events.
+      // The in-memory mint map prevents duplicate cards between polls.
+      const since = Math.floor(Date.now() / 1000) - 600;
+      const payload = await fetchJson(PUMPDATA + "/events/since.json?since=" + since, 5000);
+      const events = Array.isArray(payload?.events) ? payload.events : [];
+      const completed = new Set(events
+        .filter(event => ["graduation", "migration"].includes(String(event?.kind || "").toLowerCase()))
+        .map(event => event?.mint || event?.token_mint).filter(Boolean));
+      for (const event of events) {
+        if (String(event?.kind || "").toLowerCase() !== "create") continue;
+        const mint = event?.mint || event?.token_mint;
+        if (!mint || completed.has(mint)) continue;
+        const createdAt = asTimestamp(event.at || event.created || event.created_at || event.ts);
+        const row = {
+          mint,
+          name: event.name || null,
+          symbol: event.symbol || null,
+          description: event.description || event.narrative || null,
+          metadata_uri: event.metadata_uri || event.metadataUri || event.uri || event.token_uri || null,
+          image_url: normalizeImageUrl(event.image_url || event.image_uri || event.image || null),
+          created_at: createdAt,
+          source: "pumpfun",
+          launchpad: "Pump.fun",
+          lifecycle_status: "active"
+        };
+        const previous = pumpDataLaunchCache.get(mint) || {};
+        pumpDataLaunchCache.set(mint, {
+          ...previous,
+          ...Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null && value !== undefined && value !== ""))
+        });
+      }
+      for (const mint of completed) pumpDataLaunchCache.delete(mint);
+      const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+      for (const [mint, row] of pumpDataLaunchCache) {
+        if (timestampValue(row.created_at) && timestampValue(row.created_at) < cutoff) pumpDataLaunchCache.delete(mint);
+      }
+      pumpDataEventsAt = Date.now();
+      console.info("KEXIUM PumpData live create events", {
+        received: events.length,
+        creates: events.filter(event => String(event?.kind || "").toLowerCase() === "create").length,
+        activeCached: pumpDataLaunchCache.size
+      });
+      return [...pumpDataLaunchCache.values()];
+    } catch (error) {
+      console.warn("KEXIUM PumpData live create events unavailable:", error?.message || error);
+      return [...pumpDataLaunchCache.values()];
+    }
+  })().finally(() => { pumpDataEventsInFlight = null; });
+  return pumpDataEventsInFlight;
+}
+
 async function fetchLifecycleFeeds(category) {
   const cached = feedCache.get(category);
   const cacheTtl = category === "last" ? 10000 : 45000;
@@ -97,14 +158,30 @@ async function fetchLifecycleFeeds(category) {
           AND (graduation_progress IS NULL OR graduation_progress < 100)
         ORDER BY created_at DESC NULLS LAST
         LIMIT 500`;
-      const lastChance = rows.map(row => {
-        const rawProgress = row.graduation_progress;
-        // Only numeric curve progress below 100 belongs in Last Chance.
-        // Booleans (true -> 1) and completed curves must never render as 100%.
-        const progress = typeof rawProgress === "number" || (typeof rawProgress === "string" && rawProgress.trim() !== "")
-          ? Number(rawProgress) : NaN;
-        return { ...row, _progress: Number.isFinite(progress) && progress >= 0 && progress < 100 ? progress : null };
-      });
+      // Merge PumpData's verified live create stream with persisted launches.
+      // This surfaces brand-new Pump.fun tokens before the database worker sees them.
+      const liveLaunches = await fetchPumpDataLaunchEvents();
+      const byMint = new Map();
+      for (const row of [...rows, ...liveLaunches]) {
+        const mint = String(row?.mint || row?.token_mint || "").trim();
+        if (!mint) continue;
+        const prior = byMint.get(mint) || {};
+        byMint.set(mint, {
+          ...prior,
+          ...Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null && value !== undefined && value !== "")),
+          mint
+        });
+      }
+      const lastChance = [...byMint.values()]
+        .filter(row => row.graduated_at == null && row.lifecycle_status !== "graduated")
+        .map(row => {
+          const rawProgress = row.graduation_progress ?? row._progress;
+          const progress = rawProgress == null || rawProgress === "" ? NaN : Number(rawProgress);
+          const normalized = Number.isFinite(progress) && progress >= 0 && progress <= 1 ? progress * 100 : progress;
+          return { ...row, _progress: Number.isFinite(normalized) && normalized >= 0 && normalized < 100 ? normalized : null };
+        })
+        .sort((a, b) => timestampValue(b.created_at) - timestampValue(a.created_at))
+        .slice(0, 500);
       const result = { graduated: [], lastChance };
       feedCache.set(category, result);
       feedCacheAt.set(category, Date.now());
@@ -439,7 +516,8 @@ async function fetchPumpDataPrices(mints) {
     });
     if (!response.ok) return {};
     const payload = await response.json();
-    const values = Array.isArray(payload?.rows) ? payload.rows : Array.isArray(payload?.prices) ? payload.prices : [];
+    const values = Array.isArray(payload?.prices) ? payload.prices :
+      Array.isArray(payload?.rows) ? payload.rows : [];
     const rows = Array.isArray(payload?.columns) && values.length && Array.isArray(values[0])
       ? values.map(value => Object.fromEntries(payload.columns.map((key, index) => [key, value[index]])))
       : values;
@@ -448,13 +526,20 @@ async function fetchPumpDataPrices(mints) {
       if (Array.isArray(row)) {
         const mint = mints[index];
         if (mint) result[mint] = { market_cap_usd: row[1] ?? null, price_usd: row[3] ?? null };
-      } else {
-        const mint = row?.mint || row?.token_mint || mints[index];
-        if (mint) result[mint] = {
-          market_cap_usd: row?.market_cap_usd ?? row?.mcap_usd ?? row?.market_cap ?? null,
-          price_usd: row?.price_usd ?? row?.price ?? null
-        };
+        return;
       }
+      const mint = row?.mint || row?.token_mint || mints[index];
+      if (!mint) return;
+      const rawProgress = row?.curve_progress ?? row?.graduation_progress ?? null;
+      const parsedProgress = rawProgress == null || rawProgress === "" ? NaN : Number(rawProgress);
+      result[mint] = {
+        market_cap_usd: row?.market_cap_usd ?? row?.mcap_usd ?? row?.market_cap ?? null,
+        price_usd: row?.price_usd ?? row?.price ?? null,
+        graduation_progress: Number.isFinite(parsedProgress)
+          ? Math.max(0, Math.min(100, parsedProgress <= 1 ? parsedProgress * 100 : parsedProgress)) : null,
+        last_trade: row?.last_trade || null,
+        price_source: row?.source || null
+      };
     });
     return result;
   } catch { return {}; }
@@ -899,42 +984,6 @@ async function fetchShrineTokenInfoBatch(mints) {
   return output;
 }
 
-const pumpProgressCache = { at: 0, value: {} };
-let pumpProgressInFlight = null;
-async function fetchPumpDataLastProgress() {
-  if (pumpProgressCache.at && Date.now() - pumpProgressCache.at < 5000) return pumpProgressCache.value;
-  if (pumpProgressInFlight) return pumpProgressInFlight;
-  pumpProgressInFlight = (async () => {
-    try {
-      const since = Math.floor(Date.now() / 1000) - 86400;
-      const response = await fetch("https://pumpdata.fun/launches/since.json?t=" + since, {
-        headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(4500)
-      });
-      if (!response.ok) return pumpProgressCache.value;
-      const payload = await response.json();
-      const rows = Array.isArray(payload?.launches) ? payload.launches :
-        Array.isArray(payload?.events) ? payload.events : Array.isArray(payload?.items) ? payload.items : [];
-      const values = {};
-      for (const row of rows) {
-        const mint = row?.mint || row?.token_mint;
-        const curve = Number(row?.curve);
-        if (mint && Number.isFinite(curve) && curve >= 0 && curve <= 1 && row?.migrated_at == null) {
-          values[mint] = Math.max(0, Math.min(100, curve * 100));
-        }
-      }
-      if (Object.keys(values).length) {
-        pumpProgressCache.at = Date.now();
-        pumpProgressCache.value = { ...pumpProgressCache.value, ...values };
-      }
-      return pumpProgressCache.value;
-    } catch (error) {
-      console.warn("KEXIUM PumpData live curve progress unavailable:", error?.message || error);
-      return pumpProgressCache.value;
-    }
-  })().finally(() => { pumpProgressInFlight = null; });
-  return pumpProgressInFlight;
-}
-
 const lastChanceFastCache = { at: 0, metrics: {}, images: {} };
 let lastChanceRefreshInFlight = null;
 function refreshLastChanceFastCache(rows) {
@@ -947,14 +996,14 @@ function refreshLastChanceFastCache(rows) {
 
     // Fast market sources are the critical path. Do not let Shrine's paced,
     // one-token-at-a-time metadata endpoint hold back prices or images.
-    const [gecko, dex, curve, pumpCoins, pumpPrices] = await Promise.allSettled([
+    const [gecko, dex, pumpPrices] = await Promise.allSettled([
       fetchGeckoLastMetrics(selected),
       fetchDexScreenerLastMetrics(mints),
-      fetchPumpDataLastProgress(),
-      Promise.all(pumpMints.map(async mint => [mint, await fetchCachedPumpCoinDetails(mint)])),
       fetchPumpDataPrices(pumpMints)
     ]);
-    const pumpCoinMap = pumpCoins.status === "fulfilled" ? Object.fromEntries(pumpCoins.value.filter(([, value]) => value)) : {};
+    // PumpData is the authoritative Pump.fun price and bonding-curve source.
+    // Do not call the Pump.fun frontend endpoints that returned 404 in validation.
+    const pumpCoinMap = {};
     const pumpPriceMap = pumpPrices.status === "fulfilled" ? pumpPrices.value : {};
     const metrics = {};
     for (const mint of mints) {
@@ -972,9 +1021,11 @@ function refreshLastChanceFastCache(rows) {
       }
       // Keep market cap from the launchpad/market providers; do not let a
       // secondary metadata source overwrite a verified market valuation.
-      const liveProgress = curve.status === "fulfilled" ? curve.value[mint] : null;
-      if (liveProgress != null) metrics[mint].graduation_progress = liveProgress;
-      if (pumpCoinMap[mint]?.graduation_progress != null) metrics[mint].graduation_progress = pumpCoinMap[mint].graduation_progress;
+      // PumpData /price.json reports curve_progress as a fraction (0-1);
+      // fetchPumpDataPrices normalizes it to the UI's percentage scale (0-100).
+      if (pumpPriceMap[mint]?.graduation_progress != null) {
+        metrics[mint].graduation_progress = pumpPriceMap[mint].graduation_progress;
+      }
     }
 
     // Publish live metrics immediately. Token metadata/image gateways can be
