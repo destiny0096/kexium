@@ -328,7 +328,8 @@ async function fetchMetadataImage(uri) {
     host === "cdn.tokencdn.xyz" || host === "gg.sc" ||
     host === "api.vortexdeployer.com" || host === "j7m.io" ||
     host === "meta.sdfgsdfsdf.uk" || host === "pf.jake-98.workers.dev" ||
-    (host === "storage.googleapis.com" && parsed.pathname.startsWith("/pump-fun-metadata/metadata/"));
+    (host === "storage.googleapis.com" && (parsed.pathname.startsWith("/pump-fun-metadata/metadata/") || parsed.pathname.startsWith("/padre-user-content-store/coin-launch-metadata-"))) ||
+    host === "turbo-gateway.com";
   if (parsed.protocol !== "https:" || !allowed) return null;
   const ipfsMatch = parsed.pathname.match(/\/ipfs\/(.+)$/);
   const candidates = [parsed.toString()];
@@ -1066,7 +1067,12 @@ function normalizeItem(row, category, metrics, metadataImages = {}, tokenDetails
   // New-launch feeds occasionally expose a unit-scaled cap (for example price
   // multiplied by 1,000 instead of the token's full supply). When the saved
   // launch supply proves a discrepancy greater than 10x, use price × supply.
-  const marketCap = Number.isFinite(reportedCap) && reportedCap > 0 ? reportedCap : null;
+  // Pump.fun launches have a fixed 1B token supply; before migration, the
+  // launchpad market cap is price × minted supply. Use this only when the
+  // stored supply is present and the launchpad is explicitly Pump.fun.
+  const pumpFunCurveCap = String(row.source || "").toLowerCase() === "pumpfun" &&
+    Number.isFinite(derivedCap) && derivedCap > 0 ? derivedCap : null;
+  const marketCap = Number.isFinite(reportedCap) && reportedCap > 0 ? reportedCap : pumpFunCurveCap;
   const reportedFdv = Number(market.fdv_usd ?? row.fdv_usd ?? row.fdv);
   const fdv = Number.isFinite(reportedFdv) && reportedFdv > 0 ? reportedFdv : derivedCap;
   return {
