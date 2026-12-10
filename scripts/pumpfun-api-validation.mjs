@@ -79,6 +79,19 @@ if (shrine.ok) {
     }
   }
 }
+for (const uri of [
+  "https://j7m.io/metadata/9250d40a02124af4.json",
+  "https://meta.uxento.io/data/701787f0-bb49-4038-a87e-52116e43898c",
+  "https://turbo-gateway.com/raw/hTfODY2JSisw0x8exvQ8yoHDQaC2QVu34MrJKYbvOQQ"
+]) {
+  const metadata = await attempt("Existing token metadata " + uri, uri);
+  if (metadata.ok) console.log("METADATA_IMAGE_FIELDS", JSON.stringify({
+    uri,
+    keys: Object.keys(metadata.body || {}),
+    image: metadata.body?.image || metadata.body?.image_url || metadata.body?.image_uri ||
+      metadata.body?.imageUrl || metadata.body?.properties?.image || metadata.body?.data?.image || null
+  }));
+}
 const status = await attempt("PumpData status freshness", BASE + "/status.json");
 if (status.ok) report.live_recorder = status.body?.components?.find(c => c.id === "live") || null;
 console.log("\nSUMMARY", JSON.stringify(report, null, 2));
