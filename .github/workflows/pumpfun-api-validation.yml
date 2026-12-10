@@ -22,3 +22,5 @@ jobs:
 # Re-run live endpoint validation when API probes change.
 
 # Metadata image probe enabled.
+
+# Alternate IPFS gateway probes enabled.
