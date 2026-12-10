@@ -439,7 +439,7 @@ async function fetchMetadataImage(uri) {
     try {
       const response = await fetch(candidate, {
         headers: { accept: "application/json" },
-        signal: AbortSignal.timeout(1800)
+        signal: AbortSignal.timeout(5000)
       });
       if (!response.ok) continue;
       const metadata = await response.json();
@@ -1129,6 +1129,40 @@ async function fetchShrineTokenInfoBatch(mints, metadataUris = {}) {
 
 const lastChanceFastCache = { at: 0, metrics: {}, images: {} };
 const lastChanceMetadataImageInFlight = new Map();
+function resolveLastChanceImage(mint, uri) {
+  if (!mint || !uri || lastChanceFastCache.images[mint]) return Promise.resolve(null);
+  if (lastChanceMetadataImageInFlight.has(mint)) return lastChanceMetadataImageInFlight.get(mint);
+  const task = fetchMetadataImage(uri).then(resolved => {
+    if (resolved) {
+      lastChanceFastCache.images[mint] = resolved;
+      lastChanceFastCache.metrics[mint] = {
+        ...(lastChanceFastCache.metrics[mint] || {}),
+        image_url: resolved
+      };
+      console.info("KEXIUM Last Chance image resolved", { mint, image: resolved });
+    } else {
+      console.info("KEXIUM Last Chance metadata has no resolvable image", { mint, uri });
+    }
+    return resolved;
+  }).catch(error => {
+    console.warn("KEXIUM Last Chance image lookup failed", { mint, error: error?.message || error });
+    return null;
+  }).finally(() => lastChanceMetadataImageInFlight.delete(mint));
+  lastChanceMetadataImageInFlight.set(mint, task);
+  return task;
+}
+async function fetchLastChanceMetadataImages(metadataUris) {
+  const jobs = Object.entries(metadataUris).filter(([mint, uri]) =>
+    mint && uri && !lastChanceFastCache.images[mint]);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < jobs.length) {
+      const [mint, uri] = jobs[cursor++];
+      await resolveLastChanceImage(mint, uri);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, jobs.length) }, worker));
+}
 function applyCurveLiquidity(mint) {
   const current = lastChanceFastCache.metrics[mint] || {};
   const price = Number(current.price_usd);
@@ -1169,25 +1203,7 @@ function mergeShrineInfoIntoLastChanceCache(mint, info, fallbackMetadataUri = nu
     return;
   }
   const uri = info.metadata_uri || fallbackMetadataUri;
-  if (uri && !lastChanceFastCache.images[mint] && !lastChanceMetadataImageInFlight.has(mint)) {
-    const task = fetchMetadataImage(uri).then(resolved => {
-      if (resolved) {
-        lastChanceFastCache.images[mint] = resolved;
-        lastChanceFastCache.metrics[mint] = {
-          ...(lastChanceFastCache.metrics[mint] || {}),
-          image_url: resolved
-        };
-        console.info("KEXIUM Last Chance image resolved", { mint, image: resolved });
-      } else {
-        console.info("KEXIUM Last Chance metadata has no resolvable image", { mint, uri });
-      }
-      return resolved;
-    }).catch(error => {
-      console.warn("KEXIUM Last Chance image lookup failed", { mint, error: error?.message || error });
-      return null;
-    }).finally(() => lastChanceMetadataImageInFlight.delete(mint));
-    lastChanceMetadataImageInFlight.set(mint, task);
-  }
+  if (uri && !lastChanceFastCache.images[mint]) void resolveLastChanceImage(mint, uri);
 }
 let lastChanceRefreshInFlight = null;
 function refreshLastChanceFastCache(rows) {
@@ -1241,6 +1257,10 @@ function refreshLastChanceFastCache(rows) {
       row.mint || row.token_mint,
       row.metadata_uri || row.metadataUri || row.uri || row.token_uri || null
     ]).filter(([mint, uri]) => mint && uri));
+    // Resolve metadata images directly from each saved URI in parallel; the
+    // Shrine reserve lookup remains paced separately at one request per second.
+    void fetchLastChanceMetadataImages(metadataUris).catch(error =>
+      console.warn("KEXIUM Last Chance image batch failed:", error?.message || error));
     void fetchShrineTokenInfoBatch(pumpMints, metadataUris).then(shrineInfoMap => {
       console.info("KEXIUM Last Chance Shrine metadata enrichment", {
         requested: pumpMints.length,
