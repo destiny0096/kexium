@@ -30,9 +30,10 @@ async function fetchTweetMedia(id) {
       headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 narrative-post-media" },
       signal: AbortSignal.timeout(9000)
     });
-    if (!response.ok) return { image: "", video: "", text: "", published: "" };
+    if (!response.ok) return { found: false, image: "", video: "", text: "", published: "" };
     const payload = await response.json();
-    const tweet = payload?.status || payload?.tweet || {};
+    const tweet = payload?.status || payload?.tweet || null;
+    if (!tweet || typeof tweet !== "object" || !tweet.id) return { found: false, image: "", video: "", text: "", published: "" };
     const media = tweet.media || {};
     const photos = Array.isArray(media.photos) ? media.photos : [];
     const videos = Array.isArray(media.videos) ? media.videos : [];
@@ -50,15 +51,18 @@ async function fetchTweetMedia(id) {
       video ||= mp4.map(v => safeVideo(v.url || "")).find(Boolean) || safeVideo(item.url || item.transcode_url || "") || "";
       if (video) break;
     }
+    const text = typeof tweet.text === "string" ? tweet.text : (typeof tweet.raw_text?.text === "string" ? tweet.raw_text.text : "");
     return {
+      found: Boolean(image || video || text),
       image,
       video,
-      text: typeof tweet.text === "string" ? tweet.text : "",
+      text,
+      author: tweet.author?.screen_name ? "@" + tweet.author.screen_name : "",
       published: tweet.created_at || ""
     };
   } catch (error) {
     console.warn("KEXIUM FxTwitter media lookup failed:", error?.message || error);
-    return { image: "", video: "", text: "", published: "" };
+    return { found: false, image: "", video: "", text: "", published: "" };
   }
 }
 function extractTweets(html) {
@@ -97,10 +101,11 @@ export default async function narrativePostHandler(req, res) {
   try {
     if (postId) {
       const media = await fetchTweetMedia(postId);
+      if (!media.found) return res.status(200).json({ found: false });
       const value = {
         found: true,
         url: "https://x.com/" + handle + "/status/" + postId,
-        author: "@" + handle,
+        author: media.author || "@" + handle,
         published: media.published || "",
         image: media.image,
         video: media.video,
