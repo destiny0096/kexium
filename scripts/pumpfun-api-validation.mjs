@@ -59,6 +59,13 @@ if (shrine.ok) {
   report.shrine_image = shrine.body?.image || null;
   report.shrine_uri = shrine.body?.uri || null;
   report.shrine_real_sol_reserves = shrine.body?.pumpfun?.real_sol_reserves ?? shrine.body?.real_sol_reserves ?? null;
+  if (shrine.body?.uri) {
+    const metadata = await attempt("Token metadata JSON from Shrine URI", shrine.body.uri);
+    if (metadata.ok) {
+      report.token_metadata_keys = Object.keys(metadata.body || {});
+      report.token_metadata_image = metadata.body?.image || metadata.body?.image_url || null;
+    }
+  }
 }
 const status = await attempt("PumpData status freshness", BASE + "/status.json");
 if (status.ok) report.live_recorder = status.body?.components?.find(c => c.id === "live") || null;
