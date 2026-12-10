@@ -42,7 +42,8 @@ async function fetchTweetMedia(id) {
     let image = "", video = "";
     for (const item of media) {
       image ||= safeImage(item.media_url_https || item.media_url || item.preview_image_url || item.media_url || item.url || item.src || "");
-      const videoInfo = item.video_info || item.videoInfo || item.video?.video_info || {};\n      const variants = Array.isArray(videoInfo.variants) ? videoInfo.variants : [];
+      const videoInfo = item.video_info || item.videoInfo || item.video?.video_info || {};
+      const variants = Array.isArray(videoInfo.variants) ? videoInfo.variants : [];
       const mp4 = variants.filter(v => v.content_type === "video/mp4" || /\.mp4(?:$|[?#])/i.test(v.url || ""))
         .sort((x, y) => Number(y.bitrate || 0) - Number(x.bitrate || 0));
       video ||= mp4.map(v => safeVideo(v.url || "")).find(Boolean) || "";
