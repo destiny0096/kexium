@@ -1,4 +1,4 @@
-name: Pump.fun API validation (isolated) # PumpData event and price validation
+name: Pump.fun API validation (isolated) # PumpData fresh launch curve validation
 on:
   push:
     branches:
