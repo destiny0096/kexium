@@ -52,6 +52,8 @@ async function fetchTweetMedia(id) {
       if (video) break;
     }
     const text = typeof tweet.text === "string" ? tweet.text : (typeof tweet.raw_text?.text === "string" ? tweet.raw_text.text : "");
+    const metric = value => value === null || value === undefined || value === "" ? null : (Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : null);
+    const engagement = { likes: metric(tweet.likes), reposts: metric(tweet.reposts ?? tweet.retweets), replies: metric(tweet.replies), quotes: metric(tweet.quotes), views: metric(tweet.views) };
     return {
       found: Boolean(image || video || text),
       image,
@@ -107,11 +109,13 @@ export default async function narrativePostHandler(req, res) {
         url: "https://x.com/" + handle + "/status/" + postId,
         author: media.author || "@" + handle,
         published: media.published || "",
+        engagement: media.engagement,
+        engagementUpdatedAt: new Date().toISOString(),
         image: media.image,
         video: media.video,
         text: media.text || ""
       };
-      cache.set(key, { value, expiresAt: Date.now() + 6 * 60 * 60 * 1000 });
+      cache.set(key, { value, expiresAt: Date.now() + 5 * 60 * 1000 });
       return res.status(200).json(value);
     }
     const endpoint = "https://syndication.twitter.com/srv/timeline-profile/screen-name/" +
@@ -147,11 +151,13 @@ export default async function narrativePostHandler(req, res) {
       url: "https://x.com/" + handle + "/status/" + best.id,
       author: "@" + handle,
       published: best.published || "",
+      engagement: mediaFallback.engagement,
+      engagementUpdatedAt: new Date().toISOString(),
       image: best.image || mediaFallback.image || "",
       video: best.video || mediaFallback.video || "",
       text: best.text
     } : { found: false };
-    cache.set(key, { value, expiresAt: Date.now() + 6 * 60 * 60 * 1000 });
+    cache.set(key, { value, expiresAt: Date.now() + 5 * 60 * 1000 });
     return res.status(200).json(value);
   } catch (error) {
     console.warn("KEXIUM narrative post lookup failed:", error?.message || error);
