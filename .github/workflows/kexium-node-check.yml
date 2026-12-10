@@ -69,6 +69,7 @@ jobs:
             }
             return summary;
           };
+          await new Promise(resolve => setTimeout(resolve, 60000));
           await request();
           await new Promise(resolve => setTimeout(resolve, 20000));
           await request();
