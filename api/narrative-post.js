@@ -236,7 +236,7 @@ export function selectOriginalLaunchPost(tweets, { mint = "", symbol = "", name 
   const contextualLaunches = (Array.isArray(tweets) ? tweets : [])
     .map((tweet, index) => {
       const text = String(tweet?.text || "");
-      const tokenReference = /\\b(?:coin|token|mint|contract address|\\$[a-z0-9]{2,12})\\b/i.test(text);
+      const tokenReference = /\b(?:coin|token|mint|contract address|\$[a-z0-9]{2,12})\b/i.test(text);
       const launchSignal = isLaunchAnnouncementText(text);
       const publishedTime = Date.parse(tweet?.published || "");
       if (!tokenReference || !launchSignal || !Number.isFinite(publishedTime)) return null;
