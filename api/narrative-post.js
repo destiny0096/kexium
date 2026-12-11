@@ -172,26 +172,20 @@ export function selectOriginalLaunchPost(tweets, { mint = "", symbol = "", name 
   const normalizedMint = String(mint).toLowerCase();
   const normalizedName = String(name).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const normalizedSymbol = String(symbol).replace(/^\$/, "").trim().toLowerCase();
-  const escapeRegExp = value => value.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\  const normalizedSymbol = String(symbol).replace(/^\$/, "").trim().toLowerCase();
-  const narrativeWords =");
   const narrativeWords = [...new Set(String(narrative).toLowerCase()
     .replace(/[^a-z0-9]+/g, " ").split(/\s+/)
     .filter(word => word.length >= 4 && !/^(this|that|with|from|your|token|official|project|coin|the|and|for|are|its|our|solana)$/.test(word)))];
   const candidates = (Array.isArray(tweets) ? tweets : []).map((tweet, index) => {
     const text = String(tweet?.text || "");
     const lower = text.toLowerCase();
-    const normalizedText = lower.replace(/[^a-z0-9]+/g, " ");
+    const tokens = lower.match(/[a-z0-9]+/g) || [];
+    const normalizedText = tokens.join(" ");
     let identityScore = 0;
     if (normalizedMint && lower.includes(normalizedMint)) identityScore = Math.max(identityScore, 160);
-    if (normalizedSymbol.length >= 2 &&
-        new RegExp("(^|[^a-z0-9])\\$?" + escapeRegExp(normalizedSymbol) + "([^a-z0-9]|$)", "i").test(text)) {
-      identityScore = Math.max(identityScore, 112);
-    }
+    if (normalizedSymbol.length >= 2 && tokens.includes(normalizedSymbol)) identityScore = Math.max(identityScore, 112);
     if (normalizedName.length >= 4 && normalizedText.includes(normalizedName)) identityScore = Math.max(identityScore, 108);
     if (narrativeWords.length >= 2) {
-      const matched = narrativeWords.filter(word =>
-        new RegExp("(^|[^a-z0-9])" + escapeRegExp(word) + "([^a-z0-9]|$)", "i").test(text)
-      ).length;
+      const matched = narrativeWords.filter(word => tokens.includes(word)).length;
       const overlap = matched / narrativeWords.length;
       if (matched >= 2 && (overlap >= 0.5 || matched >= 3)) {
         identityScore = Math.max(identityScore, 76 + Math.round(overlap * 18));
