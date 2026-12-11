@@ -35,7 +35,7 @@ async function fetchTweetMedia(id, expectedHandle = "") {
     try {
       const response = await fetch(endpoint, {
         headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 narrative-post-media (+https://kexium.onrender.com)" },
-        signal: AbortSignal.timeout(9000)
+        signal: AbortSignal.timeout(5000)
       });
       if (!response.ok) {
         console.warn("KEXIUM exact X post lookup returned HTTP", response.status);
@@ -88,6 +88,10 @@ async function fetchTweetMedia(id, expectedHandle = "") {
         (Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : null);
       const authorHandle = tweet.author?.screen_name || tweet.author?.username ||
         tweet.user?.screen_name || tweet.user?.username || "";
+      if (expectedHandle && authorHandle && authorHandle.replace(/^@/, "").toLowerCase() !== expectedHandle.toLowerCase()) {
+        console.warn("KEXIUM exact X post author did not match the resolved official account");
+        continue;
+      }
       const engagement = {
         likes: metric(tweet.likes ?? tweet.favorite_count),
         reposts: metric(tweet.reposts ?? tweet.retweets ?? tweet.retweet_count),
@@ -127,15 +131,27 @@ export function parseXIdentity(value) {
   } catch { return null; }
 }
 export function extractOfficialXIdentity(value, key = "", inX = false, depth = 0, found = {}) {
-  if (depth > 10 || value == null || found.handle) return found;
+  if (depth > 10 || value == null) return found;
   if (typeof value === "string") {
     const xField = inX || /twitter|(^|[^a-z])x($|[^a-z])/i.test(key);
+    const embeddedUrl = String(value).match(/https?:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/[A-Za-z0-9_]{1,15}(?:\/status\/\d{10,25})?/i)?.[0];
+    const parsed = parseXIdentity(embeddedUrl || value);
+    if (parsed) {
+      // Exact status URLs are stronger evidence than profile-only links.
+      // Keep traversing metadata so a profile URL encountered first cannot
+      // hide the exact launch-post URL stored later in the same object.
+      if (parsed.postId) {
+        found.handle = parsed.handle;
+        found.postId = parsed.postId;
+      } else if (!found.handle) {
+        found.handle = parsed.handle;
+      }
+      return found;
+    }
     if (!xField) return found;
-    const parsed = parseXIdentity(value);
-    if (parsed) { found.handle = parsed.handle; found.postId = parsed.postId; return found; }
     if (/handle|username|screen.?name|user(name)?|^twitter$|^x$/i.test(key)) {
       const handle = value.trim().replace(/^@/, "");
-      if (HANDLE_RE.test(handle) && !/^(i|home|explore|search|intent|share)$/i.test(handle)) found.handle = handle;
+      if (!found.handle && HANDLE_RE.test(handle) && !/^(i|home|explore|search|intent|share)$/i.test(handle)) found.handle = handle;
     }
     return found;
   }
@@ -149,10 +165,59 @@ export function extractOfficialXIdentity(value, key = "", inX = false, depth = 0
     for (const [childKey, item] of Object.entries(value)) {
       const childIsX = objectIsX || /twitter|(^|[^a-z])x($|[^a-z])/i.test(childKey);
       extractOfficialXIdentity(item, childKey, childIsX, depth + 1, found);
-      if (found.handle) break;
     }
   }
   return found;
+}
+export function selectOriginalLaunchPost(tweets, { mint = "", symbol = "", name = "", narrative = "" } = {}) {
+  const normalizedMint = String(mint).toLowerCase();
+  const normalizedName = String(name).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const normalizedSymbol = String(symbol).replace(/^\$/, "").trim().toLowerCase();
+  const narrativeWords = [...new Set(String(narrative).toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ").split(/\s+/)
+    .filter(word => word.length >= 4 && !/^(this|that|with|from|your|token|official|project|coin|the|and|for|are|its|our|solana)$/.test(word)))];
+  const candidates = (Array.isArray(tweets) ? tweets : []).map((tweet, index) => {
+    const text = String(tweet?.text || "");
+    const lower = text.toLowerCase();
+    const tokens = lower.match(/[a-z0-9]+/g) || [];
+    const normalizedText = tokens.join(" ");
+    let identityScore = 0;
+    if (normalizedMint && lower.includes(normalizedMint)) identityScore = Math.max(identityScore, 160);
+    if (normalizedSymbol.length >= 2 && tokens.includes(normalizedSymbol)) identityScore = Math.max(identityScore, 112);
+    if (normalizedName.length >= 4 && normalizedText.includes(normalizedName)) identityScore = Math.max(identityScore, 108);
+    if (narrativeWords.length >= 2) {
+      const matched = narrativeWords.filter(word => tokens.includes(word)).length;
+      const overlap = matched / narrativeWords.length;
+      if (matched >= 2 && (overlap >= 0.5 || matched >= 3)) {
+        identityScore = Math.max(identityScore, 76 + Math.round(overlap * 18));
+      }
+    }
+    const isLaunchAnnouncement = isLaunchAnnouncementText(text);
+    const pinned = Boolean(tweet?.pinned);
+    // A generic launch announcement or a pinned tweet is never enough by itself.
+    // The post must also contain evidence tied to this particular token.
+    const verifiedCandidate = identityScore >= 70 && (isLaunchAnnouncement || pinned);
+    return {
+      ...tweet,
+      identityScore,
+      score: identityScore + (isLaunchAnnouncement ? 14 : 0) + (pinned ? 4 : 0),
+      isLaunchAnnouncement,
+      timelineOrder: index,
+      verifiedCandidate
+    };
+  }).filter(tweet => tweet.verifiedCandidate);
+  candidates.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (Number(b.isLaunchAnnouncement) !== Number(a.isLaunchAnnouncement)) return Number(b.isLaunchAnnouncement) - Number(a.isLaunchAnnouncement);
+    if (a.isLaunchAnnouncement && b.isLaunchAnnouncement) {
+      const aTime = Date.parse(a.published || "") || Infinity;
+      const bTime = Date.parse(b.published || "") || Infinity;
+      if (aTime !== bTime) return aTime - bTime;
+    }
+    if (Number(b.pinned) !== Number(a.pinned)) return Number(b.pinned) - Number(a.pinned);
+    return a.timelineOrder - b.timelineOrder;
+  });
+  return candidates[0] || null;
 }
 export function mergeOfficialXIdentity(requestedHandle = "", requestedPostId = "", metadataIdentity = {}) {
   const metadataHandle = String(metadataIdentity?.handle || "").replace(/^@/, "").trim();
@@ -168,7 +233,7 @@ async function resolveOfficialXIdentity(mint) {
   try {
     const response = await fetch("https://api.geckoterminal.com/api/v2/networks/solana/tokens/" + encodeURIComponent(mint) + "/info", {
       headers: { accept: "application/json;version=20230203", "user-agent": "KEXIUM/1.0 official-x-resolver" },
-      signal: AbortSignal.timeout(8000)
+      signal: AbortSignal.timeout(4000)
     });
     if (!response.ok) return {};
     const payload = await response.json();
@@ -210,9 +275,13 @@ export default async function narrativePostHandler(req, res) {
   if (!MINT_RE.test(mint) || (requestedHandle && !HANDLE_RE.test(requestedHandle)) || (requestedPostId && !/^\d{10,25}$/.test(requestedPostId))) {
     return res.status(400).json({ error: "A valid token address and optional official X identity are required" });
   }
-  // Always read canonical token metadata, even when the UI supplied a profile.
-  // This prevents an exact launch-post URL in metadata from being skipped.
-  const metadataIdentity = await resolveOfficialXIdentity(mint);
+  // Read canonical metadata even when the UI supplied a profile. If the UI
+  // already has an exact post URL, resolve it in parallel so metadata lookup
+  // latency cannot consume the entire popup request budget.
+  const [metadataIdentity, requestedExactMedia] = await Promise.all([
+    resolveOfficialXIdentity(mint),
+    requestedHandle && requestedPostId ? fetchTweetMedia(requestedPostId, requestedHandle) : Promise.resolve(null)
+  ]);
   const { handle, postId } = mergeOfficialXIdentity(requestedHandle, requestedPostId, metadataIdentity);
   if (!HANDLE_RE.test(handle)) return res.status(200).json({ found: false });
   const key = mint + ":" + handle.toLowerCase() + ":" + (postId || "latest");
@@ -220,8 +289,13 @@ export default async function narrativePostHandler(req, res) {
   if (cached && cached.expiresAt > Date.now()) return res.status(200).json(cached.value);
   try {
     if (postId) {
-      const media = await fetchTweetMedia(postId, handle);
-      if (!media.found) return res.status(200).json({ found: false });
+      let media = requestedExactMedia && postId === requestedPostId &&
+        (!requestedExactMedia.author || requestedExactMedia.author.replace(/^@/, "").toLowerCase() === handle.toLowerCase())
+        ? requestedExactMedia
+        : await fetchTweetMedia(postId, handle);
+      if (!media.found || (media.author && media.author.replace(/^@/, "").toLowerCase() !== handle.toLowerCase())) {
+        return res.status(200).json({ found: false });
+      }
       const value = {
         found: true,
         url: "https://x.com/" + handle + "/status/" + postId,
@@ -246,12 +320,12 @@ export default async function narrativePostHandler(req, res) {
       // pages instead of treating the newest page as the entire account history.
       let cursor = "";
       const seenCursors = new Set();
-      for (let page = 0; page < 4; page++) {
+      for (let page = 0; page < 3; page++) {
         const query = new URLSearchParams({ count: "100" });
         if (cursor) query.set("cursor", cursor);
         const timelineResponse = await fetch(
           "https://api.fxtwitter.com/2/profile/" + encodeURIComponent(handle) + "/statuses?" + query.toString(),
-          { headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 narrative-post (+https://kexium.onrender.com)" }, signal: AbortSignal.timeout(11000) }
+          { headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 narrative-post (+https://kexium.onrender.com)" }, signal: AbortSignal.timeout(4500) }
         );
         if (timelineResponse.status === 204 || timelineResponse.status === 404) break;
         if (!timelineResponse.ok) {
@@ -275,7 +349,13 @@ export default async function narrativePostHandler(req, res) {
             const legacy = status?.legacy || status?.tweet || status?.status || status || {};
             const id = String(status?.id || status?.id_str || status?.rest_id || legacy?.id_str || legacy?.id || "");
             const text = readText(status) || readText(legacy);
+            const author = status?.author?.screen_name || status?.author?.username ||
+              status?.user?.screen_name || status?.user?.username ||
+              legacy?.user?.screen_name || legacy?.user?.username ||
+              entry?.author?.screen_name || entry?.author?.username || "";
             if (!/^\d{10,25}$/.test(id) || !text) return null;
+            if (author && author.replace(/^@/, "").toLowerCase() !== handle.toLowerCase()) return null;
+            if (status?.retweeted_status || legacy?.retweeted_status || /^RT\s+@/i.test(text)) return null;
             const media = status?.media || status?.extended_entities || status?.entities ||
               legacy?.extended_entities || legacy?.entities || {};
             const photos = [
@@ -304,7 +384,7 @@ export default async function narrativePostHandler(req, res) {
               views: status?.views ?? status?.view_count ?? status?.views_count ?? legacy?.view_count ?? null
             };
             return {
-              id, text, published: status?.created_at || status?.createdAt || legacy?.created_at || "",
+              id, text, author, published: status?.created_at || status?.createdAt || legacy?.created_at || "",
               image, video, pinned: Boolean(status?.pinned || status?.is_pinned || legacy?.pinned),
               engagement
             };
@@ -327,7 +407,7 @@ export default async function narrativePostHandler(req, res) {
         encodeURIComponent(handle) + "?showReplies=false&showHeader=false&showFooter=false&showBorder=false&transparent=false";
       const response = await fetch(endpoint, {
         headers: { accept: "application/json, text/html;q=0.9", "user-agent": "Mozilla/5.0 KEXIUM narrative lookup" },
-        signal: AbortSignal.timeout(9000)
+        signal: AbortSignal.timeout(3500)
       });
       if (response.ok) {
         const payload = await response.text();
@@ -343,41 +423,9 @@ export default async function narrativePostHandler(req, res) {
     } catch (error) {
       console.warn("KEXIUM syndication fallback failed:", error?.message || error);
     }
-    // The X account is linked from token metadata. Accept clear launch announcements
-    // from that official account even when the post omits the ticker or mint.
-    const normalizedMint = mint.toLowerCase();
-    const escapeRegExp = value => value.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&");
-    const normalizedName = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-    const narrativeWords = [...new Set(narrative.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(/\s+/).filter(word => word.length >= 4 && !/^(this|that|with|from|your|token|official|project|coin|the|and|for|are|its|our|solana)$/.test(word)))];
-    const scored = tweets.map((tweet, index) => {
-      const text = tweet.text.toLowerCase();
-      let score = text.includes(normalizedMint) ? 120 : 0;
-      if (narrativeWords.length >= 2) {
-        const matchedWords = narrativeWords.filter(word => new RegExp("(^|[^a-z0-9])" + escapeRegExp(word) + "([^a-z0-9]|$)", "i").test(tweet.text)).length;
-        const overlap = matchedWords / narrativeWords.length;
-        if (matchedWords >= 2 && overlap >= 0.4) score = Math.max(score, 76 + Math.round(overlap * 15));
-      }
-      const tickerMatch = symbol.length >= 3 && new RegExp("(^|[^a-z0-9])\\$?" + escapeRegExp(symbol.toLowerCase()) + "([^a-z0-9]|$)", "i").test(tweet.text);
-      if (tickerMatch) score = Math.max(score, 88);
-      const normalizedText = text.replace(/[^a-z0-9]+/g, " ");
-      const nameMatch = normalizedName.length >= 4 && normalizedText.includes(normalizedName);
-      if (nameMatch) score = Math.max(score, 88);
-      if (tweet.pinned) score = Math.max(score, 66);
-      const isLaunchAnnouncement = isLaunchAnnouncementText(tweet.text);
-      if (isLaunchAnnouncement) score = Math.max(score, 67);
-      return { ...tweet, score, isLaunchAnnouncement, timelineOrder: index };
-    }).filter(tweet => tweet.score >= 66)
-      .sort((a, b) => {
-        if (b.score !== a.score) return b.score - a.score;
-        if (Number(b.pinned) !== Number(a.pinned)) return Number(b.pinned) - Number(a.pinned);
-        if (a.isLaunchAnnouncement && b.isLaunchAnnouncement) {
-          const aTime = Date.parse(a.published || "") || Infinity;
-          const bTime = Date.parse(b.published || "") || Infinity;
-          if (aTime !== bTime) return aTime - bTime;
-        }
-        return a.timelineOrder - b.timelineOrder;
-      });
-    const best = scored[0];
+    // A profile link identifies the account, not the token's launch post.
+    // Select only posts with token-specific evidence plus launch/pinned context.
+    const best = selectOriginalLaunchPost(tweets, { mint, symbol, name, narrative });
     const engagementMissing = !best?.engagement ||
       Object.values(best.engagement).every(value => value === null || value === undefined || value === "");
     const mediaMissing = Boolean(best && !best.image && !best.video);
