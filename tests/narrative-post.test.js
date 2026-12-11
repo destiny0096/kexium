@@ -91,3 +91,14 @@ test("selects a token-specific launch post over a generic pinned announcement", 
   });
   assert.equal(selected?.id, "2222222222222");
 });
+
+
+test("finds exact X status URLs embedded in token metadata text", () => {
+  assert.deepEqual(
+    extractOfficialXIdentity({
+      socials: [{ type: "twitter", url: "https://x.com/TokenOfficial" }],
+      description: "Official launch post: https://x.com/TokenOfficial/status/2110049811584192954"
+    }),
+    { handle: "TokenOfficial", postId: "2110049811584192954" }
+  );
+});
