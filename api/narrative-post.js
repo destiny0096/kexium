@@ -229,43 +229,81 @@ export default async function narrativePostHandler(req, res) {
     // "not found" results even when the official account has matching posts.
     let tweets = [];
     try {
-      const timelineResponse = await fetch(
-        "https://api.fxtwitter.com/2/profile/" + encodeURIComponent(handle) + "/statuses?count=100",
-        { headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 narrative-post (+https://kexium.onrender.com)" }, signal: AbortSignal.timeout(11000) }
-      );
-      if (timelineResponse.ok) {
+      // FxTwitter returns a cursor-paginated results array. The original launch
+      // post is often older than the first 100 posts, so walk a small number of
+      // pages instead of treating the newest page as the entire account history.
+      let cursor = "";
+      const seenCursors = new Set();
+      for (let page = 0; page < 4; page++) {
+        const query = new URLSearchParams({ count: "100" });
+        if (cursor) query.set("cursor", cursor);
+        const timelineResponse = await fetch(
+          "https://api.fxtwitter.com/2/profile/" + encodeURIComponent(handle) + "/statuses?" + query.toString(),
+          { headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 narrative-post (+https://kexium.onrender.com)" }, signal: AbortSignal.timeout(11000) }
+        );
+        if (timelineResponse.status === 204 || timelineResponse.status === 404) break;
+        if (!timelineResponse.ok) {
+          console.warn("KEXIUM FxTwitter timeline lookup returned HTTP", timelineResponse.status);
+          break;
+        }
         const timeline = await timelineResponse.json();
         const entries = Array.isArray(timeline.results) ? timeline.results :
           Array.isArray(timeline.data?.results) ? timeline.data.results : [];
-        tweets = entries.flatMap(entry => {
+        const readText = status => {
+          const raw = status?.raw_text;
+          return typeof status?.text === "string" ? status.text :
+            typeof raw === "string" ? raw :
+            typeof raw?.text === "string" ? raw.text :
+            typeof status?.full_text === "string" ? status.full_text :
+            typeof status?.note_tweet?.text === "string" ? status.note_tweet.text : "";
+        };
+        const normalized = entries.flatMap(entry => {
           const statuses = entry?.type === "thread" && Array.isArray(entry.statuses) ? entry.statuses : [entry];
           return statuses.map(status => {
             const legacy = status?.legacy || status?.tweet || status?.status || status || {};
-            const id = String(status?.id || legacy?.id_str || legacy?.id || "");
-            const text = String(status?.text || status?.raw_text || legacy?.full_text || legacy?.text || status?.note_tweet?.text || "");
-            if (!/^\d{10,25}$/.test(id) || !text) return null;
-            const media = status?.media || legacy?.extended_entities?.media || legacy?.entities?.media || {};
-            const photos = Array.isArray(media.photos) ? media.photos :
-              Array.isArray(media.all) ? media.all.filter(item => item.type === "photo") :
-              Array.isArray(media.media) ? media.media.filter(item => item.type === "photo") : [];
-            const videos = Array.isArray(media.videos) ? media.videos :
-              Array.isArray(media.all) ? media.all.filter(item => item.type === "video" || item.type === "animated_gif") :
-              Array.isArray(media.media) ? media.media.filter(item => item.type === "video" || item.type === "animated_gif") : [];
-            const image = photos.map(item => safeImage(item.url || item.media_url_https || "")).find(Boolean) || "";
-            const video = videos.flatMap(item => (Array.isArray(item.formats) ? item.formats : []).map(format => safeVideo(format.url || ""))).find(Boolean) || "";
+            const id = String(status?.id || status?.id_str || status?.rest_id || legacy?.id_str || legacy?.id || "");
+            const text = readText(status) || readText(legacy);
+            if (!/^\\d{10,25}$/.test(id) || !text) return null;
+            const media = status?.media || status?.extended_entities || status?.entities ||
+              legacy?.extended_entities || legacy?.entities || {};
+            const photos = [
+              ...(Array.isArray(media.photos) ? media.photos : []),
+              ...(Array.isArray(media.all) ? media.all.filter(item => item?.type === "photo" || item?.type === "image") : []),
+              ...(Array.isArray(media.media) ? media.media.filter(item => item?.type === "photo" || item?.type === "image") : [])
+            ];
+            const videos = [
+              ...(Array.isArray(media.videos) ? media.videos : []),
+              ...(Array.isArray(media.all) ? media.all.filter(item => item?.type === "video" || item?.type === "animated_gif" || item?.type === "gif") : []),
+              ...(Array.isArray(media.media) ? media.media.filter(item => item?.type === "video" || item?.type === "animated_gif" || item?.type === "gif") : [])
+            ];
+            const image = photos.map(item => safeImage(
+              item?.url || item?.media_url_https || item?.preview_url || item?.thumbnail_url || ""
+            )).find(Boolean) || videos.map(item => safeImage(item?.thumbnail_url || item?.preview_url || "")).find(Boolean) || "";
+            const video = videos.flatMap(item => (Array.isArray(item?.formats) ? item.formats : [])
+              .filter(format => format?.container === "mp4" || /\\.mp4(?:$|[?#])/i.test(format?.url || ""))
+              .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0))
+              .map(format => safeVideo(format.url || ""))).find(Boolean) ||
+              videos.map(item => safeVideo(item?.url || item?.video_url || "")).find(Boolean) || "";
+            const engagement = {
+              likes: status?.likes ?? status?.favorite_count ?? legacy?.favorite_count ?? null,
+              reposts: status?.reposts ?? status?.retweets ?? status?.retweet_count ?? legacy?.retweet_count ?? null,
+              replies: status?.replies ?? status?.reply_count ?? legacy?.reply_count ?? null,
+              quotes: status?.quotes ?? status?.quote_count ?? legacy?.quote_count ?? null,
+              views: status?.views ?? status?.view_count ?? status?.views_count ?? legacy?.view_count ?? null
+            };
             return {
-              id, text, published: status.created_at || legacy.created_at || "",
-              image, video, pinned: Boolean(status.pinned || status.is_pinned || legacy.pinned),
-              engagement: {
-                likes: status.likes ?? status.favorite_count ?? legacy.favorite_count ?? null,
-                reposts: status.reposts ?? status.retweet_count ?? legacy.retweet_count ?? null,
-                replies: status.replies ?? status.reply_count ?? legacy.reply_count ?? null,
-                quotes: status.quotes ?? status.quote_count ?? legacy.quote_count ?? null,
-                views: status.views ?? status.view_count ?? legacy.view_count ?? null
-              }
+              id, text, published: status?.created_at || status?.createdAt || legacy?.created_at || "",
+              image, video, pinned: Boolean(status?.pinned || status?.is_pinned || legacy?.pinned),
+              engagement
             };
           }).filter(Boolean);
         });
+        const knownIds = new Set(tweets.map(tweet => tweet.id));
+        for (const tweet of normalized) if (!knownIds.has(tweet.id)) tweets.push(tweet);
+        const nextCursor = String(timeline?.cursor?.bottom || timeline?.cursor?.next || "");
+        if (!nextCursor || seenCursors.has(nextCursor) || entries.length < 100) break;
+        seenCursors.add(nextCursor);
+        cursor = nextCursor;
       }
     } catch (error) {
       console.warn("KEXIUM FxTwitter timeline lookup failed:", error?.message || error);
