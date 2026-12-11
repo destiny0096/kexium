@@ -169,9 +169,9 @@ function collectNarrativeXLinks(d,attrs,verifiedPost,story=''){
  const normalizeHandle=value=>{
   const raw=String(value||'').trim().replace(/^@/,'');
   if(/^[A-Za-z0-9_]{1,15}$/.test(raw))return raw;
-  try{const url=new URL(/^https?:\\/\\//i.test(raw)?raw:'https://'+raw.replace(/^\\/+/,''));if(!/(^|\\.)x\\.com$|(^|\\.)twitter\\.com$/i.test(url.hostname))return '';const part=url.pathname.split('/').filter(Boolean)[0]||'';return /^[A-Za-z0-9_]{1,15}$/.test(part)&&!/^i$/i.test(part)?part:''}catch{return ''}
+  try{const url=new URL(/^https?:\/\//i.test(raw)?raw:'https://'+raw.replace(/^\/+/,''));if(!/(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(url.hostname))return '';const part=url.pathname.split('/').filter(Boolean)[0]||'';return /^[A-Za-z0-9_]{1,15}$/.test(part)&&!/^i$/i.test(part)?part:''}catch{return ''}
  };
- const addUrl=value=>{if(typeof value==='string'){const matches=value.match(/https?:\\/\\/(?:www\\.)?(?:x\\.com|twitter\\.com)\\/[A-Za-z0-9_]{1,15}(?:\\/status\\/\\d+)?[^\\s<>"']*/ig)||[];for(const match of matches)urls.push(match.replace(/[),.;]+$/,''))}};
+ const addUrl=value=>{if(typeof value==='string'){const matches=value.match(/https?:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/[A-Za-z0-9_]{1,15}(?:\/status\/\d+)?[^\s<>"']*/ig)||[];for(const match of matches)urls.push(match.replace(/[),.;]+$/,''))}};
  const addHandle=value=>{const handle=normalizeHandle(value);if(handle)handles.push(handle)};
  const walk=(value,key='',depth=0,inX=false)=>{
   if(depth>8||value==null)return;
@@ -196,13 +196,13 @@ function collectNarrativeXLinks(d,attrs,verifiedPost,story=''){
  addUrl(d?.narrativeSource);addUrl(attrs?.narrative_url);addUrl(attrs?.source_url);addUrl(attrs?.external_url);addUrl(attrs?.twitter_url);addUrl(verifiedPost?.url);
  walk(attrs,'attributes');
  addUrl(story);
- if(/\\b(?:x|twitter|official account|follow)\\b/i.test(String(story||''))){
+ if(/\b(?:x|twitter|official account|follow)\b/i.test(String(story||''))){
   for(const match of String(story).matchAll(/@([A-Za-z0-9_]{1,15})/g))addHandle(match[1]);
  }
  const unique=[...new Set(urls.map(safeNarrativeUrl).filter(Boolean))];
- const post=unique.find(u=>/\\/(?:[A-Za-z0-9_]{1,15})\\/status\\/\\d+/i.test(new URL(u).pathname))||'';
- const profile=unique.find(u=>!/\\/status\\/\\d+/i.test(new URL(u).pathname))||'';
- const fromUrl=(post||profile).match(/^https?:\\/\\/(?:www\\.)?(?:x\\.com|twitter\\.com)\\/([A-Za-z0-9_]{1,15})(?:\\/|$)/i)?.[1]||'';
+ const post=unique.find(u=>/\/(?:[A-Za-z0-9_]{1,15})\/status\/\d+/i.test(new URL(u).pathname))||'';
+ const profile=unique.find(u=>!/\/status\/\d+/i.test(new URL(u).pathname))||'';
+ const fromUrl=(post||profile).match(/^https?:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]{1,15})(?:\/|$)/i)?.[1]||'';
  const handle=fromUrl||handles.find(Boolean)||'';
  return {post,profile:profile||(handle?'https://x.com/'+handle:''),handle};
 }
