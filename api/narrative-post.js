@@ -85,7 +85,7 @@ function extractTweets(html) {
       .map(match => safeVideo(decodeHtml(match[1])));
     const video = [...new Set(videoCandidates)].find(Boolean) || "";
     const pinned = /timeline-Tweet--pinned|timeline-Tweet-pinned|data-testid=["']pinned|aria-label=["'][^"']*pinned/i.test(block);
-    return id && text ? { id, text, published: time, image: images[0] || "", video, pinned } : null;
+    return id ? { id, text, published: time, image: images[0] || "", video, pinned } : null;
   }).filter(Boolean);
 }
 export default async function narrativePostHandler(req, res) {
@@ -121,60 +121,82 @@ export default async function narrativePostHandler(req, res) {
       cache.set(key, { value, expiresAt: Date.now() + 5 * 60 * 1000 });
       return res.status(200).json(value);
     }
-    // Use FxTwitter's structured profile timeline first. The old syndication
-    // HTML frequently omits timeline blocks or changes markup, causing false
-    // "not found" results even when the official account has matching posts.
-    let tweets = [];
-    try {
-      const timelineResponse = await fetch(
-        "https://api.fxtwitter.com/2/profile/" + encodeURIComponent(handle) + "/statuses?count=100",
-        { headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 narrative-post (+https://kexium.onrender.com)" }, signal: AbortSignal.timeout(11000) }
-      );
-      if (timelineResponse.ok) {
-        const timeline = await timelineResponse.json();
-        const entries = Array.isArray(timeline.results) ? timeline.results : [];
-        tweets = entries.flatMap(entry => {
-          const statuses = entry?.type === "thread" && Array.isArray(entry.statuses) ? entry.statuses : [entry];
+    // Query both independent sources. A non-empty partial timeline is NOT
+    // evidence that the account has no pinned/original narrative post.
+    const sources = await Promise.allSettled([
+      (async () => {
+        const response = await fetch(
+          "https://api.fxtwitter.com/2/profile/" + encodeURIComponent(handle) + "/statuses?count=100",
+          { headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 narrative-post (+https://kexium.onrender.com)" }, signal: AbortSignal.timeout(11000) }
+        );
+        if (!response.ok) return [];
+        const payload = await response.json();
+        const entries = Array.isArray(payload.results) ? payload.results
+          : Array.isArray(payload.tweets) ? payload.tweets
+          : Array.isArray(payload.timeline) ? payload.timeline : [];
+        return entries.flatMap(entry => {
+          const statuses = entry?.type === "thread" && Array.isArray(entry.statuses) ? entry.statuses
+            : Array.isArray(entry?.statuses) ? entry.statuses : [entry];
           return statuses.map(status => {
             const media = status?.media || {};
             const photos = Array.isArray(media.photos) ? media.photos : [];
             const videos = Array.isArray(media.videos) ? media.videos : [];
-            const image = photos.map(item => safeImage(item.url || "")).find(Boolean) || "";
-            const video = videos.flatMap(item => (Array.isArray(item.formats) ? item.formats : []).map(format => safeVideo(format.url || ""))).find(Boolean) || "";
-            return status?.id && status?.text ? {
-              id: String(status.id), text: String(status.text), published: status.created_at || "",
-              image, video, pinned: Boolean(status.pinned || status.is_pinned),
-              engagement: { likes: status.likes ?? null, reposts: status.reposts ?? null, replies: status.replies ?? null, quotes: status.quotes ?? null, views: status.views ?? null }
+            const all = Array.isArray(media.all) ? media.all : [];
+            const image = [...photos, ...all, ...videos].map(item =>
+              safeImage(item.url || item.preview_url || item.previewUrl || item.thumbnail_url || item.thumbnailUrl || "")
+            ).find(Boolean) || "";
+            const video = [...videos, ...all].flatMap(item => {
+              const formats = Array.isArray(item.formats) ? item.formats : [];
+              return formats.filter(format => format.container === "mp4" || /\\.mp4(?:$|[?#])/i.test(format.url || ""))
+                .sort((a,b) => Number(b.bitrate || 0) - Number(a.bitrate || 0))
+                .map(format => safeVideo(format.url || ""));
+            }).find(Boolean) || "";
+            const text = typeof status?.text === "string" ? status.text
+              : typeof status?.raw_text?.text === "string" ? status.raw_text.text : "";
+            return status?.id ? {
+              id: String(status.id), text, published: status.created_at || "",
+              image, video, pinned: Boolean(status.pinned || status.is_pinned || status.isPinned),
+              engagement: { likes: status.likes ?? null, reposts: status.reposts ?? status.retweets ?? null,
+                replies: status.replies ?? null, quotes: status.quotes ?? null, views: status.views ?? null }
             } : null;
           }).filter(Boolean);
         });
-      }
-    } catch (error) {
-      console.warn("KEXIUM FxTwitter timeline lookup failed:", error?.message || error);
-    }
-    // Keep the syndication parser as a fallback for accounts not exposed by
-    // the structured timeline endpoint.
-    if (!tweets.length) {
-      try {
+      })(),
+      (async () => {
         const endpoint = "https://syndication.twitter.com/srv/timeline-profile/screen-name/" +
           encodeURIComponent(handle) + "?showReplies=false&showHeader=false&showFooter=false&showBorder=false&transparent=false";
         const response = await fetch(endpoint, {
           headers: { accept: "application/json, text/html;q=0.9", "user-agent": "Mozilla/5.0 KEXIUM narrative lookup" },
-          signal: AbortSignal.timeout(9000)
+          signal: AbortSignal.timeout(10000)
         });
-        if (response.ok) {
-          const payload = await response.text();
-          let html = payload;
-          try {
-            const json = JSON.parse(payload);
-            html = typeof json.body === "string" ? json.body : typeof json.html === "string" ? json.html : payload;
-          } catch {}
-          tweets = extractTweets(html);
-        }
-      } catch (error) {
-        console.warn("KEXIUM syndication fallback failed:", error?.message || error);
+        if (!response.ok) return [];
+        const payload = await response.text();
+        let html = payload;
+        try {
+          const json = JSON.parse(payload);
+          html = typeof json.body === "string" ? json.body : typeof json.html === "string" ? json.html : payload;
+        } catch {}
+        return extractTweets(html);
+      })()
+    ]);
+    const byId = new Map();
+    for (const result of sources) {
+      if (result.status !== "fulfilled") continue;
+      for (const tweet of result.value) {
+        const prior = byId.get(tweet.id);
+        byId.set(tweet.id, prior ? {
+          ...prior, ...tweet,
+          text: tweet.text || prior.text || "",
+          image: tweet.image || prior.image || "",
+          video: tweet.video || prior.video || "",
+          pinned: Boolean(tweet.pinned || prior.pinned),
+          engagement: tweet.engagement || prior.engagement
+        } : tweet);
       }
     }
+    const tweets = [...byId.values()];
+    // Some providers expose only a tweet ID or omit media in their timeline.
+    // Hydrate likely candidates from the status endpoint before choosing one.
     const launchTerms = /\b(launch(?:ed)?|live|fair launch|mint|contract|ca:|introducing|official|available|trading|runes|solana|token)\b/i;
     const normalizedMint = mint.toLowerCase();
     const escapeRegExp = value => value.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&");
@@ -186,7 +208,7 @@ export default async function narrativePostHandler(req, res) {
       if (narrativeWords.length >= 2) {
         const matchedWords = narrativeWords.filter(word => new RegExp("(^|[^a-z0-9])" + escapeRegExp(word) + "([^a-z0-9]|$)", "i").test(tweet.text)).length;
         const overlap = matchedWords / narrativeWords.length;
-        if (matchedWords >= 2 && overlap >= 0.4) score = Math.max(score, 76 + Math.round(overlap * 15));
+        if ((matchedWords >= 2 && overlap >= 0.35) || (narrativeWords.length === 1 && matchedWords === 1)) score = Math.max(score, 76 + Math.round(overlap * 15));
       }
       const tickerMatch = symbol && new RegExp("(^|[^a-z0-9])\\$?" + escapeRegExp(symbol.toLowerCase()) + "([^a-z0-9]|$)", "i").test(tweet.text);
       if (tickerMatch) score = Math.max(score, launchTerms.test(tweet.text) ? 92 : 78);
