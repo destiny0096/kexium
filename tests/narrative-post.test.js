@@ -163,14 +163,16 @@ test("extracts only exact-mint status URLs from the official X account search re
   ]);
 });
 
-test("extracts a post ID from a contract-address search hit on an X mirror", () => {
+test("rejects profile pagination cursors instead of treating them as post IDs", () => {
   const mint = "5kqi4kDq56H9UfHq14jXtmy189zpyxaYdXCQ4qHvDtHW";
   const cursor = "DAAHCgABHX-YYNg__-wLAAIAAAATMjEyNTAxODIxMDkzNjIzMDI0NwgAAwAAAAIAAA";
-  const xml = `<rss><channel><item>
-    <title>Our coin is Crypto of Thrones on Solana. Official CA: ${mint}</title>
-    <link>https://www.teapawt.org/cot__gg?cursor=${cursor}</link>
-    <description>Official CA: ${mint}. All official links: cot.gg/official-links.</description>
-  </item></channel></rss>`;
+  const xml = `<rss><channel><item><title>Official CA: ${mint}</title><link>https://www.teapawt.org/cot__gg?cursor=${cursor}</link><description>Official CA: ${mint}</description></item></channel></rss>`;
+  assert.deepEqual(extractMintSearchStatusCandidates(xml, "cot__gg", mint), []);
+});
+
+test("accepts an exact-mint permalink from an official-account mirror", () => {
+  const mint = "5kqi4kDq56H9UfHq14jXtmy189zpyxaYdXCQ4qHvDtHW";
+  const xml = `<rss><channel><item><title>Official CA: ${mint}</title><link>https://www.teapawt.org/cot__gg/status/2125018210936230247</link><description>Official CA: ${mint}</description></item></channel></rss>`;
   assert.deepEqual(extractMintSearchStatusCandidates(xml, "cot__gg", mint), [
     { id: "2125018210936230247", url: "https://x.com/cot__gg/status/2125018210936230247" }
   ]);
