@@ -342,22 +342,22 @@ export function extractMintSearchStatusCandidates(xml, handle, mint) {
   const expectedHandle = String(handle || "").replace(/^@/, "").toLowerCase();
   const expectedMint = String(mint || "").toLowerCase();
   if (!expectedHandle || !expectedMint) return [];
-  const items = String(xml || "").match(/<item\\b[\\s\\S]*?<\\/item>/gi) || [];
+  const items = String(xml || "").match(/<item\b[\s\S]*?<\/item>/gi) || [];
   const candidates = [];
   for (const item of items) {
     const readTag = name => {
-      const match = item.match(new RegExp("<" + name + "(?:\\\\s[^>]*)?>([\\\\s\\\\S]*?)<\\\\/" + name + ">", "i"));
-      return match ? decodeHtml(match[1].replace(/<!\\[CDATA\\[|\\]\\]>/g, "").trim()) : "";
+      const match = item.match(new RegExp("<" + name + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + name + ">", "i"));
+      return match ? decodeHtml(match[1].replace(/<!\[CDATA\[|\]\]>/g, "").trim()) : "";
     };
     const link = readTag("link");
     const evidence = (readTag("title") + " " + readTag("description")).toLowerCase();
     let parsed;
     try { parsed = new URL(link); } catch { continue; }
-    if (!/(^|\\.)x\\.com$|(^|\\.)twitter\\.com$/i.test(parsed.hostname)) continue;
+    if (!/(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(parsed.hostname)) continue;
     const parts = parsed.pathname.split("/").filter(Boolean);
     const statusIndex = parts.findIndex(part => part.toLowerCase() === "status");
     const statusId = statusIndex >= 0 ? parts[statusIndex + 1] : "";
-    if (!statusId || !/^\\d{10,25}$/.test(statusId)) continue;
+    if (!statusId || !/^\d{10,25}$/.test(statusId)) continue;
     if ((parts[0] || "").toLowerCase() !== expectedHandle || !evidence.includes(expectedMint)) continue;
     candidates.push({ id: statusId, url: "https://x.com/" + expectedHandle + "/status/" + statusId });
   }
