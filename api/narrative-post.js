@@ -179,7 +179,7 @@ export default async function narrativePostHandler(req, res) {
     const normalizedMint = mint.toLowerCase();
     const escapeRegExp = value => value.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&");
     const normalizedName = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-    const narrativeWords = [...new Set(narrative.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(/\\s+/).filter(word => word.length >= 4 && !/^(this|that|with|from|your|token|official|project|coin|the|and|for|are|its|our|solana)$/.test(word)))];
+    const narrativeWords = [...new Set(narrative.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(/\s+/).filter(word => word.length >= 4 && !/^(this|that|with|from|your|token|official|project|coin|the|and|for|are|its|our|solana)$/.test(word)))];
     const scored = tweets.map((tweet, index) => {
       const text = tweet.text.toLowerCase();
       let score = text.includes(normalizedMint) ? 120 : 0;
