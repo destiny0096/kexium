@@ -102,3 +102,32 @@ test("finds exact X status URLs embedded in token metadata text", () => {
     { handle: "TokenOfficial", postId: "2110049811584192954" }
   );
 });
+
+
+test("uses a later exact-mint post to identify an earlier official coin launch announcement", () => {
+  const mint = "5kqi4kDq56H9UfHq14jXtmy189zpyxaYdXCQ4qHvDtHW";
+  const selected = selectOriginalLaunchPost([
+    {
+      id: "2125018210936230248",
+      text: "Our coin is Crypto of Thrones on Solana. Official CA: " + mint + ". All official links: cot.gg/official-links.",
+      published: "2026-11-23T12:00:00.000Z"
+    },
+    {
+      id: "2124000000000000001",
+      text: "⏳ $COIN arrives this Friday: today. The hour stays secret, to keep bots and snipers out. Link Discord to your game account and have your Solana wallet ready.",
+      published: "2026-11-20T12:00:00.000Z"
+    },
+    {
+      id: "2123000000000000001",
+      text: "Our game community is growing. Join Discord for updates.",
+      published: "2026-11-21T12:00:00.000Z"
+    }
+  ], {
+    mint,
+    symbol: "COT",
+    name: "Crypto of Thrones",
+    narrative: "Crypto of Thrones is a medieval strategy game on Solana."
+  });
+  assert.equal(selected?.id, "2124000000000000001");
+  assert.equal(selected?.identityAnchor, "official-account-mint-post");
+});
