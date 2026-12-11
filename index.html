@@ -196,10 +196,8 @@ function collectNarrativeXLinks(d,attrs,verifiedPost,story=''){
  addUrl(d?.narrativeSource);addUrl(attrs?.narrative_url);addUrl(attrs?.source_url);addUrl(attrs?.external_url);addUrl(attrs?.twitter_url);addUrl(verifiedPost?.url);
  walk(attrs,'attributes');
  addUrl(story);
- // If structured token metadata did not identify an X account, use an
- // explicitly written @handle in the token's own narrative as the fallback.
- if(!handles.length){
-  for(const match of String(story||'').matchAll(/@([A-Za-z0-9_]{1,15})\b/g))addHandle(match[1]);
+ if(/\b(?:x|twitter|official account|follow)\b/i.test(String(story||''))){
+  for(const match of String(story).matchAll(/@([A-Za-z0-9_]{1,15})/g))addHandle(match[1]);
  }
  const unique=[...new Set(urls.map(safeNarrativeUrl).filter(Boolean))];
  const post=unique.find(u=>/\/(?:[A-Za-z0-9_]{1,15})\/status\/\d+/i.test(new URL(u).pathname))||'';
