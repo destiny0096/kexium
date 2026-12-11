@@ -68,6 +68,60 @@ async function fetchTweetMedia(id) {
     return { found: false, image: "", video: "", text: "", published: "" };
   }
 }
+function parseXIdentity(value) {
+  try {
+    const url = new URL(String(value || ""));
+    if (!/(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(url.hostname)) return null;
+    const parts = url.pathname.split("/").filter(Boolean);
+    const handle = parts[0] || "";
+    if (!HANDLE_RE.test(handle) || /^(i|home|explore|search|intent|share)$/i.test(handle)) return null;
+    const statusIndex = parts.findIndex(part => part.toLowerCase() === "status");
+    const postId = statusIndex >= 0 && /^\d{10,25}$/.test(parts[statusIndex + 1] || "") ? parts[statusIndex + 1] : "";
+    return { handle, postId };
+  } catch { return null; }
+}
+function extractOfficialXIdentity(value, key = "", inX = false, depth = 0, found = {}) {
+  if (depth > 10 || value == null || found.handle) return found;
+  if (typeof value === "string") {
+    const xField = inX || /twitter|(^|[^a-z])x($|[^a-z])/i.test(key);
+    if (!xField) return found;
+    const parsed = parseXIdentity(value);
+    if (parsed) { found.handle = parsed.handle; found.postId = parsed.postId; return found; }
+    if (/handle|username|screen.?name|user(name)?|^twitter$|^x$/i.test(key)) {
+      const handle = value.trim().replace(/^@/, "");
+      if (HANDLE_RE.test(handle) && !/^(i|home|explore|search|intent|share)$/i.test(handle)) found.handle = handle;
+    }
+    return found;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) extractOfficialXIdentity(item, key, inX, depth + 1, found);
+    return found;
+  }
+  if (typeof value === "object") {
+    const platform = String(value.platform || value.type || value.name || "");
+    const objectIsX = inX || /twitter|(^|[^a-z])x($|[^a-z])/i.test(platform);
+    for (const [childKey, item] of Object.entries(value)) {
+      const childIsX = objectIsX || /twitter|(^|[^a-z])x($|[^a-z])/i.test(childKey);
+      extractOfficialXIdentity(item, childKey, childIsX, depth + 1, found);
+      if (found.handle) break;
+    }
+  }
+  return found;
+}
+async function resolveOfficialXIdentity(mint) {
+  try {
+    const response = await fetch("https://api.geckoterminal.com/api/v2/networks/solana/tokens/" + encodeURIComponent(mint) + "/info", {
+      headers: { accept: "application/json;version=20230203", "user-agent": "KEXIUM/1.0 official-x-resolver" },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) return {};
+    const payload = await response.json();
+    return extractOfficialXIdentity(payload?.data?.attributes || {});
+  } catch (error) {
+    console.warn("KEXIUM official X metadata lookup failed:", error?.message || error);
+    return {};
+  }
+}
 function extractTweets(html) {
   const blocks = html.match(/<div\b[^>]*class=["'][^"']*timeline-Tweet[^"']*["'][^>]*>[\s\S]*?(?=<div\b[^>]*class=["'][^"']*timeline-Tweet[^"']*["']|$)/gi) || [];
   return blocks.map(block => {
@@ -95,11 +149,17 @@ export default async function narrativePostHandler(req, res) {
   const symbol = String(req.query?.symbol || "").replace(/^\$/, "").trim().slice(0, 20);
   const name = String(req.query?.name || "").trim().slice(0, 80);
   const narrative = String(req.query?.narrative || "").trim().slice(0, 300);
-  const handle = String(req.query?.handle || "").replace(/^@/, "").trim();
-  const postId = String(req.query?.postId || "").trim();
-  if (!MINT_RE.test(mint) || !HANDLE_RE.test(handle) || (postId && !/^\d{10,25}$/.test(postId))) {
-    return res.status(400).json({ error: "A valid token address and official X handle are required" });
+  let handle = String(req.query?.handle || "").replace(/^@/, "").trim();
+  let postId = String(req.query?.postId || "").trim();
+  if (!MINT_RE.test(mint) || (handle && !HANDLE_RE.test(handle)) || (postId && !/^\d{10,25}$/.test(postId))) {
+    return res.status(400).json({ error: "A valid token address and optional official X identity are required" });
   }
+  if (!handle) {
+    const identity = await resolveOfficialXIdentity(mint);
+    handle = identity.handle || "";
+    postId ||= identity.postId || "";
+  }
+  if (!HANDLE_RE.test(handle)) return res.status(200).json({ found: false });
   const key = mint + ":" + handle.toLowerCase() + ":" + (postId || "latest");
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) return res.status(200).json(cached.value);
