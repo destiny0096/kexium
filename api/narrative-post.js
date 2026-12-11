@@ -111,7 +111,10 @@ async function fetchTweetMedia(id, expectedHandle = "") {
   }
   return { found: false, image: "", video: "", text: "", published: "" };
 }
-function parseXIdentity(value) {
+export function isLaunchAnnouncementText(value = "") {
+  return /\b(?:introducing|we(?:'|’)re live|now live|live now|just launched|launch(?:ed|ing)?(?: today| now)?|fair launch|mint(?: is|ed)? live|contract address|ca is|trading is live|now trading|trading now|available to trade|live on)\b/i.test(String(value || ""));
+}
+export function parseXIdentity(value) {
   try {
     const url = new URL(String(value || ""));
     if (!/(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(url.hostname)) return null;
@@ -123,7 +126,7 @@ function parseXIdentity(value) {
     return { handle, postId };
   } catch { return null; }
 }
-function extractOfficialXIdentity(value, key = "", inX = false, depth = 0, found = {}) {
+export function extractOfficialXIdentity(value, key = "", inX = false, depth = 0, found = {}) {
   if (depth > 10 || value == null || found.handle) return found;
   if (typeof value === "string") {
     const xField = inX || /twitter|(^|[^a-z])x($|[^a-z])/i.test(key);
@@ -333,7 +336,6 @@ export default async function narrativePostHandler(req, res) {
     }
     // The X account is linked from token metadata. Accept clear launch announcements
     // from that official account even when the post omits the ticker or mint.
-    const launchAnnouncement = /\\b(?:introducing|we(?:'|’)re live|now live|launch(?:ed|ing)?(?: today| now)?|fair launch|mint(?: is|ed)? live|contract address|ca is|trading is live|available to trade)\\b/i;
     const normalizedMint = mint.toLowerCase();
     const escapeRegExp = value => value.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&");
     const normalizedName = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -352,7 +354,7 @@ export default async function narrativePostHandler(req, res) {
       const nameMatch = normalizedName.length >= 4 && normalizedText.includes(normalizedName);
       if (nameMatch) score = Math.max(score, 88);
       if (tweet.pinned) score = Math.max(score, 66);
-      const isLaunchAnnouncement = launchAnnouncement.test(tweet.text);
+      const isLaunchAnnouncement = isLaunchAnnouncementText(tweet.text);
       if (isLaunchAnnouncement) score = Math.max(score, 67);
       return { ...tweet, score, isLaunchAnnouncement, timelineOrder: index };
     }).filter(tweet => tweet.score >= 66)
