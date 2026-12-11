@@ -154,6 +154,16 @@ export function extractOfficialXIdentity(value, key = "", inX = false, depth = 0
   }
   return found;
 }
+export function mergeOfficialXIdentity(requestedHandle = "", requestedPostId = "", metadataIdentity = {}) {
+  const metadataHandle = String(metadataIdentity?.handle || "").replace(/^@/, "").trim();
+  const requested = String(requestedHandle || "").replace(/^@/, "").trim();
+  const handle = HANDLE_RE.test(metadataHandle) ? metadataHandle : requested;
+  const metadataPostId = String(metadataIdentity?.postId || "").trim();
+  const requestedId = String(requestedPostId || "").trim();
+  const postId = /^\d{10,25}$/.test(metadataPostId) ? metadataPostId :
+    (metadataHandle && requested && metadataHandle.toLowerCase() !== requested.toLowerCase() ? "" : requestedId);
+  return { handle: HANDLE_RE.test(handle) ? handle : "", postId: /^\d{10,25}$/.test(postId) ? postId : "" };
+}
 async function resolveOfficialXIdentity(mint) {
   try {
     const response = await fetch("https://api.geckoterminal.com/api/v2/networks/solana/tokens/" + encodeURIComponent(mint) + "/info", {
@@ -195,16 +205,15 @@ export default async function narrativePostHandler(req, res) {
   const symbol = String(req.query?.symbol || "").replace(/^\$/, "").trim().slice(0, 20);
   const name = String(req.query?.name || "").trim().slice(0, 80);
   const narrative = String(req.query?.narrative || "").trim().slice(0, 300);
-  let handle = String(req.query?.handle || "").replace(/^@/, "").trim();
-  let postId = String(req.query?.postId || "").trim();
-  if (!MINT_RE.test(mint) || (handle && !HANDLE_RE.test(handle)) || (postId && !/^\d{10,25}$/.test(postId))) {
+  const requestedHandle = String(req.query?.handle || "").replace(/^@/, "").trim();
+  const requestedPostId = String(req.query?.postId || "").trim();
+  if (!MINT_RE.test(mint) || (requestedHandle && !HANDLE_RE.test(requestedHandle)) || (requestedPostId && !/^\d{10,25}$/.test(requestedPostId))) {
     return res.status(400).json({ error: "A valid token address and optional official X identity are required" });
   }
-  if (!handle) {
-    const identity = await resolveOfficialXIdentity(mint);
-    handle = identity.handle || "";
-    postId ||= identity.postId || "";
-  }
+  // Always read canonical token metadata, even when the UI supplied a profile.
+  // This prevents an exact launch-post URL in metadata from being skipped.
+  const metadataIdentity = await resolveOfficialXIdentity(mint);
+  const { handle, postId } = mergeOfficialXIdentity(requestedHandle, requestedPostId, metadataIdentity);
   if (!HANDLE_RE.test(handle)) return res.status(200).json({ found: false });
   const key = mint + ":" + handle.toLowerCase() + ":" + (postId || "latest");
   const cached = cache.get(key);
