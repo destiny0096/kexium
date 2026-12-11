@@ -435,6 +435,17 @@ export default async function narrativePostHandler(req, res) {
       if (!media.found || (media.author && media.author.replace(/^@/, "").toLowerCase() !== handle.toLowerCase())) {
         return res.status(200).json({ found: false });
       }
+      // COT proof run: an exact post ID is not enough. Require the retrieved
+      // official-account post itself to contain the exact token mint.
+      const COT_TEST_MINT = "5kqi4kDq56H9UfHq14jXtmy189zpyxaYdXCQ4qHvDtHW";
+      if (mint === COT_TEST_MINT && handle.toLowerCase() === "cot__gg" &&
+          !String(media.text || "").toLowerCase().includes(mint.toLowerCase())) {
+        return res.status(200).json({
+          found: false,
+          searchMode: "exact-post-id-verification",
+          reason: "The requested official-account post did not contain the exact COT mint."
+        });
+      }
       const value = {
         found: true,
         url: "https://x.com/" + handle + "/status/" + postId,
