@@ -193,10 +193,10 @@ export default async function narrativePostHandler(req, res) {
       const normalizedText = text.replace(/[^a-z0-9]+/g, " ");
       const nameMatch = normalizedName.length >= 4 && normalizedText.includes(normalizedName);
       if (nameMatch) score = Math.max(score, launchTerms.test(tweet.text) ? 86 : 70);
-      // A pinned post on the token's official profile can be its narrative even without ticker text.
-      if (tweet.pinned) score = Math.max(score, 66);
+      // Pin status is only a tie-breaker, never proof that a post belongs to this token.
+      // Require an actual token/narrative match so unrelated pinned profile posts are excluded.
       return { ...tweet, score, timelineOrder: index };
-    }).filter(tweet => tweet.score >= 66)
+    }).filter(tweet => tweet.score >= 76)
       .sort((a, b) => b.score - a.score || Number(b.pinned) - Number(a.pinned) || a.timelineOrder - b.timelineOrder);
     const best = scored[0];
     const mediaFallback = best && !best.engagement ? await fetchTweetMedia(best.id) : {};
