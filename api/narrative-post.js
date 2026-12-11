@@ -188,11 +188,13 @@ export default async function narrativePostHandler(req, res) {
         const overlap = matchedWords / narrativeWords.length;
         if (matchedWords >= 2 && overlap >= 0.4) score = Math.max(score, 76 + Math.round(overlap * 15));
       }
-      const tickerMatch = symbol && new RegExp("(^|[^a-z0-9])\\$?" + escapeRegExp(symbol.toLowerCase()) + "([^a-z0-9]|$)", "i").test(tweet.text);
-      if (tickerMatch) score = Math.max(score, launchTerms.test(tweet.text) ? 92 : 78);
+      // Only accept an unambiguous identity match from the token's linked official account.
+      // Avoid short tickers (e.g. "AI") matching ordinary words in unrelated posts.
+      const tickerMatch = symbol.length >= 3 && new RegExp("(^|[^a-z0-9])\\$?" + escapeRegExp(symbol.toLowerCase()) + "([^a-z0-9]|$)", "i").test(tweet.text);
+      if (tickerMatch) score = Math.max(score, 88);
       const normalizedText = text.replace(/[^a-z0-9]+/g, " ");
       const nameMatch = normalizedName.length >= 4 && normalizedText.includes(normalizedName);
-      if (nameMatch) score = Math.max(score, launchTerms.test(tweet.text) ? 86 : 70);
+      if (nameMatch) score = Math.max(score, 88);
       // Pin status is only a tie-breaker, never proof that a post belongs to this token.
       // Require an actual token/narrative match so unrelated pinned profile posts are excluded.
       return { ...tweet, score, timelineOrder: index };
