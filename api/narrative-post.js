@@ -351,14 +351,29 @@ export function extractMintSearchStatusCandidates(xml, handle, mint) {
     };
     const link = readTag("link");
     const evidence = (readTag("title") + " " + readTag("description")).toLowerCase();
+    if (!evidence.includes(expectedMint)) continue;
     let parsed;
     try { parsed = new URL(link); } catch { continue; }
-    if (!/(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(parsed.hostname)) continue;
     const parts = parsed.pathname.split("/").filter(Boolean);
     const statusIndex = parts.findIndex(part => part.toLowerCase() === "status");
-    const statusId = statusIndex >= 0 ? parts[statusIndex + 1] : "";
+    let statusId = statusIndex >= 0 ? parts[statusIndex + 1] : "";
+    const isDirectX = /(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(parsed.hostname);
+    const isSearchMirror = ["teapawt.org", "xitter.gq", "www.xitter.gq"].includes(parsed.hostname.toLowerCase()) &&
+      (parts[0] || "").toLowerCase() === expectedHandle;
+    if (isDirectX) {
+      if ((parts[0] || "").toLowerCase() !== expectedHandle) continue;
+    } else if (isSearchMirror && !statusId) {
+      // Search-index mirrors sometimes expose the matching post ID inside
+      // their cursor. Decode only the search hit; never crawl the profile page.
+      const cursor = parsed.searchParams.get("cursor") || "";
+      try {
+        const decoded = Buffer.from(cursor, "base64url").toString("latin1");
+        statusId = decoded.match(/\d{10,25}/g)?.sort((x, y) => y.length - x.length)[0] || "";
+      } catch {}
+    } else {
+      continue;
+    }
     if (!statusId || !/^\d{10,25}$/.test(statusId)) continue;
-    if ((parts[0] || "").toLowerCase() !== expectedHandle || !evidence.includes(expectedMint)) continue;
     candidates.push({ id: statusId, url: "https://x.com/" + expectedHandle + "/status/" + statusId });
   }
   return [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
@@ -367,7 +382,9 @@ export function extractMintSearchStatusCandidates(xml, handle, mint) {
 async function searchPublicXForMint(handle, mint) {
   const queries = [
     'site:x.com/' + handle + '/status "' + mint + '"',
-    'site:twitter.com/' + handle + '/status "' + mint + '"'
+    'site:twitter.com/' + handle + '/status "' + mint + '"',
+    'site:teapawt.org/' + handle + ' "' + mint + '"',
+    'site:xitter.gq/' + handle + ' "' + mint + '"'
   ];
   const candidates = [];
   for (const query of queries) {
