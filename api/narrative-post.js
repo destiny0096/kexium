@@ -35,7 +35,7 @@ async function fetchTweetMedia(id, expectedHandle = "") {
     try {
       const response = await fetch(endpoint, {
         headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 narrative-post-media (+https://kexium.onrender.com)" },
-        signal: AbortSignal.timeout(9000)
+        signal: AbortSignal.timeout(5000)
       });
       if (!response.ok) {
         console.warn("KEXIUM exact X post lookup returned HTTP", response.status);
@@ -134,8 +134,8 @@ export function extractOfficialXIdentity(value, key = "", inX = false, depth = 0
   if (depth > 10 || value == null) return found;
   if (typeof value === "string") {
     const xField = inX || /twitter|(^|[^a-z])x($|[^a-z])/i.test(key);
-    if (!xField) return found;
-    const parsed = parseXIdentity(value);
+    const embeddedUrl = String(value).match(/https?:\\/\\/(?:www\\.)?(?:x\\.com|twitter\\.com)\\/[A-Za-z0-9_]{1,15}(?:\\/status\\/\\d{10,25})?/i)?.[0];
+    const parsed = parseXIdentity(embeddedUrl || value);
     if (parsed) {
       // Exact status URLs are stronger evidence than profile-only links.
       // Keep traversing metadata so a profile URL encountered first cannot
@@ -148,6 +148,7 @@ export function extractOfficialXIdentity(value, key = "", inX = false, depth = 0
       }
       return found;
     }
+    if (!xField) return found;
     if (/handle|username|screen.?name|user(name)?|^twitter$|^x$/i.test(key)) {
       const handle = value.trim().replace(/^@/, "");
       if (!found.handle && HANDLE_RE.test(handle) && !/^(i|home|explore|search|intent|share)$/i.test(handle)) found.handle = handle;
@@ -232,7 +233,7 @@ async function resolveOfficialXIdentity(mint) {
   try {
     const response = await fetch("https://api.geckoterminal.com/api/v2/networks/solana/tokens/" + encodeURIComponent(mint) + "/info", {
       headers: { accept: "application/json;version=20230203", "user-agent": "KEXIUM/1.0 official-x-resolver" },
-      signal: AbortSignal.timeout(8000)
+      signal: AbortSignal.timeout(4000)
     });
     if (!response.ok) return {};
     const payload = await response.json();
@@ -274,9 +275,13 @@ export default async function narrativePostHandler(req, res) {
   if (!MINT_RE.test(mint) || (requestedHandle && !HANDLE_RE.test(requestedHandle)) || (requestedPostId && !/^\d{10,25}$/.test(requestedPostId))) {
     return res.status(400).json({ error: "A valid token address and optional official X identity are required" });
   }
-  // Always read canonical token metadata, even when the UI supplied a profile.
-  // This prevents an exact launch-post URL in metadata from being skipped.
-  const metadataIdentity = await resolveOfficialXIdentity(mint);
+  // Read canonical metadata even when the UI supplied a profile. If the UI
+  // already has an exact post URL, resolve it in parallel so metadata lookup
+  // latency cannot consume the entire popup request budget.
+  const [metadataIdentity, requestedExactMedia] = await Promise.all([
+    resolveOfficialXIdentity(mint),
+    requestedHandle && requestedPostId ? fetchTweetMedia(requestedPostId, requestedHandle) : Promise.resolve(null)
+  ]);
   const { handle, postId } = mergeOfficialXIdentity(requestedHandle, requestedPostId, metadataIdentity);
   if (!HANDLE_RE.test(handle)) return res.status(200).json({ found: false });
   const key = mint + ":" + handle.toLowerCase() + ":" + (postId || "latest");
@@ -284,8 +289,13 @@ export default async function narrativePostHandler(req, res) {
   if (cached && cached.expiresAt > Date.now()) return res.status(200).json(cached.value);
   try {
     if (postId) {
-      const media = await fetchTweetMedia(postId, handle);
-      if (!media.found) return res.status(200).json({ found: false });
+      let media = requestedExactMedia && postId === requestedPostId &&
+        (!requestedExactMedia.author || requestedExactMedia.author.replace(/^@/, "").toLowerCase() === handle.toLowerCase())
+        ? requestedExactMedia
+        : await fetchTweetMedia(postId, handle);
+      if (!media.found || (media.author && media.author.replace(/^@/, "").toLowerCase() !== handle.toLowerCase())) {
+        return res.status(200).json({ found: false });
+      }
       const value = {
         found: true,
         url: "https://x.com/" + handle + "/status/" + postId,
@@ -310,12 +320,12 @@ export default async function narrativePostHandler(req, res) {
       // pages instead of treating the newest page as the entire account history.
       let cursor = "";
       const seenCursors = new Set();
-      for (let page = 0; page < 4; page++) {
+      for (let page = 0; page < 3; page++) {
         const query = new URLSearchParams({ count: "100" });
         if (cursor) query.set("cursor", cursor);
         const timelineResponse = await fetch(
           "https://api.fxtwitter.com/2/profile/" + encodeURIComponent(handle) + "/statuses?" + query.toString(),
-          { headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 narrative-post (+https://kexium.onrender.com)" }, signal: AbortSignal.timeout(11000) }
+          { headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 narrative-post (+https://kexium.onrender.com)" }, signal: AbortSignal.timeout(4500) }
         );
         if (timelineResponse.status === 204 || timelineResponse.status === 404) break;
         if (!timelineResponse.ok) {
@@ -397,7 +407,7 @@ export default async function narrativePostHandler(req, res) {
         encodeURIComponent(handle) + "?showReplies=false&showHeader=false&showFooter=false&showBorder=false&transparent=false";
       const response = await fetch(endpoint, {
         headers: { accept: "application/json, text/html;q=0.9", "user-agent": "Mozilla/5.0 KEXIUM narrative lookup" },
-        signal: AbortSignal.timeout(9000)
+        signal: AbortSignal.timeout(3500)
       });
       if (response.ok) {
         const payload = await response.text();
