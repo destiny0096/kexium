@@ -94,6 +94,7 @@ export default async function narrativePostHandler(req, res) {
   const mint = String(req.query?.mint || "");
   const symbol = String(req.query?.symbol || "").replace(/^\$/, "").trim().slice(0, 20);
   const name = String(req.query?.name || "").trim().slice(0, 80);
+  const narrative = String(req.query?.narrative || "").trim().slice(0, 300);
   const handle = String(req.query?.handle || "").replace(/^@/, "").trim();
   const postId = String(req.query?.postId || "").trim();
   if (!MINT_RE.test(mint) || !HANDLE_RE.test(handle) || (postId && !/^\d{10,25}$/.test(postId))) {
@@ -178,9 +179,15 @@ export default async function narrativePostHandler(req, res) {
     const normalizedMint = mint.toLowerCase();
     const escapeRegExp = value => value.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&");
     const normalizedName = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const narrativeWords = [...new Set(narrative.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(/\\s+/).filter(word => word.length >= 4 && !/^(this|that|with|from|your|token|official|project|coin|the|and|for|are|its|our|solana)$/.test(word)))];
     const scored = tweets.map((tweet, index) => {
       const text = tweet.text.toLowerCase();
       let score = text.includes(normalizedMint) ? 120 : 0;
+      if (narrativeWords.length >= 2) {
+        const matchedWords = narrativeWords.filter(word => new RegExp("(^|[^a-z0-9])" + escapeRegExp(word) + "([^a-z0-9]|$)", "i").test(tweet.text)).length;
+        const overlap = matchedWords / narrativeWords.length;
+        if (matchedWords >= 2 && overlap >= 0.4) score = Math.max(score, 76 + Math.round(overlap * 15));
+      }
       const tickerMatch = symbol && new RegExp("(^|[^a-z0-9])\\$?" + escapeRegExp(symbol.toLowerCase()) + "([^a-z0-9]|$)", "i").test(tweet.text);
       if (tickerMatch) score = Math.max(score, launchTerms.test(tweet.text) ? 92 : 78);
       const normalizedText = text.replace(/[^a-z0-9]+/g, " ");
