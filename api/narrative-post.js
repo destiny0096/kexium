@@ -88,8 +88,8 @@ async function fetchTweetMedia(id, expectedHandle = "") {
         (Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : null);
       const authorHandle = tweet.author?.screen_name || tweet.author?.username ||
         tweet.user?.screen_name || tweet.user?.username || "";
-      if (expectedHandle && authorHandle && authorHandle.replace(/^@/, "").toLowerCase() !== expectedHandle.toLowerCase()) {
-        console.warn("KEXIUM exact X post author did not match the resolved official account");
+      if (expectedHandle && (!authorHandle || authorHandle.replace(/^@/, "").toLowerCase() !== expectedHandle.toLowerCase())) {
+        console.warn("KEXIUM exact X post author was missing or did not match the resolved official account");
         continue;
       }
       const engagement = {
@@ -375,6 +375,39 @@ export function extractMintSearchStatusCandidates(xml, handle, mint) {
   return [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
 }
 
+export function extractMintSearchHtmlCandidates(html, handle, mint) {
+  const expectedHandle = String(handle || "").replace(/^@/, "").toLowerCase();
+  const expectedMint = String(mint || "").toLowerCase();
+  if (!expectedHandle || !expectedMint) return [];
+  const source = String(html || "");
+  const blocks = source.match(/<div\\b[^>]*class=["'][^"']*\\bresult\\b[^"']*["'][^>]*>[\\s\\S]*?(?=<div\\b[^>]*class=["'][^"']*\\bresult\\b|$)/gi) || [];
+  const candidates = [];
+  for (const block of blocks) {
+    if (!stripHtml(block).toLowerCase().includes(expectedMint)) continue;
+    const anchors = [...block.matchAll(/<a\\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>/gi)];
+    for (const match of anchors) {
+      let rawUrl = decodeHtml(match[1]);
+      try {
+        if (rawUrl.startsWith("//")) rawUrl = "https:" + rawUrl;
+        let parsed = new URL(rawUrl);
+        if (/duckduckgo\\.com$/i.test(parsed.hostname)) {
+          const redirected = parsed.searchParams.get("uddg");
+          if (redirected) parsed = new URL(redirected);
+        }
+        const parts = parsed.pathname.split("/").filter(Boolean);
+        const statusIndex = parts.findIndex(part => part.toLowerCase() === "status");
+        const statusId = statusIndex >= 0 ? parts[statusIndex + 1] : "";
+        const directX = /(^|\\.)x\\.com$|(^|\\.)twitter\\.com$/i.test(parsed.hostname);
+        const mirror = ["teapawt.org", "www.teapawt.org", "xitter.gq", "www.xitter.gq"].includes(parsed.hostname.toLowerCase());
+        if ((!directX && !mirror) || (parts[0] || "").toLowerCase() !== expectedHandle ||
+            !/^\\d{10,25}$/.test(statusId || "")) continue;
+        candidates.push({ id: statusId, url: "https://x.com/" + expectedHandle + "/status/" + statusId });
+      } catch {}
+    }
+  }
+  return [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
+}
+
 async function searchPublicXForMint(handle, mint) {
   const queries = [
     'site:x.com/' + handle + '/status "' + mint + '"',
@@ -383,6 +416,26 @@ async function searchPublicXForMint(handle, mint) {
     'site:xitter.gq/' + handle + '/status "' + mint + '"'
   ];
   const candidates = [];
+  // Try DuckDuckGo's public HTML results as a second independent index.
+  // No profile/timeline crawling: only result URLs for individual status IDs
+  // whose indexed snippet contains the exact mint are eligible.
+  for (const query of queries) {
+    try {
+      const endpoint = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query);
+      const response = await fetch(endpoint, {
+        headers: { accept: "text/html,application/xhtml+xml", "user-agent": "Mozilla/5.0 KEXIUM contract-address X search" },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (!response.ok) {
+        console.warn("KEXIUM DuckDuckGo public X search returned HTTP", response.status);
+        continue;
+      }
+      candidates.push(...extractMintSearchHtmlCandidates(await response.text(), handle, mint));
+    } catch (error) {
+      console.warn("KEXIUM DuckDuckGo public X search failed:", error?.message || error);
+    }
+  }
+  // Keep Bing RSS as a fallback public index, not as the only discovery source.
   for (const query of queries) {
     try {
       const endpoint = "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(query);
@@ -391,12 +444,12 @@ async function searchPublicXForMint(handle, mint) {
         signal: AbortSignal.timeout(5000)
       });
       if (!response.ok) {
-        console.warn("KEXIUM public X search returned HTTP", response.status);
+        console.warn("KEXIUM Bing public X search returned HTTP", response.status);
         continue;
       }
       candidates.push(...extractMintSearchStatusCandidates(await response.text(), handle, mint));
     } catch (error) {
-      console.warn("KEXIUM public X search failed:", error?.message || error);
+      console.warn("KEXIUM Bing public X search failed:", error?.message || error);
     }
   }
   return [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
@@ -429,7 +482,7 @@ export default async function narrativePostHandler(req, res) {
   try {
     if (postId) {
       let media = requestedExactMedia && postId === requestedPostId &&
-        (!requestedExactMedia.author || requestedExactMedia.author.replace(/^@/, "").toLowerCase() === handle.toLowerCase())
+        (requestedExactMedia.author && requestedExactMedia.author.replace(/^@/, "").toLowerCase() === handle.toLowerCase())
         ? requestedExactMedia
         : await fetchTweetMedia(postId, handle);
       if (!media.found || (media.author && media.author.replace(/^@/, "").toLowerCase() !== handle.toLowerCase())) {
