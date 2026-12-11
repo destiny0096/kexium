@@ -358,18 +358,14 @@ export function extractMintSearchStatusCandidates(xml, handle, mint) {
     const statusIndex = parts.findIndex(part => part.toLowerCase() === "status");
     let statusId = statusIndex >= 0 ? parts[statusIndex + 1] : "";
     const isDirectX = /(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(parsed.hostname);
-    const isSearchMirror = ["teapawt.org", "www.teapawt.org", "xitter.gq", "www.xitter.gq"].includes(parsed.hostname.toLowerCase()) &&
-      (parts[0] || "").toLowerCase() === expectedHandle;
+    const isSearchMirror = ["teapawt.org", "www.teapawt.org", "xitter.gq", "www.xitter.gq"].includes(parsed.hostname.toLowerCase());
     if (isDirectX) {
       if ((parts[0] || "").toLowerCase() !== expectedHandle) continue;
-    } else if (isSearchMirror && !statusId) {
-      // Search-index mirrors sometimes expose the matching post ID inside
-      // their cursor. Decode only the search hit; never crawl the profile page.
-      const cursor = parsed.searchParams.get("cursor") || "";
-      try {
-        const decoded = Buffer.from(cursor, "base64url").toString("latin1");
-        statusId = decoded.match(/\d{10,25}/g)?.sort((x, y) => y.length - x.length)[0] || "";
-      } catch {}
+    } else if (isSearchMirror) {
+      // A mirror is acceptable only when the search result itself links to
+      // this exact account's individual status page. Never interpret profile
+      // pagination cursors as tweet IDs.
+      if ((parts[0] || "").toLowerCase() !== expectedHandle || statusIndex < 0) continue;
     } else {
       continue;
     }
@@ -383,8 +379,8 @@ async function searchPublicXForMint(handle, mint) {
   const queries = [
     'site:x.com/' + handle + '/status "' + mint + '"',
     'site:twitter.com/' + handle + '/status "' + mint + '"',
-    'site:teapawt.org/' + handle + ' "' + mint + '"',
-    'site:xitter.gq/' + handle + ' "' + mint + '"'
+    'site:teapawt.org/' + handle + '/status "' + mint + '"',
+    'site:xitter.gq/' + handle + '/status "' + mint + '"'
   ];
   const candidates = [];
   for (const query of queries) {
