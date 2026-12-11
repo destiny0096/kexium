@@ -331,7 +331,9 @@ export default async function narrativePostHandler(req, res) {
     } catch (error) {
       console.warn("KEXIUM syndication fallback failed:", error?.message || error);
     }
-    const launchTerms = /\b(launch(?:ed)?|live|fair launch|mint|contract|ca:|introducing|official|available|trading|runes|solana|token)\b/i;
+    // The X account is linked from token metadata. Accept clear launch announcements
+    // from that official account even when the post omits the ticker or mint.
+    const launchAnnouncement = /\\b(?:introducing|we(?:'|’)re live|now live|launch(?:ed|ing)?(?: today| now)?|fair launch|mint(?: is|ed)? live|contract address|ca is|trading is live|available to trade)\\b/i;
     const normalizedMint = mint.toLowerCase();
     const escapeRegExp = value => value.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&");
     const normalizedName = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -344,20 +346,26 @@ export default async function narrativePostHandler(req, res) {
         const overlap = matchedWords / narrativeWords.length;
         if (matchedWords >= 2 && overlap >= 0.4) score = Math.max(score, 76 + Math.round(overlap * 15));
       }
-      // Only accept an unambiguous identity match from the token's linked official account.
-      // Avoid short tickers (e.g. "AI") matching ordinary words in unrelated posts.
       const tickerMatch = symbol.length >= 3 && new RegExp("(^|[^a-z0-9])\\$?" + escapeRegExp(symbol.toLowerCase()) + "([^a-z0-9]|$)", "i").test(tweet.text);
       if (tickerMatch) score = Math.max(score, 88);
       const normalizedText = text.replace(/[^a-z0-9]+/g, " ");
       const nameMatch = normalizedName.length >= 4 && normalizedText.includes(normalizedName);
       if (nameMatch) score = Math.max(score, 88);
-      // Restore the previous KEXIUM behaviour: a pinned post from the token's
-      // verified official X account can serve as its project narrative even
-      // when the post does not repeat the ticker or token name.
       if (tweet.pinned) score = Math.max(score, 66);
-      return { ...tweet, score, timelineOrder: index };
+      const isLaunchAnnouncement = launchAnnouncement.test(tweet.text);
+      if (isLaunchAnnouncement) score = Math.max(score, 67);
+      return { ...tweet, score, isLaunchAnnouncement, timelineOrder: index };
     }).filter(tweet => tweet.score >= 66)
-      .sort((a, b) => b.score - a.score || Number(b.pinned) - Number(a.pinned) || a.timelineOrder - b.timelineOrder);
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        if (Number(b.pinned) !== Number(a.pinned)) return Number(b.pinned) - Number(a.pinned);
+        if (a.isLaunchAnnouncement && b.isLaunchAnnouncement) {
+          const aTime = Date.parse(a.published || "") || Infinity;
+          const bTime = Date.parse(b.published || "") || Infinity;
+          if (aTime !== bTime) return aTime - bTime;
+        }
+        return a.timelineOrder - b.timelineOrder;
+      });
     const best = scored[0];
     const engagementMissing = !best?.engagement ||
       Object.values(best.engagement).every(value => value === null || value === undefined || value === "");
