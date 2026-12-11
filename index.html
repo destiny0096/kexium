@@ -168,16 +168,16 @@ function collectNarrativeXLinks(d,attrs,verifiedPost){
  const add=v=>{if(typeof v==="string"&&v.trim())values.push(v.trim())};
  const walk=(v,key="",depth=0)=>{
   if(depth>4||v==null)return;
-  if(typeof v==="string"){if(/twitter|(^|[^a-z])x($|[^a-z])/i.test(key)||/https?:\\/\\/(?:www\\.)?(?:x\\.com|twitter\\.com)\\//i.test(v))add(v);return}
+  if(typeof v==="string"){if(/twitter|(^|[^a-z])x($|[^a-z])/i.test(key)||/https?:\/\/(?:www\\.)?(?:x\.com|twitter\.com)\\//i.test(v))add(v);return}
   if(Array.isArray(v)){for(const item of v)walk(item,key,depth+1);return}
   if(typeof v==="object"){const isX=/twitter|(^|[^a-z])x($|[^a-z])/i.test(String(v.platform||v.type||v.name||""));for(const [k,item] of Object.entries(v))if(isX||/twitter|(^|[^a-z])x($|[^a-z])/i.test(k))walk(item,k,depth+1)}
  };
  add(d?.narrativeSource);add(attrs?.narrative_url);add(attrs?.source_url);add(attrs?.external_url);add(attrs?.twitter_url);add(verifiedPost?.url);
  walk(attrs?.social_links,"social_links");walk(attrs?.links,"links");walk(attrs?.socials,"socials");
- const urls=[...new Set(values.map(safeNarrativeUrl).filter(u=>/^https?:\\/\\/(?:www\\.)?(?:x\\.com|twitter\\.com)\\//i.test(u)))];
- const post=urls.find(u=>/\\/(?:[A-Za-z0-9_]{1,15})\\/status\\/\\d+/i.test(new URL(u).pathname))||"";
- const profile=urls.find(u=>!/\\/status\\/\\d+/i.test(new URL(u).pathname))||"";
- const fromUrl=(post||profile).match(/^https?:\\/\\/(?:www\\.)?(?:x\\.com|twitter\\.com)\\/([A-Za-z0-9_]{1,15})(?:\\/|$)/i)?.[1]||"";
+ const urls=[...new Set(values.map(safeNarrativeUrl).filter(u=>/^https?:\/\/(?:www\\.)?(?:x\.com|twitter\.com)\\//i.test(u)))];
+ const post=urls.find(u=>/\/(?:[A-Za-z0-9_]{1,15})\/status\/\\d+/i.test(new URL(u).pathname))||"";
+ const profile=urls.find(u=>!/\/status\/\\d+/i.test(new URL(u).pathname))||"";
+ const fromUrl=(post||profile).match(/^https?:\/\/(?:www\\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]{1,15})(?:\/|$)/i)?.[1]||"";
  const raw=String(attrs?.twitter_handle||"").trim().replace(/^@/,"");
  return {post,profile,handle:fromUrl||(/^[A-Za-z0-9_]{1,15}$/.test(raw)?raw:"")};
 }
