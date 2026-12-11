@@ -114,7 +114,7 @@ async function fetchTweetMedia(id, expectedHandle = "") {
 export function isLaunchAnnouncementText(value = "") {
   return /\b(?:introducing|we(?:'|’)re live|now live|live now|just launched|launch(?:ed|ing)?(?: today| now)?|fair launch|mint(?: is|ed)? live|contract address|ca is|trading is live|now trading|trading now|available to trade|live on)\b/i.test(String(value || ""));
 }
-function parseXIdentity(value) {
+export function parseXIdentity(value) {
   try {
     const url = new URL(String(value || ""));
     if (!/(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(url.hostname)) return null;
@@ -126,7 +126,7 @@ function parseXIdentity(value) {
     return { handle, postId };
   } catch { return null; }
 }
-function extractOfficialXIdentity(value, key = "", inX = false, depth = 0, found = {}) {
+export function extractOfficialXIdentity(value, key = "", inX = false, depth = 0, found = {}) {
   if (depth > 10 || value == null || found.handle) return found;
   if (typeof value === "string") {
     const xField = inX || /twitter|(^|[^a-z])x($|[^a-z])/i.test(key);
