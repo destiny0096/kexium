@@ -162,7 +162,7 @@ function safeNarrativeUrl(value){try{const url=new URL(String(value||''));return
 function narrativeAddLink(container,label,url){const href=safeNarrativeUrl(url);if(!href||[...container.querySelectorAll('a')].some(link=>link.href===href))return;const link=document.createElement('a');link.href=href;link.target='_blank';link.rel='noopener noreferrer';link.textContent=label;link.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();window.open(href,'_blank','noopener,noreferrer')});container.appendChild(link)}
 const VERIFIED_NARRATIVE_POSTS={
  'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm':{url:'https://x.com/dogwifcoin/status/1726690728234086894',author:'@dogwifcoin',published:'November 20, 2023'},
- 'GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH':{handle:'EtchydotFun',author:'@EtchydotFun'}
+ 'GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH':{url:'https://x.com/EtchydotFun/status/2110049811584192954',handle:'EtchydotFun',author:'@EtchydotFun'}
 };
 function collectNarrativeXLinks(d,attrs,verifiedPost,story=''){
  const urls=[],handles=[];
