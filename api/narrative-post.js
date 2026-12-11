@@ -192,48 +192,63 @@ export default async function narrativePostHandler(req, res) {
       );
       if (timelineResponse.ok) {
         const timeline = await timelineResponse.json();
-        const entries = Array.isArray(timeline.results) ? timeline.results : [];
+        const entries = Array.isArray(timeline.results) ? timeline.results :
+          Array.isArray(timeline.data?.results) ? timeline.data.results : [];
         tweets = entries.flatMap(entry => {
           const statuses = entry?.type === "thread" && Array.isArray(entry.statuses) ? entry.statuses : [entry];
           return statuses.map(status => {
-            const media = status?.media || {};
-            const photos = Array.isArray(media.photos) ? media.photos : [];
-            const videos = Array.isArray(media.videos) ? media.videos : [];
-            const image = photos.map(item => safeImage(item.url || "")).find(Boolean) || "";
+            const legacy = status?.legacy || status?.tweet || status?.status || status || {};
+            const id = String(status?.id || legacy?.id_str || legacy?.id || "");
+            const text = String(status?.text || status?.raw_text || legacy?.full_text || legacy?.text || status?.note_tweet?.text || "");
+            if (!/^\d{10,25}$/.test(id) || !text) return null;
+            const media = status?.media || legacy?.extended_entities?.media || legacy?.entities?.media || {};
+            const photos = Array.isArray(media.photos) ? media.photos :
+              Array.isArray(media.all) ? media.all.filter(item => item.type === "photo") :
+              Array.isArray(media.media) ? media.media.filter(item => item.type === "photo") : [];
+            const videos = Array.isArray(media.videos) ? media.videos :
+              Array.isArray(media.all) ? media.all.filter(item => item.type === "video" || item.type === "animated_gif") :
+              Array.isArray(media.media) ? media.media.filter(item => item.type === "video" || item.type === "animated_gif") : [];
+            const image = photos.map(item => safeImage(item.url || item.media_url_https || "")).find(Boolean) || "";
             const video = videos.flatMap(item => (Array.isArray(item.formats) ? item.formats : []).map(format => safeVideo(format.url || ""))).find(Boolean) || "";
-            return status?.id && status?.text ? {
-              id: String(status.id), text: String(status.text), published: status.created_at || "",
-              image, video, pinned: Boolean(status.pinned || status.is_pinned),
-              engagement: { likes: status.likes ?? null, reposts: status.reposts ?? null, replies: status.replies ?? null, quotes: status.quotes ?? null, views: status.views ?? null }
-            } : null;
+            return {
+              id, text, published: status.created_at || legacy.created_at || "",
+              image, video, pinned: Boolean(status.pinned || status.is_pinned || legacy.pinned),
+              engagement: {
+                likes: status.likes ?? status.favorite_count ?? legacy.favorite_count ?? null,
+                reposts: status.reposts ?? status.retweet_count ?? legacy.retweet_count ?? null,
+                replies: status.replies ?? status.reply_count ?? legacy.reply_count ?? null,
+                quotes: status.quotes ?? status.quote_count ?? legacy.quote_count ?? null,
+                views: status.views ?? status.view_count ?? legacy.view_count ?? null
+              }
+            };
           }).filter(Boolean);
         });
       }
     } catch (error) {
       console.warn("KEXIUM FxTwitter timeline lookup failed:", error?.message || error);
     }
-    // Keep the syndication parser as a fallback for accounts not exposed by
-    // the structured timeline endpoint.
-    if (!tweets.length) {
-      try {
-        const endpoint = "https://syndication.twitter.com/srv/timeline-profile/screen-name/" +
-          encodeURIComponent(handle) + "?showReplies=false&showHeader=false&showFooter=false&showBorder=false&transparent=false";
-        const response = await fetch(endpoint, {
-          headers: { accept: "application/json, text/html;q=0.9", "user-agent": "Mozilla/5.0 KEXIUM narrative lookup" },
-          signal: AbortSignal.timeout(9000)
-        });
-        if (response.ok) {
-          const payload = await response.text();
-          let html = payload;
-          try {
-            const json = JSON.parse(payload);
-            html = typeof json.body === "string" ? json.body : typeof json.html === "string" ? json.html : payload;
-          } catch {}
-          tweets = extractTweets(html);
-        }
-      } catch (error) {
-        console.warn("KEXIUM syndication fallback failed:", error?.message || error);
+    // Always merge the independent X syndication timeline. The structured
+    // endpoint can return a partial page that omits the original launch post.
+    try {
+      const endpoint = "https://syndication.twitter.com/srv/timeline-profile/screen-name/" +
+        encodeURIComponent(handle) + "?showReplies=false&showHeader=false&showFooter=false&showBorder=false&transparent=false";
+      const response = await fetch(endpoint, {
+        headers: { accept: "application/json, text/html;q=0.9", "user-agent": "Mozilla/5.0 KEXIUM narrative lookup" },
+        signal: AbortSignal.timeout(9000)
+      });
+      if (response.ok) {
+        const payload = await response.text();
+        let html = payload;
+        try {
+          const json = JSON.parse(payload);
+          html = typeof json.body === "string" ? json.body : typeof json.html === "string" ? json.html : payload;
+        } catch {}
+        const syndicationTweets = extractTweets(html);
+        const known = new Set(tweets.map(tweet => tweet.id));
+        for (const tweet of syndicationTweets) if (!known.has(tweet.id)) tweets.push(tweet);
       }
+    } catch (error) {
+      console.warn("KEXIUM syndication fallback failed:", error?.message || error);
     }
     const launchTerms = /\b(launch(?:ed)?|live|fair launch|mint|contract|ca:|introducing|official|available|trading|runes|solana|token)\b/i;
     const normalizedMint = mint.toLowerCase();
