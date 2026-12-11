@@ -116,7 +116,7 @@ async function fetchTweetMedia(id, expectedHandle = "") {
   return { found: false, image: "", video: "", text: "", published: "" };
 }
 export function isLaunchAnnouncementText(value = "") {
-  return /\b(?:introducing|we(?:'|’)re live|now live|live now|just launched|launch(?:ed|ing)?(?: today| now)?|fair launch|mint(?: is|ed)? live|contract address|ca is|trading is live|now trading|trading now|available to trade|live on)\b/i.test(String(value || ""));
+  return /\b(?:introducing|we(?:'|’)re live|now live|live now|just launched|launch(?:ed|ing)?(?: today| now)?|fair launch|mint(?: is|ed)? live|contract address|ca is|trading is live|now trading|trading now|available to trade|live on|(?:coin|token)\s+arrives?)\b/i.test(String(value || ""));
 }
 export function parseXIdentity(value) {
   try {
@@ -217,7 +217,49 @@ export function selectOriginalLaunchPost(tweets, { mint = "", symbol = "", name 
     if (Number(b.pinned) !== Number(a.pinned)) return Number(b.pinned) - Number(a.pinned);
     return a.timelineOrder - b.timelineOrder;
   });
-  return candidates[0] || null;
+  if (candidates[0]) return candidates[0];
+
+  // Some legitimate launch announcements do not repeat the ticker, name or
+  // mint. If the same verified account later publishes the exact mint, use
+  // that post as an identity anchor and look for a nearby token-launch
+  // announcement from that account. This avoids rejecting posts such as
+  // "$COIN arrives today" merely because the CA was posted separately.
+  const mintAnchors = normalizedMint
+    ? (Array.isArray(tweets) ? tweets : []).filter(tweet =>
+        String(tweet?.text || "").toLowerCase().includes(normalizedMint))
+    : [];
+  const anchorTimes = mintAnchors
+    .map(tweet => Date.parse(tweet?.published || ""))
+    .filter(Number.isFinite);
+  if (!anchorTimes.length) return null;
+
+  const contextualLaunches = (Array.isArray(tweets) ? tweets : [])
+    .map((tweet, index) => {
+      const text = String(tweet?.text || "");
+      const tokenReference = /\b(?:coin|token|mint|contract address|\$[a-z0-9]{2,12})\b/i.test(text);
+      const launchSignal = isLaunchAnnouncementText(text);
+      const publishedTime = Date.parse(tweet?.published || "");
+      if (!tokenReference || !launchSignal || !Number.isFinite(publishedTime)) return null;
+      const nearestAnchorDistance = Math.min(...anchorTimes.map(time => Math.abs(time - publishedTime)));
+      const withinAnchorWindow = nearestAnchorDistance <= 14 * 24 * 60 * 60 * 1000;
+      if (!withinAnchorWindow) return null;
+      return {
+        ...tweet,
+        identityScore: 70,
+        score: 84,
+        isLaunchAnnouncement: true,
+        timelineOrder: index,
+        verifiedCandidate: true,
+        identityAnchor: "official-account-mint-post"
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => {
+      const aTime = Date.parse(a.published || "") || Infinity;
+      const bTime = Date.parse(b.published || "") || Infinity;
+      return aTime - bTime || a.timelineOrder - b.timelineOrder;
+    });
+  return contextualLaunches[0] || null;
 }
 export function mergeOfficialXIdentity(requestedHandle = "", requestedPostId = "", metadataIdentity = {}) {
   const metadataHandle = String(metadataIdentity?.handle || "").replace(/^@/, "").trim();
