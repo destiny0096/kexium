@@ -25,9 +25,11 @@ function safeVideo(value = "") {
   } catch { return ""; }
 }
 async function fetchTweetMedia(id, expectedHandle = "") {
+  // FxTwitter API v2's documented response is { code, status, thread, author }.
+  // Keep the canonical v2 route first; the handle route is a compatibility fallback.
   const endpoints = [
     "https://api.fxtwitter.com/2/status/" + encodeURIComponent(id),
-    "https://api.fxtwitter.com/" + encodeURIComponent(expectedHandle || "i") + "/status/" + encodeURIComponent(id)
+    ...(expectedHandle ? ["https://api.fxtwitter.com/" + encodeURIComponent(expectedHandle) + "/status/" + encodeURIComponent(id)] : [])
   ];
   for (const endpoint of endpoints) {
     try {
@@ -35,39 +37,57 @@ async function fetchTweetMedia(id, expectedHandle = "") {
         headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 narrative-post-media (+https://kexium.onrender.com)" },
         signal: AbortSignal.timeout(9000)
       });
-      if (!response.ok) continue;
-      const payload = await response.json();
-      const tweet = payload?.status || payload?.tweet || payload?.data?.status || payload?.data?.tweet || null;
-      if (!tweet || typeof tweet !== "object") continue;
-      const returnedId = String(tweet.id || tweet.id_str || tweet.rest_id || "");
-      if (returnedId && returnedId !== String(id)) continue;
-      const media = tweet.media || tweet.extended_entities || tweet.entities || {};
-      const photos = Array.isArray(media.photos) ? media.photos :
-        Array.isArray(media.media) ? media.media.filter(item => item.type === "photo") :
-        Array.isArray(media.all) ? media.all.filter(item => item.type === "photo" || item.type === "image") : [];
-      const videos = Array.isArray(media.videos) ? media.videos :
-        Array.isArray(media.media) ? media.media.filter(item => item.type === "video" || item.type === "animated_gif") :
-        Array.isArray(media.all) ? media.all.filter(item => item.type === "video" || item.type === "animated_gif") : [];
-      let image = "";
-      for (const item of [...photos, ...media.all || [], ...videos]) {
-        image ||= safeImage(item.url || item.media_url_https || item.preview_url || item.previewUrl || item.thumbnail_url || item.thumbnailUrl || "");
-        if (image) break;
+      if (!response.ok) {
+        console.warn("KEXIUM exact X post lookup returned HTTP", response.status);
+        continue;
       }
+      const payload = await response.json();
+      const tweet = payload?.status || payload?.data?.status || payload?.tweet || payload?.data?.tweet ||
+        (payload?.id && (payload?.text || payload?.raw_text) ? payload : null);
+      if (!tweet || typeof tweet !== "object") {
+        console.warn("KEXIUM exact X post lookup had no status object; upstream code:", payload?.code ?? "missing");
+        continue;
+      }
+      const returnedId = String(tweet.id || tweet.id_str || tweet.rest_id || "");
+      if (returnedId && returnedId !== String(id)) {
+        console.warn("KEXIUM exact X post lookup returned a different post ID");
+        continue;
+      }
+
+      const media = tweet.media || tweet.extended_entities || tweet.entities || {};
+      const photos = [
+        ...(Array.isArray(media.photos) ? media.photos : []),
+        ...(Array.isArray(media.all) ? media.all.filter(item => item?.type === "photo" || item?.type === "image") : []),
+        ...(Array.isArray(media.media) ? media.media.filter(item => item?.type === "photo" || item?.type === "image") : [])
+      ];
+      const videos = [
+        ...(Array.isArray(media.videos) ? media.videos : []),
+        ...(Array.isArray(media.all) ? media.all.filter(item => item?.type === "video" || item?.type === "animated_gif" || item?.type === "gif") : []),
+        ...(Array.isArray(media.media) ? media.media.filter(item => item?.type === "video" || item?.type === "animated_gif" || item?.type === "gif") : [])
+      ];
+
+      const image = photos.map(item => safeImage(
+        item?.url || item?.media_url_https || item?.preview_url || item?.previewUrl || item?.thumbnail_url || item?.thumbnailUrl || ""
+      )).find(Boolean) || videos.map(item => safeImage(item?.thumbnail_url || item?.preview_url || "")).find(Boolean) || "";
+
       let video = "";
       for (const item of videos) {
-        const formats = Array.isArray(item.formats) ? item.formats : [];
-        const mp4 = formats.filter(v => v.container === "mp4" || /\\.mp4(?:$|[?#])/i.test(v.url || ""))
+        const formats = Array.isArray(item?.formats) ? item.formats : [];
+        const mp4 = formats
+          .filter(format => format?.container === "mp4" || /\\.mp4(?:$|[?#])/i.test(format?.url || ""))
           .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-        video ||= mp4.map(v => safeVideo(v.url || "")).find(Boolean) ||
-          safeVideo(item.url || item.transcode_url || item.video_url || "") || "";
+        video = mp4.map(format => safeVideo(format.url || "")).find(Boolean) ||
+          safeVideo(item?.url || item?.transcode_url || item?.video_url || "") || "";
         if (video) break;
       }
+
       const text = typeof tweet.text === "string" ? tweet.text :
         (typeof tweet.raw_text?.text === "string" ? tweet.raw_text.text :
         typeof tweet.full_text === "string" ? tweet.full_text : "");
       const metric = value => value === null || value === undefined || value === "" ? null :
         (Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : null);
-      const authorHandle = tweet.author?.screen_name || tweet.author?.username || tweet.user?.screen_name || "";
+      const authorHandle = tweet.author?.screen_name || tweet.author?.username ||
+        tweet.user?.screen_name || tweet.user?.username || "";
       const engagement = {
         likes: metric(tweet.likes ?? tweet.favorite_count),
         reposts: metric(tweet.reposts ?? tweet.retweets ?? tweet.retweet_count),
@@ -75,11 +95,16 @@ async function fetchTweetMedia(id, expectedHandle = "") {
         quotes: metric(tweet.quotes ?? tweet.quote_count),
         views: metric(tweet.views ?? tweet.view_count ?? tweet.views_count)
       };
-      if (text || image || video) return {
-        found: true, image, video, text, engagement,
-        author: authorHandle ? "@" + authorHandle.replace(/^@/, "") : "",
-        published: tweet.created_at || tweet.createdAt || ""
-      };
+
+      if (text || image || video) {
+        console.info("KEXIUM exact X post verified", { postId: String(id), hasText: Boolean(text), hasImage: Boolean(image), hasVideo: Boolean(video) });
+        return {
+          found: true, image, video, text, engagement,
+          author: authorHandle ? "@" + authorHandle.replace(/^@/, "") : "",
+          published: tweet.created_at || tweet.createdAt || ""
+        };
+      }
+      console.warn("KEXIUM exact X post resolved but contained no displayable text or media");
     } catch (error) {
       console.warn("KEXIUM X post endpoint failed:", error?.message || error);
     }
