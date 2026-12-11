@@ -22,6 +22,23 @@ test("parses an exact X status URL into an official handle and post ID", () => {
   });
 });
 
+
+test("extracts official X identity from DexScreener Solana pair profile metadata", () => {
+  const mint = "5kqi4kDq56H9UfHq14jXtmy189zpyxaYdXCQ4qHvDtHW";
+  assert.deepEqual(
+    extractOfficialXIdentity({
+      pairs: [{
+        chainId: "solana",
+        baseToken: { address: mint },
+        info: {
+          socials: [{ platform: "twitter", handle: "cot__gg" }]
+        }
+      }]
+    }),
+    { handle: "cot__gg" }
+  );
+});
+
 test("extracts X identity from token metadata social objects", () => {
   assert.deepEqual(
     extractOfficialXIdentity({ socials: [{ type: "twitter", url: "https://x.com/TokenOfficial" }] }),
