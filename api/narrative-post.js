@@ -134,7 +134,7 @@ export function extractOfficialXIdentity(value, key = "", inX = false, depth = 0
   if (depth > 10 || value == null) return found;
   if (typeof value === "string") {
     const xField = inX || /twitter|(^|[^a-z])x($|[^a-z])/i.test(key);
-    const embeddedUrl = String(value).match(/https?:\\/\\/(?:www\\.)?(?:x\\.com|twitter\\.com)\\/[A-Za-z0-9_]{1,15}(?:\\/status\\/\\d{10,25})?/i)?.[0];
+    const embeddedUrl = String(value).match(/https?:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/[A-Za-z0-9_]{1,15}(?:\/status\/\d{10,25})?/i)?.[0];
     const parsed = parseXIdentity(embeddedUrl || value);
     if (parsed) {
       // Exact status URLs are stronger evidence than profile-only links.
