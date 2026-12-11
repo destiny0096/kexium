@@ -272,18 +272,51 @@ export function mergeOfficialXIdentity(requestedHandle = "", requestedPostId = "
   return { handle: HANDLE_RE.test(handle) ? handle : "", postId: /^\d{10,25}$/.test(postId) ? postId : "" };
 }
 async function resolveOfficialXIdentity(mint) {
+  let geckoIdentity = {};
   try {
     const response = await fetch("https://api.geckoterminal.com/api/v2/networks/solana/tokens/" + encodeURIComponent(mint) + "/info", {
       headers: { accept: "application/json;version=20230203", "user-agent": "KEXIUM/1.0 official-x-resolver" },
       signal: AbortSignal.timeout(4000)
     });
-    if (!response.ok) return {};
-    const payload = await response.json();
-    return extractOfficialXIdentity(payload?.data?.attributes || {});
+    if (response.ok) {
+      const payload = await response.json();
+      geckoIdentity = extractOfficialXIdentity(payload?.data?.attributes || {});
+      if (geckoIdentity.handle) return geckoIdentity;
+    }
   } catch (error) {
-    console.warn("KEXIUM official X metadata lookup failed:", error?.message || error);
-    return {};
+    console.warn("KEXIUM GeckoTerminal X metadata lookup failed:", error?.message || error);
   }
+
+  // GeckoTerminal does not expose social links for every Solana token.
+  // DexScreener's per-token pair endpoint often has the same token's
+  // verified profile links, so use it as a fallback when no X handle exists.
+  try {
+    const response = await fetch("https://api.dexscreener.com/latest/dex/tokens/" + encodeURIComponent(mint), {
+      headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 official-x-resolver" },
+      signal: AbortSignal.timeout(4500)
+    });
+    if (!response.ok) {
+      console.warn("KEXIUM DexScreener X metadata lookup returned HTTP", response.status);
+      return geckoIdentity;
+    }
+    const payload = await response.json();
+    const pairs = (Array.isArray(payload?.pairs) ? payload.pairs : [])
+      .filter(pair => String(pair?.chainId || "").toLowerCase() === "solana" &&
+        [pair?.baseToken?.address, pair?.quoteToken?.address]
+          .some(address => String(address || "").toLowerCase() === String(mint).toLowerCase()))
+      .sort((a, b) => Number(b?.liquidity?.usd || 0) - Number(a?.liquidity?.usd || 0));
+    for (const pair of pairs) {
+      const info = pair?.info || {};
+      const identity = extractOfficialXIdentity({
+        socials: Array.isArray(info.socials) ? info.socials : [],
+        websites: Array.isArray(info.websites) ? info.websites : []
+      });
+      if (identity.handle) return identity;
+    }
+  } catch (error) {
+    console.warn("KEXIUM DexScreener X metadata lookup failed:", error?.message || error);
+  }
+  return geckoIdentity;
 }
 function extractTweets(html) {
   const blocks = html.match(/<div\b[^>]*class=["'][^"']*timeline-Tweet[^"']*["'][^>]*>[\s\S]*?(?=<div\b[^>]*class=["'][^"']*timeline-Tweet[^"']*["']|$)/gi) || [];
