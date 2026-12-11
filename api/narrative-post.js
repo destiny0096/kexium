@@ -120,20 +120,60 @@ export default async function narrativePostHandler(req, res) {
       cache.set(key, { value, expiresAt: Date.now() + 5 * 60 * 1000 });
       return res.status(200).json(value);
     }
-    const endpoint = "https://syndication.twitter.com/srv/timeline-profile/screen-name/" +
-      encodeURIComponent(handle) + "?showReplies=false&showHeader=false&showFooter=false&showBorder=false&transparent=false";
-    const response = await fetch(endpoint, {
-      headers: { accept: "application/json, text/html;q=0.9", "user-agent": "Mozilla/5.0 KEXIUM narrative lookup" },
-      signal: AbortSignal.timeout(9000)
-    });
-    if (!response.ok) return res.status(200).json({ found: false });
-    const payload = await response.text();
-    let html = payload;
+    // Use FxTwitter's structured profile timeline first. The old syndication
+    // HTML frequently omits timeline blocks or changes markup, causing false
+    // "not found" results even when the official account has matching posts.
+    let tweets = [];
     try {
-      const json = JSON.parse(payload);
-      html = typeof json.body === "string" ? json.body : typeof json.html === "string" ? json.html : payload;
-    } catch {}
-    const tweets = extractTweets(html);
+      const timelineResponse = await fetch(
+        "https://api.fxtwitter.com/2/profile/" + encodeURIComponent(handle) + "/statuses?count=100",
+        { headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 narrative-post (+https://kexium.onrender.com)" }, signal: AbortSignal.timeout(11000) }
+      );
+      if (timelineResponse.ok) {
+        const timeline = await timelineResponse.json();
+        const entries = Array.isArray(timeline.results) ? timeline.results : [];
+        tweets = entries.flatMap(entry => {
+          const statuses = entry?.type === "thread" && Array.isArray(entry.statuses) ? entry.statuses : [entry];
+          return statuses.map(status => {
+            const media = status?.media || {};
+            const photos = Array.isArray(media.photos) ? media.photos : [];
+            const videos = Array.isArray(media.videos) ? media.videos : [];
+            const image = photos.map(item => safeImage(item.url || "")).find(Boolean) || "";
+            const video = videos.flatMap(item => (Array.isArray(item.formats) ? item.formats : []).map(format => safeVideo(format.url || ""))).find(Boolean) || "";
+            return status?.id && status?.text ? {
+              id: String(status.id), text: String(status.text), published: status.created_at || "",
+              image, video, pinned: Boolean(status.pinned || status.is_pinned),
+              engagement: { likes: status.likes ?? null, reposts: status.reposts ?? null, replies: status.replies ?? null, quotes: status.quotes ?? null, views: status.views ?? null }
+            } : null;
+          }).filter(Boolean);
+        });
+      }
+    } catch (error) {
+      console.warn("KEXIUM FxTwitter timeline lookup failed:", error?.message || error);
+    }
+    // Keep the syndication parser as a fallback for accounts not exposed by
+    // the structured timeline endpoint.
+    if (!tweets.length) {
+      try {
+        const endpoint = "https://syndication.twitter.com/srv/timeline-profile/screen-name/" +
+          encodeURIComponent(handle) + "?showReplies=false&showHeader=false&showFooter=false&showBorder=false&transparent=false";
+        const response = await fetch(endpoint, {
+          headers: { accept: "application/json, text/html;q=0.9", "user-agent": "Mozilla/5.0 KEXIUM narrative lookup" },
+          signal: AbortSignal.timeout(9000)
+        });
+        if (response.ok) {
+          const payload = await response.text();
+          let html = payload;
+          try {
+            const json = JSON.parse(payload);
+            html = typeof json.body === "string" ? json.body : typeof json.html === "string" ? json.html : payload;
+          } catch {}
+          tweets = extractTweets(html);
+        }
+      } catch (error) {
+        console.warn("KEXIUM syndication fallback failed:", error?.message || error);
+      }
+    }
     const launchTerms = /\b(launch(?:ed)?|live|fair launch|mint|contract|ca:|introducing|official|available|trading|runes|solana|token)\b/i;
     const normalizedMint = mint.toLowerCase();
     const escapeRegExp = value => value.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&");
@@ -152,13 +192,13 @@ export default async function narrativePostHandler(req, res) {
     }).filter(tweet => tweet.score >= 66)
       .sort((a, b) => b.score - a.score || Number(b.pinned) - Number(a.pinned) || a.timelineOrder - b.timelineOrder);
     const best = scored[0];
-    const mediaFallback = best ? await fetchTweetMedia(best.id) : { image: "", video: "" };
+    const mediaFallback = best && !best.engagement ? await fetchTweetMedia(best.id) : {};
     const value = best ? {
       found: true,
       url: "https://x.com/" + handle + "/status/" + best.id,
       author: "@" + handle,
       published: best.published || "",
-      engagement: mediaFallback.engagement,
+      engagement: best.engagement || mediaFallback.engagement || null,
       engagementUpdatedAt: new Date().toISOString(),
       image: best.image || mediaFallback.image || "",
       video: best.video || mediaFallback.video || "",
