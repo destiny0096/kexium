@@ -358,7 +358,7 @@ export function extractMintSearchStatusCandidates(xml, handle, mint) {
     const statusIndex = parts.findIndex(part => part.toLowerCase() === "status");
     let statusId = statusIndex >= 0 ? parts[statusIndex + 1] : "";
     const isDirectX = /(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(parsed.hostname);
-    const isSearchMirror = ["teapawt.org", "xitter.gq", "www.xitter.gq"].includes(parsed.hostname.toLowerCase()) &&
+    const isSearchMirror = ["teapawt.org", "www.teapawt.org", "xitter.gq", "www.xitter.gq"].includes(parsed.hostname.toLowerCase()) &&
       (parts[0] || "").toLowerCase() === expectedHandle;
     if (isDirectX) {
       if ((parts[0] || "").toLowerCase() !== expectedHandle) continue;
