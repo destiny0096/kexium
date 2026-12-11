@@ -74,7 +74,7 @@ async function fetchTweetMedia(id, expectedHandle = "") {
       for (const item of videos) {
         const formats = Array.isArray(item?.formats) ? item.formats : [];
         const mp4 = formats
-          .filter(format => format?.container === "mp4" || /\\.mp4(?:$|[?#])/i.test(format?.url || ""))
+          .filter(format => format?.container === "mp4" || /\.mp4(?:$|[?#])/i.test(format?.url || ""))
           .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
         video = mp4.map(format => safeVideo(format.url || "")).find(Boolean) ||
           safeVideo(item?.url || item?.transcode_url || item?.video_url || "") || "";
@@ -263,7 +263,7 @@ export default async function narrativePostHandler(req, res) {
             const legacy = status?.legacy || status?.tweet || status?.status || status || {};
             const id = String(status?.id || status?.id_str || status?.rest_id || legacy?.id_str || legacy?.id || "");
             const text = readText(status) || readText(legacy);
-            if (!/^\\d{10,25}$/.test(id) || !text) return null;
+            if (!/^\d{10,25}$/.test(id) || !text) return null;
             const media = status?.media || status?.extended_entities || status?.entities ||
               legacy?.extended_entities || legacy?.entities || {};
             const photos = [
