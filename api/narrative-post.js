@@ -134,19 +134,19 @@ export default async function narrativePostHandler(req, res) {
       html = typeof json.body === "string" ? json.body : typeof json.html === "string" ? json.html : payload;
     } catch {}
     const tweets = extractTweets(html);
-    const launchTerms = /\\b(launch(?:ed)?|live|fair launch|mint|contract|ca:|introducing|official|available|trading|runes|solana|token)\\b/i;
+    const launchTerms = /\b(launch(?:ed)?|live|fair launch|mint|contract|ca:|introducing|official|available|trading|runes|solana|token)\b/i;
     const normalizedMint = mint.toLowerCase();
-    const escapeRegExp = value => value.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
+    const escapeRegExp = value => value.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&");
     const normalizedName = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     const scored = tweets.map((tweet, index) => {
       const text = tweet.text.toLowerCase();
       let score = text.includes(normalizedMint) ? 120 : 0;
-      const tickerMatch = symbol && new RegExp("(^|[^a-z0-9])\\\\$?" + escapeRegExp(symbol.toLowerCase()) + "([^a-z0-9]|$)", "i").test(tweet.text);
+      const tickerMatch = symbol && new RegExp("(^|[^a-z0-9])\\$?" + escapeRegExp(symbol.toLowerCase()) + "([^a-z0-9]|$)", "i").test(tweet.text);
       if (tickerMatch) score = Math.max(score, launchTerms.test(tweet.text) ? 92 : 78);
       const normalizedText = text.replace(/[^a-z0-9]+/g, " ");
       const nameMatch = normalizedName.length >= 4 && normalizedText.includes(normalizedName);
       if (nameMatch) score = Math.max(score, launchTerms.test(tweet.text) ? 86 : 70);
-      // A pinned post on the token official profile can be its narrative even without ticker text.
+      // A pinned post on the token's official profile can be its narrative even without ticker text.
       if (tweet.pinned) score = Math.max(score, 66);
       return { ...tweet, score, timelineOrder: index };
     }).filter(tweet => tweet.score >= 66)
