@@ -5,7 +5,8 @@ import {
   parseXIdentity,
   extractOfficialXIdentity,
   mergeOfficialXIdentity,
-  selectOriginalLaunchPost
+  selectOriginalLaunchPost,
+  extractMintSearchStatusCandidates
 } from "../api/narrative-post.js";
 
 test("recognizes common launch announcement language", () => {
@@ -147,4 +148,17 @@ test("uses a later exact-mint post to identify an earlier official coin launch a
   });
   assert.equal(selected?.id, "2124000000000000001");
   assert.equal(selected?.identityAnchor, "official-account-mint-post");
+});
+
+test("extracts only exact-mint status URLs from the official X account search results", () => {
+  const mint = "5kqi4kDq56H9UfHq14jXtmy189zpyxaYdXCQ4qHvDtHW";
+  const xml = `<rss><channel>
+    <item><title>Official CA: ${mint}</title><link>https://x.com/cot__gg/status/2125018210936230247</link><description>Crypto of Thrones ${mint}</description></item>
+    <item><title>Same mint from an impostor</title><link>https://x.com/fake_cot/status/2125018210936230248</link><description>${mint}</description></item>
+    <item><title>Official account, wrong token</title><link>https://x.com/cot__gg/status/2125018210936230249</link><description>another mint</description></item>
+    <item><title>Official profile only</title><link>https://x.com/cot__gg</link><description>${mint}</description></item>
+  </channel></rss>`;
+  assert.deepEqual(extractMintSearchStatusCandidates(xml, "cot__gg", mint), [
+    { id: "2125018210936230247", url: "https://x.com/cot__gg/status/2125018210936230247" }
+  ]);
 });

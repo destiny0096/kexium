@@ -338,6 +338,57 @@ function extractTweets(html) {
     return id && text ? { id, text, published: time, image: images[0] || "", video, pinned } : null;
   }).filter(Boolean);
 }
+export function extractMintSearchStatusCandidates(xml, handle, mint) {
+  const expectedHandle = String(handle || "").replace(/^@/, "").toLowerCase();
+  const expectedMint = String(mint || "").toLowerCase();
+  if (!expectedHandle || !expectedMint) return [];
+  const items = String(xml || "").match(/<item\b[\s\S]*?<\/item>/gi) || [];
+  const candidates = [];
+  for (const item of items) {
+    const readTag = name => {
+      const match = item.match(new RegExp("<" + name + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + name + ">", "i"));
+      return match ? decodeHtml(match[1].replace(/<!\[CDATA\[|\]\]>/g, "").trim()) : "";
+    };
+    const link = readTag("link");
+    const evidence = (readTag("title") + " " + readTag("description")).toLowerCase();
+    let parsed;
+    try { parsed = new URL(link); } catch { continue; }
+    if (!/(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(parsed.hostname)) continue;
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    const statusIndex = parts.findIndex(part => part.toLowerCase() === "status");
+    const statusId = statusIndex >= 0 ? parts[statusIndex + 1] : "";
+    if (!statusId || !/^\d{10,25}$/.test(statusId)) continue;
+    if ((parts[0] || "").toLowerCase() !== expectedHandle || !evidence.includes(expectedMint)) continue;
+    candidates.push({ id: statusId, url: "https://x.com/" + expectedHandle + "/status/" + statusId });
+  }
+  return [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
+}
+
+async function searchPublicXForMint(handle, mint) {
+  const queries = [
+    'site:x.com/' + handle + '/status "' + mint + '"',
+    'site:twitter.com/' + handle + '/status "' + mint + '"'
+  ];
+  const candidates = [];
+  for (const query of queries) {
+    try {
+      const endpoint = "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(query);
+      const response = await fetch(endpoint, {
+        headers: { accept: "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8", "user-agent": "Mozilla/5.0 KEXIUM contract-address X search" },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (!response.ok) {
+        console.warn("KEXIUM public X search returned HTTP", response.status);
+        continue;
+      }
+      candidates.push(...extractMintSearchStatusCandidates(await response.text(), handle, mint));
+    } catch (error) {
+      console.warn("KEXIUM public X search failed:", error?.message || error);
+    }
+  }
+  return [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
+}
+
 export default async function narrativePostHandler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
@@ -383,6 +434,33 @@ export default async function narrativePostHandler(req, res) {
         text: media.text || ""
       };
       cache.set(key, { value, expiresAt: Date.now() + 5 * 60 * 1000 });
+      return res.status(200).json(value);
+    }
+    // COT-only proof run: search public indexed X posts by the exact mint.
+    // Other tokens keep their current path until this isolated test is verified.
+    const COT_TEST_MINT = "5kqi4kDq56H9UfHq14jXtmy189zpyxaYdXCQ4qHvDtHW";
+    if (mint === COT_TEST_MINT && handle.toLowerCase() === "cot__gg") {
+      const candidates = await searchPublicXForMint(handle, mint);
+      for (const candidate of candidates) {
+        const post = await fetchTweetMedia(candidate.id, handle);
+        if (!post.found || !post.author || post.author.replace(/^@/, "").toLowerCase() !== handle.toLowerCase()) continue;
+        if (!String(post.text || "").toLowerCase().includes(mint.toLowerCase())) continue;
+        const value = {
+          found: true,
+          url: candidate.url,
+          author: post.author,
+          published: post.published || "",
+          engagement: post.engagement,
+          engagementUpdatedAt: new Date().toISOString(),
+          image: post.image || "",
+          video: post.video || "",
+          text: post.text
+        };
+        cache.set(key, { value, expiresAt: Date.now() + 5 * 60 * 1000 });
+        return res.status(200).json(value);
+      }
+      const value = { found: false, searchMode: "exact-mint-public-x-search", reason: "No indexed X status passed exact mint and official-author verification." };
+      cache.set(key, { value, expiresAt: Date.now() + 60 * 1000 });
       return res.status(200).json(value);
     }
     // Use FxTwitter's structured profile timeline first. The old syndication
