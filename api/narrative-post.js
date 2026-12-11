@@ -270,23 +270,35 @@ export default async function narrativePostHandler(req, res) {
       const normalizedText = text.replace(/[^a-z0-9]+/g, " ");
       const nameMatch = normalizedName.length >= 4 && normalizedText.includes(normalizedName);
       if (nameMatch) score = Math.max(score, 88);
-      // Pin status is only a tie-breaker, never proof that a post belongs to this token.
-      // Require an actual token/narrative match so unrelated pinned profile posts are excluded.
+      // Restore the previous KEXIUM behaviour: a pinned post from the token's
+      // verified official X account can serve as its project narrative even
+      // when the post does not repeat the ticker or token name.
+      if (tweet.pinned) score = Math.max(score, 66);
       return { ...tweet, score, timelineOrder: index };
-    }).filter(tweet => tweet.score >= 76)
+    }).filter(tweet => tweet.score >= 66)
       .sort((a, b) => b.score - a.score || Number(b.pinned) - Number(a.pinned) || a.timelineOrder - b.timelineOrder);
     const best = scored[0];
-    const mediaFallback = best && !best.engagement ? await fetchTweetMedia(best.id) : {};
+    const engagementMissing = !best?.engagement ||
+      Object.values(best.engagement).every(value => value === null || value === undefined || value === "");
+    const mediaMissing = Boolean(best && !best.image && !best.video);
+    const mediaFallback = best && (engagementMissing || mediaMissing) ? await fetchTweetMedia(best.id) : {};
+    const mergeMetric = key => best?.engagement?.[key] ?? mediaFallback.engagement?.[key] ?? null;
     const value = best ? {
       found: true,
       url: "https://x.com/" + handle + "/status/" + best.id,
-      author: "@" + handle,
-      published: best.published || "",
-      engagement: best.engagement || mediaFallback.engagement || null,
+      author: mediaFallback.author || "@" + handle,
+      published: best.published || mediaFallback.published || "",
+      engagement: {
+        likes: mergeMetric("likes"),
+        reposts: mergeMetric("reposts"),
+        replies: mergeMetric("replies"),
+        quotes: mergeMetric("quotes"),
+        views: mergeMetric("views")
+      },
       engagementUpdatedAt: new Date().toISOString(),
       image: best.image || mediaFallback.image || "",
       video: best.video || mediaFallback.video || "",
-      text: best.text
+      text: best.text || mediaFallback.text || ""
     } : { found: false };
     cache.set(key, { value, expiresAt: Date.now() + 5 * 60 * 1000 });
     return res.status(200).json(value);
