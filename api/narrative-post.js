@@ -84,7 +84,8 @@ function extractTweets(html) {
     const videoCandidates = [...block.matchAll(/<(?:video|source)\b[^>]*src=["']([^"']+)["']/gi)]
       .map(match => safeVideo(decodeHtml(match[1])));
     const video = [...new Set(videoCandidates)].find(Boolean) || "";
-    return id && text ? { id, text, published: time, image: images[0] || "", video } : null;
+    const pinned = /timeline-Tweet--pinned|timeline-Tweet-pinned|data-testid=["']pinned|aria-label=["'][^"']*pinned/i.test(block);
+    return id && text ? { id, text, published: time, image: images[0] || "", video, pinned } : null;
   }).filter(Boolean);
 }
 export default async function narrativePostHandler(req, res) {
@@ -130,19 +131,24 @@ export default async function narrativePostHandler(req, res) {
     let html = payload;
     try {
       const json = JSON.parse(payload);
-      html = typeof json.body === "string" ? json.body : typeof json.html === "string" ? json.html : payload;
-    } catch {}
-    const tweets = extractTweets(html);
-    const launchTerms = /\b(launch(?:ed)?|live|fair launch|mint|contract|ca:|introducing|official|available|trading)\b/i;
+      html = typeof json.b    const launchTerms = /\b(launch(?:ed)?|live|fair launch|mint|contract|ca:|introducing|official|available|trading|runes|solana|token)\b/i;
     const normalizedMint = mint.toLowerCase();
     const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const scored = tweets.map(tweet => {
+    const normalizedName = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const scored = tweets.map((tweet, index) => {
       const text = tweet.text.toLowerCase();
-      let score = text.includes(normalizedMint) ? 100 : 0;
+      let score = text.includes(normalizedMint) ? 120 : 0;
       const tickerMatch = symbol && new RegExp("(^|[^a-z0-9])\\$?" + escapeRegExp(symbol.toLowerCase()) + "([^a-z0-9]|$)", "i").test(tweet.text);
-      if (tickerMatch && launchTerms.test(tweet.text)) score = Math.max(score, 75);
-      const nameMatch = name.length >= 4 && text.includes(name.toLowerCase());
-      if (nameMatch && launchTerms.test(tweet.text)) score = Math.max(score, 55);
+      if (tickerMatch) score = Math.max(score, launchTerms.test(tweet.text) ? 92 : 78);
+      const normalizedText = text.replace(/[^a-z0-9]+/g, " ");
+      const nameMatch = normalizedName.length >= 4 && normalizedText.includes(normalizedName);
+      if (nameMatch) score = Math.max(score, launchTerms.test(tweet.text) ? 86 : 70);
+      // A pinned post on the token official profile can be its narrative even without ticker text.
+      if (tweet.pinned) score = Math.max(score, 66);
+      return { ...tweet, score, timelineOrder: index };
+    }).filter(tweet => tweet.score >= 66)
+      .sort((a, b) => b.score - a.score || Number(b.pinned) - Number(a.pinned) || a.timelineOrder - b.timelineOrder);
+core = Math.max(score, 55);
       return { ...tweet, score };
     }).filter(tweet => tweet.score >= 55).sort((a, b) => b.score - a.score);
     const best = scored[0];
