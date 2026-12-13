@@ -463,6 +463,54 @@ async function searchGooglePublicXForMint(handle, mint) {
   }
 }
 
+async function searchRedditForXStatus(handle, mint) {
+  const expectedHandle = String(handle || "").replace(/^@/, "").toLowerCase();
+  const expectedMint = String(mint || "").toLowerCase();
+  if (!expectedHandle || !expectedMint) return [];
+  const queries = [
+    '"' + mint + '"',
+    '"' + mint + '" "' + handle + '"',
+    'Crypto of Thrones "' + mint + '"'
+  ];
+  const candidates = [];
+  for (const query of queries) {
+    try {
+      const endpoint = "https://www.reddit.com/search.json?" +
+        new URLSearchParams({ q: query, sort: "relevance", t: "all", limit: "50", raw_json: "1" }).toString();
+      const response = await fetch(endpoint, {
+        headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 (public token narrative discovery)" },
+        signal: AbortSignal.timeout(6500)
+      });
+      if (!response.ok) {
+        console.warn("KEXIUM Reddit public search returned HTTP", response.status);
+        continue;
+      }
+      const payload = await response.json();
+      const posts = Array.isArray(payload?.data?.children) ? payload.data.children : [];
+      for (const item of posts) {
+        const post = item?.data || {};
+        const evidence = [post.title, post.selftext, post.url, post.permalink].join("\n").toLowerCase();
+        if (!evidence.includes(expectedMint)) continue;
+        const urls = [post.url, post.selftext, post.title].join("\n").match(/https?:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/[^\s<>"')]+/gi) || [];
+        for (const raw of urls) {
+          try {
+            const parsed = new URL(raw.replace(/[.,;!?]+$/, ""));
+            const parts = parsed.pathname.split("/").filter(Boolean);
+            const statusIndex = parts.findIndex(part => part.toLowerCase() === "status");
+            const statusId = statusIndex >= 0 ? parts[statusIndex + 1] : "";
+            if (!/^\d{10,25}$/.test(statusId || "") ||
+                (parts[0] || "").replace(/^@/, "").toLowerCase() !== expectedHandle) continue;
+            candidates.push({ id: statusId, url: "https://x.com/" + expectedHandle + "/status/" + statusId, source: "reddit-exact-mint-link" });
+          } catch {}
+        }
+      }
+    } catch (error) {
+      console.warn("KEXIUM Reddit public search failed:", error?.message || error);
+    }
+  }
+  return [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
+}
+
 async function searchPublicXForMint(handle, mint) {
   const queries = [
     'site:x.com/' + handle + '/status "' + mint + '"',
@@ -577,6 +625,10 @@ export default async function narrativePostHandler(req, res) {
     const COT_TEST_MINT = "5kqi4kDq56H9UfHq14jXtmy189zpyxaYdXCQ4qHvDtHW";
     if (mint === COT_TEST_MINT && handle.toLowerCase() === "cot__gg") {
       const candidates = await searchPublicXForMint(handle, mint);
+      if (!candidates.length) {
+        // Reddit is only a lead; the linked X post must pass exact author and mint checks below.
+        candidates.push(...await searchRedditForXStatus(handle, mint));
+      }
       for (const candidate of candidates) {
         const post = await fetchTweetMedia(candidate.id, handle);
         if (!post.found || !post.author || post.author.replace(/^@/, "").toLowerCase() !== handle.toLowerCase()) continue;
