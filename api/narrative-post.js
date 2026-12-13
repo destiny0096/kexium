@@ -417,23 +417,23 @@ export function extractGoogleMintStatusCandidates(html, handle, mint) {
   // Google result cards place the destination link and indexed snippet in
   // the same result container. Accept only a direct individual status URL
   // whose surrounding indexed text includes the exact contract address.
-  const anchors = [...source.matchAll(/<a\\b[^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)];
+  const anchors = [...source.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
   for (const match of anchors) {
     let rawUrl = decodeHtml(match[1]);
     try {
       if (rawUrl.startsWith("//")) rawUrl = "https:" + rawUrl;
       let parsed = new URL(rawUrl, "https://www.google.com");
-      if (/google\\.[a-z.]+$/i.test(parsed.hostname)) {
+      if (/google\.[a-z.]+$/i.test(parsed.hostname)) {
         const redirected = parsed.searchParams.get("q") || parsed.searchParams.get("url");
         if (redirected) parsed = new URL(redirected);
       }
       const parts = parsed.pathname.split("/").filter(Boolean);
       const statusIndex = parts.findIndex(part => part.toLowerCase() === "status");
       const statusId = statusIndex >= 0 ? parts[statusIndex + 1] : "";
-      const directX = /(^|\\.)x\\.com$|(^|\\.)twitter\\.com$/i.test(parsed.hostname);
+      const directX = /(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(parsed.hostname);
       const mirror = ["teapawt.org", "www.teapawt.org", "xitter.gq", "www.xitter.gq"].includes(parsed.hostname.toLowerCase());
       if ((!directX && !mirror) || (parts[0] || "").toLowerCase() !== expectedHandle ||
-          !/^\\d{10,25}$/.test(statusId || "")) continue;
+          !/^\d{10,25}$/.test(statusId || "")) continue;
       const start = Math.max(0, match.index - 1800);
       const end = Math.min(source.length, match.index + match[0].length + 2200);
       const evidence = stripHtml(source.slice(start, end)).toLowerCase();
