@@ -408,6 +408,61 @@ export function extractMintSearchHtmlCandidates(html, handle, mint) {
   return [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
 }
 
+export function extractGoogleMintStatusCandidates(html, handle, mint) {
+  const expectedHandle = String(handle || "").replace(/^@/, "").toLowerCase();
+  const expectedMint = String(mint || "").toLowerCase();
+  if (!expectedHandle || !expectedMint) return [];
+  const source = String(html || "");
+  const candidates = [];
+  // Google result cards place the destination link and indexed snippet in
+  // the same result container. Accept only a direct individual status URL
+  // whose surrounding indexed text includes the exact contract address.
+  const anchors = [...source.matchAll(/<a\\b[^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)];
+  for (const match of anchors) {
+    let rawUrl = decodeHtml(match[1]);
+    try {
+      if (rawUrl.startsWith("//")) rawUrl = "https:" + rawUrl;
+      let parsed = new URL(rawUrl, "https://www.google.com");
+      if (/google\\.[a-z.]+$/i.test(parsed.hostname)) {
+        const redirected = parsed.searchParams.get("q") || parsed.searchParams.get("url");
+        if (redirected) parsed = new URL(redirected);
+      }
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      const statusIndex = parts.findIndex(part => part.toLowerCase() === "status");
+      const statusId = statusIndex >= 0 ? parts[statusIndex + 1] : "";
+      const directX = /(^|\\.)x\\.com$|(^|\\.)twitter\\.com$/i.test(parsed.hostname);
+      const mirror = ["teapawt.org", "www.teapawt.org", "xitter.gq", "www.xitter.gq"].includes(parsed.hostname.toLowerCase());
+      if ((!directX && !mirror) || (parts[0] || "").toLowerCase() !== expectedHandle ||
+          !/^\\d{10,25}$/.test(statusId || "")) continue;
+      const start = Math.max(0, match.index - 1800);
+      const end = Math.min(source.length, match.index + match[0].length + 2200);
+      const evidence = stripHtml(source.slice(start, end)).toLowerCase();
+      if (!evidence.includes(expectedMint)) continue;
+      candidates.push({ id: statusId, url: "https://x.com/" + expectedHandle + "/status/" + statusId });
+    } catch {}
+  }
+  return [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
+}
+
+async function searchGooglePublicXForMint(handle, mint) {
+  const query = 'site:teapawt.org/' + handle + '/status "' + mint + '"';
+  try {
+    const endpoint = "https://www.google.com/search?num=20&q=" + encodeURIComponent(query);
+    const response = await fetch(endpoint, {
+      headers: { accept: "text/html,application/xhtml+xml", "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" },
+      signal: AbortSignal.timeout(6500)
+    });
+    if (!response.ok) {
+      console.warn("KEXIUM Google public X search returned HTTP", response.status);
+      return [];
+    }
+    return extractGoogleMintStatusCandidates(await response.text(), handle, mint);
+  } catch (error) {
+    console.warn("KEXIUM Google public X search failed:", error?.message || error);
+    return [];
+  }
+}
+
 async function searchPublicXForMint(handle, mint) {
   const queries = [
     'site:x.com/' + handle + '/status "' + mint + '"',
@@ -416,6 +471,10 @@ async function searchPublicXForMint(handle, mint) {
     'site:xitter.gq/' + handle + '/status "' + mint + '"'
   ];
   const candidates = [];
+  // Google may expose an individual Teapawt status URL even when the mirror's
+  // own search API is gated. Only exact-mint snippets and individual status
+  // URLs are accepted; no profile or timeline pages are crawled.
+  candidates.push(...await searchGooglePublicXForMint(handle, mint));
   // Try DuckDuckGo's public HTML results as a second independent index.
   // No profile/timeline crawling: only result URLs for individual status IDs
   // whose indexed snippet contains the exact mint are eligible.
