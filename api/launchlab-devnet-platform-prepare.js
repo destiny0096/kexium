@@ -7,12 +7,35 @@ import {
 } from "@raydium-io/raydium-sdk-v2";
 
 const DEVNET_RPC = "https://api.devnet.solana.com";
-const WSOL_CPMM_CONFIG = new PublicKey("9zSzfkYy6awexsHvmggeH36pfVUdDGyCcwmjT3AQPBj6");
-const CPMM_PROGRAM_ID = new PublicKey("CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW");
+const RAYDIUM_DEVNET_API = "https://api-v3-devnet.raydium.io/main/cpmm-config";
+const CPMM_PROGRAM_ID = new PublicKey("DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb");
+const KEXIUM_LOGO_URL = "https://gateway.pinata.cloud/ipfs/bafkreigtcvxousg6zkokdgipezfg6w5xcpkfdonvjfjhjjobbpb6khtzrq";
 const connection = new Connection(DEVNET_RPC, "confirmed");
 
 function clean(value, max) {
   return String(value ?? "").trim().slice(0, max);
+}
+
+async function getVerifiedWsolCpmmConfig() {
+  const response = await fetch(RAYDIUM_DEVNET_API, {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error(`Raydium Devnet CPMM API returned HTTP ${response.status}.`);
+  const payload = await response.json();
+  if (payload?.success !== true || !Array.isArray(payload?.data)) {
+    throw new Error("Raydium Devnet CPMM API returned an unexpected response. No transaction was prepared.");
+  }
+
+  const config = payload.data.find((item) => Number(item.index) === 0);
+  if (!config?.id) throw new Error("Raydium Devnet API did not publish the default CPMM config. No transaction was prepared.");
+
+  const configId = new PublicKey(config.id);
+  const account = await connection.getAccountInfo(configId, "confirmed");
+  if (!account || !account.owner.equals(CPMM_PROGRAM_ID)) {
+    throw new Error("The live Raydium CPMM config did not verify against the current Devnet CPMM program on-chain. No transaction was prepared.");
+  }
+  return { configId, tradeFeeRate: config.tradeFeeRate };
 }
 
 export default async function launchlabDevnetPlatformPrepareHandler(req, res) {
@@ -38,9 +61,8 @@ export default async function launchlabDevnetPlatformPrepareHandler(req, res) {
       programId
     );
 
-    const [platformAccount, cpConfigAccount, balance] = await Promise.all([
+    const [platformAccount, balance] = await Promise.all([
       connection.getAccountInfo(platformId, "confirmed"),
-      connection.getAccountInfo(WSOL_CPMM_CONFIG, "confirmed"),
       connection.getBalance(wallet, "confirmed")
     ]);
 
@@ -56,12 +78,12 @@ export default async function launchlabDevnetPlatformPrepareHandler(req, res) {
       });
     }
 
-    if (!cpConfigAccount || !cpConfigAccount.owner.equals(CPMM_PROGRAM_ID)) {
-      return res.status(503).json({ ok: false, error: "The documented Raydium Devnet CPMM configuration could not be verified on-chain. No transaction was prepared." });
-    }
     if (balance <= 0) {
       return res.status(400).json({ ok: false, error: "This wallet has no Devnet SOL for network fees and account rent." });
     }
+
+    // Resolve the current CPMM config from Raydium's live Devnet API and verify its owner on-chain.
+    const { configId, tradeFeeRate } = await getVerifiedWsolCpmmConfig();
 
     const raydium = await Raydium.load({
       connection,
@@ -79,8 +101,9 @@ export default async function launchlabDevnetPlatformPrepareHandler(req, res) {
       platformClaimFeeWallet: wallet,
       platformLockNftWallet: wallet,
       platformVestingWallet: PublicKey.default,
-      cpConfigId: WSOL_CPMM_CONFIG,
-      transferFeeExtensionAuth: wallet,
+      cpConfigId: configId,
+      // KEXIUM is not enabling Token-2022 transfer fees; do not retain those authorities.
+      transferFeeExtensionAuth: PublicKey.default,
       creatorFeeRate: new BN(0),
       migrateCpLockNftScale: {
         platformScale: new BN(0),
@@ -90,7 +113,7 @@ export default async function launchlabDevnetPlatformPrepareHandler(req, res) {
       feeRate: new BN(0),
       name: "KEXIUM",
       web: "https://kexium.onrender.com",
-      img: "https://kexium.onrender.com",
+      img: KEXIUM_LOGO_URL,
       txVersion: TxVersion.V0,
       feePayer: wallet
     });
@@ -112,11 +135,14 @@ export default async function launchlabDevnetPlatformPrepareHandler(req, res) {
       creatorFeeRate: "0",
       migrationLpSplit: { platform: "0%", creator: "0%", burn: "100%" },
       walletBalanceSol: (balance / 1_000_000_000).toFixed(4),
-      cpmmConfig: WSOL_CPMM_CONFIG.toBase58()
+      cpmmConfig: configId.toBase58(),
+      cpmmProgram: CPMM_PROGRAM_ID.toBase58(),
+      cpmmTradeFeeRate: tradeFeeRate ?? null,
+      transferFeeExtensionAuth: PublicKey.default.toBase58()
     });
   } catch (error) {
     console.error("KEXIUM LaunchLab Devnet PlatformConfig preparation failed:", error?.message || error);
-    return res.status(502).json({
+    return res.status(503).json({
       ok: false,
       network: "devnet",
       transactionSent: false,
