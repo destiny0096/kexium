@@ -116,7 +116,7 @@
   <nav class="side-nav">
     <a class="active" href="index.html"><span class="ico">⌂</span>Home</a>
     <a href="#discover"><span class="ico">⌕</span>Discover</a>
-    <a href="#create-token"><span class="ico">＋</span>Create Token</a>
+    <a href="create-token.html"><span class="ico">＋</span>Create Token</a>
   </nav>
   <div class="nav-label">TRADING</div>
   <nav class="side-nav">
@@ -155,7 +155,7 @@
   <section class="quick-grid" aria-label="Quick access">
     <a class="quick-card" href="#discover"><span class="quick-icon">⌕</span><span><h3>Discover</h3><p>Find the next<br>great token</p><span class="mini-btn">Explore</span></span></a>
     <a class="quick-card" href="trade.html"><span class="quick-icon">▥</span><span><h3>Trade</h3><p>Trade tokens with<br>advanced tools</p><span class="mini-btn">Trade Now</span></span></a>
-    <a class="quick-card" href="#create-token"><span class="quick-icon">🚀</span><span><h3>Create Token</h3><p>Launch your token<br>with KEXIUM</p><span class="mini-btn">Create</span></span></a>
+    <a class="quick-card" href="create-token.html"><span class="quick-icon">🚀</span><span><h3>Create Token</h3><p>Launch your token<br>with KEXIUM</p><span class="mini-btn">Create</span></span></a>
     <a class="quick-card" href="#portfolio"><span class="quick-icon">▣</span><span><h3>Portfolio</h3><p>Track your assets<br>and performance</p><span class="mini-btn">View</span></span></a>
     <a class="quick-card" href="#wallet-tracker"><span class="quick-icon">◎</span><span><h3>Wallet Tracker</h3><p>Track smart wallets<br>in real-time</p><span class="mini-btn">Track</span></span></a>
   </section>
@@ -209,72 +209,7 @@
     <section class="panel" id="portfolio"><div class="panel-head"><strong>PORTFOLIO</strong><span class="status">WALLET REQUIRED</span></div><div class="empty">Connect a wallet to view assets</div></section>
     <section class="panel" id="watchlist"><div class="panel-head"><strong>WATCHLIST</strong><span class="status">COMING SOON</span></div><div class="empty">Your saved tokens</div></section>
     <section class="panel" id="alerts"><div class="panel-head"><strong>ALERTS</strong><span class="status">COMING SOON</span></div><div class="empty">Price and wallet alerts</div></section>
-    <section class="panel" id="create-token" aria-labelledby="create-token-title">
-  <div class="create-shell">
-    <div class="create-hero">
-      <div>
-        <div class="create-eyebrow"><i></i> KEXIUM LAUNCHPAD</div>
-        <h2 class="create-title" id="create-token-title">Create your token.</h2>
-        <p class="create-subtitle">Bring your idea on-chain. Set up your token identity, shape your launch and preview how it will appear across KEXIUM.</p>
-      </div>
-      <span class="create-network">DEVNET SETUP NEXT</span>
-    </div>
-    <div class="create-layout">
-      <form class="create-form-card" id="kexium-create-form">
-        <div class="create-step-head"><span class="create-step-num">01</span><div><strong>Token identity</strong><small>Give your project its name and personality.</small></div></div>
-        <label class="create-upload" for="create-token-image">
-          <span class="create-upload-art" id="create-upload-art">✦</span>
-          <span><strong>Upload token logo</strong><small>Square image recommended · PNG, JPG or WEBP · Max 5 MB</small></span>
-          <input id="create-token-image" type="file" accept="image/png,image/jpeg,image/webp">
-        </label>
-        <div class="create-fields">
-          <div class="create-field"><label for="create-token-name">TOKEN NAME</label><input id="create-token-name" name="name" maxlength="32" placeholder="e.g. Kexium Labs" autocomplete="off"></div>
-          <div class="create-field"><label for="create-token-symbol">TOKEN SYMBOL</label><input id="create-token-symbol" name="symbol" maxlength="10" placeholder="e.g. KEX" autocomplete="off"></div>
-          <div class="create-field full"><label for="create-token-description">PROJECT DESCRIPTION</label><textarea id="create-token-description" name="description" maxlength="500" placeholder="Tell the community what your token is about..."></textarea><span class="hint">Up to 500 characters. Keep it clear and authentic.</span></div>
-          <div class="create-field"><label for="create-token-website">WEBSITE (OPTIONAL)</label><input id="create-token-website" type="url" placeholder="https://yourproject.com"></div>
-          <div class="create-field"><label for="create-token-x">X / TWITTER (OPTIONAL)</label><input id="create-token-x" type="url" placeholder="https://x.com/yourproject"></div>
-          <div class="create-field full"><label for="create-token-telegram">TELEGRAM (OPTIONAL)</label><input id="create-token-telegram" type="url" placeholder="https://t.me/yourcommunity"></div>
-        </div>
-        <div class="create-divider"></div>
-        <div class="create-step-head"><span class="create-step-num">02</span><div><strong>Launch configuration</strong><small>Choose how much control you want over setup.</small></div></div>
-        <div class="create-mode-row" role="group" aria-label="Launch setup mode">
-          <button class="create-mode active" type="button" data-create-mode="quick"><strong>✦ Quick launch</strong><small>Recommended defaults for a simple launch.</small></button>
-          <button class="create-mode" type="button" data-create-mode="advanced"><strong>⚙ Advanced</strong><small>Review supported launch parameters.</small></button>
-        </div>
-        <div class="create-fields">
-          <div class="create-field"><label for="create-token-supply">TOTAL SUPPLY</label><input id="create-token-supply" inputmode="numeric" value="1000000000" placeholder="1,000,000,000"></div>
-          <div class="create-field"><label for="create-token-buy">INITIAL BUY (OPTIONAL)</label><input id="create-token-buy" inputmode="decimal" value="0" placeholder="0 SOL"></div>
-        </div>
-        <div class="create-advanced" id="create-advanced-fields" hidden>
-          <div class="create-fields">
-            <div class="create-field"><label for="create-token-allocation">CURVE ALLOCATION</label><input id="create-token-allocation" value="To be set from LaunchLab config" disabled><span class="hint">We will expose only parameters supported by the selected Raydium configuration.</span></div>
-            <div class="create-field"><label for="create-token-target">GRADUATION TARGET</label><input id="create-token-target" value="Defined by LaunchLab" disabled></div>
-          </div>
-        </div>
-        <div class="create-review">
-          <div class="create-review-copy"><strong>Ready to review your launch?</strong><small>This is the interface preview. Wallet connection, live fee quotes and Raydium Devnet transactions are the next integration step.</small></div>
-          <button id="create-review-button" type="submit">Review token details ↗</button>
-        </div>
-        <div class="create-notice" id="create-token-notice" role="status" aria-live="polite"></div>
-      </form>
-      <aside class="create-preview-card" aria-label="Live token preview">
-        <div class="create-preview-top"><strong>LIVE TOKEN PREVIEW</strong><span>YOUR BRAND</span></div>
-        <div class="create-token-art" id="create-preview-art">✦</div>
-        <div>
-          <div class="create-preview-name" id="create-preview-name">Your token name</div>
-          <div class="create-preview-symbol" id="create-preview-symbol">$TICKER</div>
-          <p class="create-preview-description" id="create-preview-description">Your project description will appear here as you fill in the form.</p>
-        </div>
-        <div class="create-preview-stats">
-          <div class="create-preview-stat"><small>TOTAL SUPPLY</small><b id="create-preview-supply">1,000,000,000</b></div>
-          <div class="create-preview-stat"><small>INITIAL BUY</small><b id="create-preview-buy">0 SOL</b></div>
-        </div>
-        <div class="create-preview-brand"><i>✦</i> Created through KEXIUM · Solana</div>
-        <p class="create-footnote">Preview only. Token creation is not enabled yet. No transaction will be submitted until Devnet integration is complete and you approve it in your wallet.</p>
-      </aside>
-    </div>
-  </div>
-</section>
+    
     <section class="panel" id="social"><div class="panel-head"><strong>SOCIAL</strong><span class="status">COMING SOON</span></div><div class="empty">Community feed and profiles</div></section>
     <section class="panel" id="profile"><div class="panel-head"><strong>PROFILE</strong><span class="status">COMING SOON</span></div><div class="empty">Your KEXIUM profile</div></section>
     <section class="panel" id="settings"><div class="panel-head"><strong>SETTINGS</strong><span class="status">COMING SOON</span></div><div class="empty">Account preferences</div></section>
