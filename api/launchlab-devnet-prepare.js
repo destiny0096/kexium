@@ -179,7 +179,7 @@ export default async function launchlabDevnetPrepareHandler(req, res) {
       initialBuyIncluded: false,
       programId: programId.toBase58(),
       globalConfig: configId.toBase58(),
-      platformId.toBase58(),
+      platformId: platformId.toBase58(),
       generatedAt: new Date().toISOString()
     });
   } catch (error) {
