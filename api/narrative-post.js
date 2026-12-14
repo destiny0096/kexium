@@ -1,3 +1,4 @@
+import { getJ7FeedPosts } from "./j7-feed.js";
 const cache = new Map();
 const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -359,6 +360,52 @@ export default async function narrativePostHandler(req, res) {
   ]);
   const { handle, postId } = mergeOfficialXIdentity(requestedHandle, requestedPostId, metadataIdentity);
   if (!HANDLE_RE.test(handle)) return res.status(200).json({ found: false });
+
+  // Prefer the authenticated J7Tracker live feed when it already contains
+  // the token's verified official-account post. Keep the existing X lookup
+  // providers as a fallback when the account is not in the J7 feed.
+  const liveTweets = getJ7FeedPosts(handle);
+  const liveBest = postId
+    ? liveTweets.find(tweet => String(tweet.id) === postId)
+    : selectOriginalLaunchPost(liveTweets, { mint, symbol, name, narrative });
+  if (liveBest) {
+    const liveId = String(liveBest.id);
+    const engagementMissing = !liveBest.engagement ||
+      Object.values(liveBest.engagement).every(value => value === null || value === undefined || value === "");
+    const mediaMissing = !liveBest.image && !liveBest.video;
+    let mediaFallback = {};
+    if (engagementMissing || mediaMissing) {
+      const resolved = await fetchTweetMedia(liveId, handle);
+      if (resolved.found && (!resolved.author || resolved.author.replace(/^@/, "").toLowerCase() === handle.toLowerCase())) {
+        mediaFallback = resolved;
+      }
+    }
+    const metric = key => liveBest.engagement?.[key] ?? mediaFallback.engagement?.[key] ?? null;
+    const liveValue = {
+      found: true,
+      url: "https://x.com/" + handle + "/status/" + liveId,
+      author: mediaFallback.author || "@" + handle,
+      published: liveBest.published || mediaFallback.published || "",
+      engagement: {
+        likes: metric("likes"),
+        reposts: metric("reposts"),
+        replies: metric("replies"),
+        quotes: metric("quotes"),
+        views: metric("views")
+      },
+      engagementUpdatedAt: new Date().toISOString(),
+      image: liveBest.image || mediaFallback.image || "",
+      video: liveBest.video || mediaFallback.video || "",
+      text: liveBest.text || mediaFallback.text || "",
+      source: "j7tracker"
+    };
+    cache.set(mint + ":" + handle.toLowerCase() + ":" + (postId || "latest"), {
+      value: liveValue,
+      expiresAt: Date.now() + 60 * 1000
+    });
+    return res.status(200).json(liveValue);
+  }
+
   const key = mint + ":" + handle.toLowerCase() + ":" + (postId || "latest");
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) return res.status(200).json(cached.value);
