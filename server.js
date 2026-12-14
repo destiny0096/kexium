@@ -1,4 +1,6 @@
 import express from "express";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 import { io as createSocket } from "socket.io-client";
 import { neon } from "@neondatabase/serverless";
 import newLaunchesHandler from "./api/new-launches.js";
@@ -482,8 +484,13 @@ function startShrineStreams() {
 // Helius webhook auto-registration is disabled. Shrine streams provide
 // launch and migration events without consuming the exhausted Helius quota.
 
-// Serve the existing HTML application without changing its UI or trading code.
-app.use(express.static(process.cwd(), { extensions: ["html"] }));
+// Resolve static files relative to this server file, not the process working directory.
+// This keeps standalone pages such as Create Token available on Render deployments.
+const appRoot = path.dirname(fileURLToPath(import.meta.url));
+app.get("/create-token.html", (_req, res) => {
+  res.sendFile(path.join(appRoot, "create-token.html"));
+});
+app.use(express.static(appRoot, { extensions: ["html"] }));
 
 const port = Number(process.env.PORT) || 3000;
 app.listen(port, "0.0.0.0", () => {
