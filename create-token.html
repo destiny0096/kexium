@@ -106,7 +106,7 @@ a{color:inherit;text-decoration:none}
         <h2 class="create-title" id="create-token-title">Create your token.</h2>
         <p class="create-subtitle">Bring your idea on-chain. Set up your token identity, shape your launch and preview how it will appear across KEXIUM.</p>
       </div>
-      <span class="create-network">DEVNET SETUP NEXT</span>
+      <span class="create-network">SOLANA DEVNET · TEST MODE</span>
     </div>
     <div class="create-layout">
       <form class="create-form-card" id="kexium-create-form">
@@ -140,11 +140,19 @@ a{color:inherit;text-decoration:none}
             <div class="create-field"><label for="create-token-target">GRADUATION TARGET</label><input id="create-token-target" value="Defined by LaunchLab" disabled></div>
           </div>
         </div>
-        <div class="create-review">
+        <div class="create-review" style="display:block">
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px">
+            <button id="devnet-connect-wallet" type="button" style="border:1px solid #9870db;border-radius:9px;background:#2b1c43;color:#f2eaff;padding:10px 14px;font-size:10px;font-weight:900">Connect Phantom wallet</button>
+            <button id="devnet-check-config" type="button" style="border:1px solid #51406d;border-radius:9px;background:#171323;color:#d6c7f3;padding:10px 14px;font-size:10px;font-weight:900">Check Raydium Devnet</button>
+          </div>
+          <div id="devnet-status" class="create-notice show" role="status" aria-live="polite">Devnet preparation: connect a wallet set to Solana Devnet, then check the live Raydium LaunchLab configuration. No transactions are enabled.</div>
+          <div class="create-divider"></div>
+          <div class="create-review">
           <div class="create-review-copy"><strong>Ready to review your launch?</strong><small>This is the interface preview. Wallet connection, live fee quotes and Raydium Devnet transactions are the next integration step.</small></div>
           <button id="create-review-button" type="submit">Review token details ↗</button>
         </div>
         <div class="create-notice" id="create-token-notice" role="status" aria-live="polite"></div>
+          </div>
       </form>
       <aside class="create-preview-card" aria-label="Live token preview">
         <div class="create-preview-top"><strong>LIVE TOKEN PREVIEW</strong><span>YOUR BRAND</span></div>
@@ -206,6 +214,37 @@ a{color:inherit;text-decoration:none}
   notice.classList.add('show');
  });
  update();
+})();
+
+
+/* Devnet-only wallet identity and read-only Raydium config check. No signing or sending. */
+(()=> {
+ const status=document.getElementById('devnet-status');
+ const connect=document.getElementById('devnet-connect-wallet');
+ const check=document.getElementById('devnet-check-config');
+ if(!status||!connect||!check)return;
+ let walletAddress=null;
+ connect.addEventListener('click',async()=>{
+  try{
+   const provider=window.solana;
+   if(!provider?.isPhantom){status.textContent='Phantom was not detected. Install/open Phantom, switch its network to Solana Devnet, then try again.';return}
+   const result=await provider.connect();
+   walletAddress=result?.publicKey?.toString()||provider.publicKey?.toString()||null;
+   if(!walletAddress)throw new Error('Wallet did not return a public address.');
+   status.textContent='Wallet connected: '+walletAddress+'. Confirm Phantom is set to Solana Devnet. KEXIUM has not requested a signature or transaction approval.';
+   connect.textContent='Wallet connected ✓';
+  }catch(error){status.textContent='Wallet connection was cancelled or failed: '+(error?.message||'Unknown error');}
+ });
+ check.addEventListener('click',async()=>{
+  check.disabled=true;status.textContent='Checking Raydium LaunchLab Devnet configuration…';
+  try{
+   const response=await fetch('/api/launchlab-devnet',{headers:{accept:'application/json'},cache:'no-store'});
+   const data=await response.json();
+   if(!response.ok||!data.ok)throw new Error(data.error||'Devnet configuration check failed');
+   status.textContent='Raydium LaunchLab Devnet config verified. Program: '+data.programId+' · Global config: '+data.globalConfig+' · Quote mint: '+data.quoteMint+'. Trading fee rate: '+data.tradeFeeRate+'. Transactions remain disabled.';
+  }catch(error){status.textContent='Devnet config check could not complete: '+(error?.message||'Unknown error')+'. No transaction was sent.';}
+  finally{check.disabled=false;}
+ });
 })();
 
 </script>
