@@ -13,7 +13,6 @@ import {
 
 const DEVNET_RPC = "https://api.devnet.solana.com";
 const WSOL_MINT = new PublicKey("So11111111111111111111111111111111111111112");
-const PLATFORM_ID = new PublicKey("4Bu96XjU84XjPDSpveTVf6LYGCkfW5FK7SNkREWcEfV4");
 const connection = new Connection(DEVNET_RPC, "confirmed");
 const attempts = new Map();
 const LIMIT = 3;
@@ -80,9 +79,13 @@ export default async function launchlabDevnetPrepareHandler(req, res) {
 
     const programId = DEVNET_PROGRAM_ID.LAUNCHPAD_PROGRAM;
     const configId = getPdaLaunchpadConfigId(programId, WSOL_MINT, 0, 0).publicKey;
+    const [platformId] = PublicKey.findProgramAddressSync(
+      [Buffer.from("platform_config"), wallet.toBuffer()],
+      programId
+    );
     const [configAccount, platformAccount, balance] = await Promise.all([
       connection.getAccountInfo(configId, "confirmed"),
-      connection.getAccountInfo(PLATFORM_ID, "confirmed"),
+      connection.getAccountInfo(platformId, "confirmed"),
       connection.getBalance(wallet, "confirmed")
     ]);
 
@@ -94,9 +97,12 @@ export default async function launchlabDevnetPrepareHandler(req, res) {
       return res.status(503).json({ ok: false, error: "The verified Devnet GlobalConfig does not use wrapped SOL. No transaction was prepared." });
     }
     if (!platformAccount || !platformAccount.owner.equals(programId)) {
-      return res.status(503).json({ ok: false, error: "Raydium's default LaunchLab platform configuration was not found on Devnet. No transaction was prepared." });
+      return res.status(409).json({ ok: false, error: "This wallet's KEXIUM Devnet PlatformConfig has not been created yet. Complete the separate KEXIUM Platform Setup step first. No launch transaction was prepared." });
     }
-    PlatformConfig.decode(platformAccount.data);
+    const platformInfo = PlatformConfig.decode(platformAccount.data);
+    if (!platformInfo.platformClaimFeeWallet.equals(wallet)) {
+      return res.status(409).json({ ok: false, error: "The existing PlatformConfig fee wallet does not match this connected wallet. Stop and review the platform ownership settings." });
+    }
     if (balance <= 0) {
       return res.status(400).json({ ok: false, error: "This wallet has no Devnet SOL for network fees and account rent." });
     }
@@ -123,7 +129,7 @@ export default async function launchlabDevnetPrepareHandler(req, res) {
     mintPair = Keypair.generate();
     const prepared = await raydium.launchpad.createLaunchpad({
       programId,
-      platformId: PLATFORM_ID,
+      platformId,
       mintA: mintPair.publicKey,
       decimals: 6,
       name,
@@ -173,7 +179,7 @@ export default async function launchlabDevnetPrepareHandler(req, res) {
       initialBuyIncluded: false,
       programId: programId.toBase58(),
       globalConfig: configId.toBase58(),
-      platformId: PLATFORM_ID.toBase58(),
+      platformId.toBase58(),
       generatedAt: new Date().toISOString()
     });
   } catch (error) {
