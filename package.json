@@ -10,7 +10,7 @@
     "@neondatabase/serverless": "^1.0.2",
     "express": "^5.1.0",
     "socket.io-client": "^4.8.1",
-    "@raydium-io/raydium-sdk-v2": "0.2.64-alpha",
+    "@raydium-io/raydium-sdk-v2": "0.2.88-alpha",
     "@solana/web3.js": "^1.98.4"
   }
 }
