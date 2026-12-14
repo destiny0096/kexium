@@ -5,6 +5,7 @@ import newLaunchesHandler from "./api/new-launches.js";
 import tokenLifecycleHandler from "./api/token-lifecycle.js";
 import setupHeliusWebhookHandler from "./api/setup-helius-webhook.js";
 import narrativePostHandler from "./api/narrative-post.js";
+import { startJ7Feed, getJ7FeedStatus } from "./api/j7-feed.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -15,6 +16,7 @@ app.all("/api/new-launches", (req, res) => newLaunchesHandler(req, res));
 app.all("/api/token-lifecycle", (req, res) => tokenLifecycleHandler(req, res));
 app.all("/api/setup-helius-webhook", (req, res) => setupHeliusWebhookHandler(req, res));
 app.all("/api/narrative-post", (req, res) => narrativePostHandler(req, res));
+app.get("/api/j7-feed-status", (_req, res) => res.setHeader("Cache-Control", "no-store").status(200).json(getJ7FeedStatus()));
 
 // Proxy X-hosted post images through KEXIUM so mobile browsers do not lose
 // the media to cross-site CDN delivery or transient hotlink failures.
@@ -482,4 +484,5 @@ const port = Number(process.env.PORT) || 3000;
 app.listen(port, "0.0.0.0", () => {
   console.log(`KEXIUM server listening on port ${port}`);
   startShrineStreams();
+  startJ7Feed();
 });
