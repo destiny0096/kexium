@@ -75,12 +75,12 @@ async function saveRefreshToken(token) {
     SET encrypted_secret = EXCLUDED.encrypted_secret, updated_at = NOW()`;
 }
 
-function getCookieValue(headers, name) {
+function getRefreshCookie(headers) {
   const values = typeof headers.getSetCookie === "function"
     ? headers.getSetCookie()
     : [headers.get("set-cookie") || ""];
   for (const cookie of values) {
-    const match = String(cookie).match(new RegExp("(?:^|,\\s*)" + name.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\$&") + "=([^;,\\s]+)"));
+    const match = String(cookie).match(/(?:^|,\\s*)__Host-j7_rt=([^;,\\s]+)/);
     if (match) return match[1];
   }
   return "";
@@ -110,7 +110,7 @@ async function refreshSession() {
       throw new Error("J7Tracker refresh returned HTTP " + response.status + (body ? ": " + body.slice(0, 180) : ""));
     }
     const payload = await response.json();
-    const nextRefreshToken = getCookieValue(response.headers, "__Host-j7_rt");
+    const nextRefreshToken = getRefreshCookie(response.headers);
     if (!payload?.success || !payload?.token || !nextRefreshToken) {
       throw new Error("J7Tracker refresh response did not include a JWT and rotated refresh cookie");
     }
@@ -158,7 +158,7 @@ function normalizePost(raw, eventPlatform = "x") {
   const candidates = nestedObjects(raw);
   const item = candidates.find(value => {
     const id = value.id ?? value.postId ?? value.post_id ?? value.tweetId ?? value.tweet_id ?? value.statusId ?? value.status_id;
-    const text = value.text ?? value.full_text ?? value.content ?? value.message;
+    const text = value.text ?? value.full_text ?? value.content ?? value.message ?? value.raw_text?.text;
     return id != null && typeof text === "string" && text.trim();
   });
   if (!item) return null;
