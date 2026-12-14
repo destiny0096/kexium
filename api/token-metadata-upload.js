@@ -2,6 +2,9 @@ const PINATA_UPLOAD_URL = "https://uploads.pinata.cloud/v3/files";
 const GATEWAY = "https://gateway.pinata.cloud/ipfs/";
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const uploadAttempts = new Map();
+const UPLOAD_LIMIT = 10;
+const UPLOAD_WINDOW_MS = 60 * 60 * 1000;
 
 function cleanText(value, max) {
   return String(value ?? "").trim().slice(0, max);
@@ -31,6 +34,20 @@ async function uploadPublicFile(jwt, file, name) {
 export default async function tokenMetadataUploadHandler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "Method not allowed" });
+
+  const now = Date.now();
+  const clientKey = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 100);
+  const prior = uploadAttempts.get(clientKey);
+  if (!prior || now - prior.startedAt >= UPLOAD_WINDOW_MS) {
+    uploadAttempts.set(clientKey, { startedAt: now, count: 1 });
+  } else if (prior.count >= UPLOAD_LIMIT) {
+    return res.status(429).json({ ok: false, error: "KEXIUM token metadata upload limit reached for this connection. Try again later." });
+  } else {
+    prior.count += 1;
+  }
+  if (uploadAttempts.size > 10000) {
+    for (const [key, value] of uploadAttempts) if (now - value.startedAt >= UPLOAD_WINDOW_MS) uploadAttempts.delete(key);
+  }
 
   const jwt = process.env.PINATA_JWT;
   if (!jwt) {
