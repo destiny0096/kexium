@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#090711">
+<meta name="description" content="Create and configure your token launch on KEXIUM.">
+<title>Create Token — KEXIUM Launchpad</title>
+<style>
+:root{color-scheme:dark;--bg:#090711;--text:#f5f0ff;--muted:#9b93ad}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 15% 0%,rgba(105,62,170,.2),transparent 42%),#090711;color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:inherit;text-decoration:none}
+.create-page{width:min(1160px,100%);margin:0 auto;padding:0 22px 56px}
+.create-page-header{position:sticky;top:0;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 -22px 28px;padding:15px 22px;border-bottom:1px solid #292039;background:#0b0914ed;backdrop-filter:blur(16px)}
+.create-page-brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:900;letter-spacing:.12em}
+.create-page-brand span{color:#b18aff;font-size:22px}
+.create-back{padding:9px 13px;border:1px solid #4b376b;border-radius:9px;background:#191327;color:#dfd0ff;font-size:11px;font-weight:800}
+/* KEXIUM Create Token — polished purple launchpad UI */
+#create-token{padding:0;overflow:hidden;border-color:#3b2b5e;background:radial-gradient(ellipse at 12% 0%,rgba(124,78,214,.18),transparent 43%),linear-gradient(145deg,#100d1d,#0a0d17 58%)}
+.create-shell{padding:clamp(15px,2.4vw,28px)}
+.create-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:22px}
+.create-eyebrow{display:flex;align-items:center;gap:8px;color:#c5aaff;font-size:9px;font-weight:900;letter-spacing:.16em}
+.create-eyebrow i{width:7px;height:7px;border-radius:50%;background:#a78bfa;box-shadow:0 0 12px #a78bfa}
+.create-title{margin:8px 0 5px;font-size:clamp(23px,3vw,34px);line-height:1.1;letter-spacing:-.04em}
+.create-subtitle{max-width:590px;margin:0;color:#9b9ab2;font-size:12px;line-height:1.65}
+.create-network{flex:none;padding:8px 11px;border:1px solid #57417d;border-radius:999px;background:#211733;color:#d9c8ff;font-size:9px;font-weight:900;letter-spacing:.08em}
+.create-layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(260px,.8fr);gap:15px;align-items:start}
+.create-form-card,.create-preview-card{min-width:0;border:1px solid #302644;border-radius:15px;background:linear-gradient(155deg,rgba(25,20,40,.96),rgba(12,15,27,.98));box-shadow:0 14px 45px #03020a45}
+.create-form-card{padding:clamp(13px,2vw,21px)}
+.create-step-head{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+.create-step-num{width:29px;height:29px;display:grid;place-items:center;border:1px solid #694aa0;border-radius:9px;background:#2a1c45;color:#d9c7ff;font-size:11px;font-weight:900}
+.create-step-head strong{display:block;font-size:12px;letter-spacing:.03em}
+.create-step-head small{display:block;margin-top:3px;color:#89849f;font-size:9px}
+.create-upload{display:flex;align-items:center;gap:13px;padding:13px;border:1px dashed #6b4d94;border-radius:12px;background:linear-gradient(120deg,#211833,#151323);cursor:pointer;transition:.2s}
+.create-upload:hover{border-color:#b99aff;background:#281c40}
+.create-upload-art{width:57px;height:57px;flex:none;display:grid;place-items:center;border:1px solid #60468b;border-radius:13px;background:linear-gradient(145deg,#4c2b7c,#241a3d);color:#e5d8ff;font-size:25px;overflow:hidden}
+.create-upload-art img{width:100%;height:100%;object-fit:cover}
+.create-upload strong{display:block;font-size:11px}
+.create-upload small{display:block;margin-top:4px;color:#9b93ad;font-size:9px;line-height:1.5}
+.create-upload input{display:none}
+.create-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.create-field{display:grid;gap:6px;min-width:0}
+.create-field.full{grid-column:1/-1}
+.create-field label{color:#c2b8d7;font-size:9px;font-weight:800;letter-spacing:.08em}
+.create-field input,.create-field textarea,.create-field select{width:100%;min-width:0;border:1px solid #38304b;border-radius:9px;background:#0b0e19;color:#f4efff;padding:11px 12px;font:inherit;font-size:12px;outline:none;transition:border-color .18s,box-shadow .18s}
+.create-field textarea{min-height:82px;resize:vertical;line-height:1.55}
+.create-field input:focus,.create-field textarea:focus,.create-field select:focus{border-color:#9870db;box-shadow:0 0 0 3px #8b5cf626}
+.create-field input::placeholder,.create-field textarea::placeholder{color:#656178}
+.create-field .hint{color:#77728b;font-size:9px;line-height:1.45}
+.create-divider{height:1px;margin:20px 0;background:linear-gradient(90deg,#49345f,transparent)}
+.create-mode-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 14px}
+.create-mode{padding:11px;border:1px solid #39304c;border-radius:10px;background:#11101d;color:#c4bbd5;text-align:left;cursor:pointer}
+.create-mode.active{border-color:#946bda;background:linear-gradient(135deg,#30204a,#1b1529);box-shadow:inset 0 0 0 1px #946bda33}
+.create-mode strong{display:block;font-size:10px}
+.create-mode small{display:block;margin-top:4px;color:#8c849e;font-size:9px}
+.create-advanced[hidden]{display:none}
+.create-review{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:17px;padding:13px;border:1px solid #40305b;border-radius:11px;background:linear-gradient(110deg,#211633,#151323)}
+.create-review-copy strong{display:block;font-size:11px}
+.create-review-copy small{display:block;margin-top:4px;color:#a49ab8;font-size:9px;line-height:1.5}
+.create-review button{flex:none;border:1px solid #a17be9;border-radius:9px;background:linear-gradient(110deg,#8d55e8,#6334b8);padding:11px 15px;color:white;font-size:10px;font-weight:900;box-shadow:0 7px 22px #6c36c955}
+.create-review button:disabled{opacity:.55;cursor:not-allowed}
+.create-notice{display:none;margin-top:12px;padding:11px 12px;border:1px solid #51406d;border-radius:9px;background:#1a1428;color:#d6c7f3;font-size:10px;line-height:1.55}
+.create-notice.show{display:block}
+.create-preview-card{position:sticky;top:82px;padding:15px}
+.create-preview-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px}
+.create-preview-top strong{font-size:10px;letter-spacing:.1em}
+.create-preview-top span{color:#9b8ab9;font-size:8px;font-weight:900;letter-spacing:.1em}
+.create-token-art{height:145px;display:grid;place-items:center;overflow:hidden;border:1px solid #4c376b;border-radius:12px;background:radial-gradient(circle at 50% 40%,#65449b 0,#30204d 38%,#151325 75%);color:#e7d9ff;font-size:43px}
+.create-token-art img{width:100%;height:100%;object-fit:cover}
+.create-preview-name{margin:13px 0 2px;font-size:18px;font-weight:900;overflow-wrap:anywhere}
+.create-preview-symbol{color:#b69adf;font-size:10px;font-weight:800;letter-spacing:.08em}
+.create-preview-description{min-height:45px;margin:10px 0 14px;color:#9d97ad;font-size:10px;line-height:1.6;overflow-wrap:anywhere}
+.create-preview-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.create-preview-stat{padding:10px;border:1px solid #30283f;border-radius:9px;background:#100f1b}
+.create-preview-stat small{display:block;color:#827b94;font-size:8px;letter-spacing:.08em}
+.create-preview-stat b{display:block;margin-top:5px;color:#e8ddfa;font-size:11px}
+.create-preview-brand{display:flex;align-items:center;gap:8px;margin-top:13px;padding-top:12px;border-top:1px solid #30283f;color:#a89abf;font-size:9px}
+.create-preview-brand i{width:19px;height:19px;display:grid;place-items:center;border-radius:6px;background:#3a245c;color:#d8c5ff;font-style:normal}
+.create-footnote{margin:13px 2px 0;color:#716a83;font-size:8px;line-height:1.6}
+@media(max-width:850px){.create-layout{grid-template-columns:1fr}.create-preview-card{position:static;display:grid;grid-template-columns:125px minmax(0,1fr);column-gap:13px;align-items:start}.create-preview-top{grid-column:1/-1}.create-token-art{grid-row:2/6;height:125px}.create-preview-name{margin-top:3px}.create-preview-description{min-height:0;margin:6px 0 9px}.create-preview-stats{grid-column:1/-1;margin-top:10px}.create-preview-brand{grid-column:1/-1}}
+@media(max-width:520px){.create-hero{display:block}.create-network{display:inline-flex;margin-top:13px}.create-fields{grid-template-columns:1fr}.create-field.full{grid-column:auto}.create-review{align-items:stretch;flex-direction:column}.create-review button{width:100%}.create-preview-card{grid-template-columns:94px minmax(0,1fr);padding:12px}.create-token-art{height:94px}.create-preview-stats{gap:6px}.create-preview-stat{padding:8px}}
+
+
+#create-token{border:0;border-radius:0;background:transparent;overflow:visible}
+.create-shell{padding:0}
+.create-layout{grid-template-columns:minmax(0,1.35fr) minmax(280px,.75fr);gap:20px}
+.create-form-card,.create-preview-card{box-shadow:0 18px 55px #0005}
+.create-preview-card{top:88px}
+@media(max-width:850px){.create-page{padding:0 15px 42px}.create-page-header{margin:0 -15px 22px;padding:13px 15px}.create-layout{grid-template-columns:1fr;gap:14px}.create-preview-card{position:static}}
+@media(max-width:520px){.create-page{padding:0 12px 36px}.create-page-header{margin:0 -12px 19px;padding:12px}.create-page-brand{font-size:14px}.create-back{padding:8px 10px}.create-hero{margin-bottom:16px}.create-title{font-size:30px}.create-subtitle{font-size:12px}.create-form-card{padding:15px}.create-upload{align-items:center}.create-preview-card{display:block}.create-token-art{height:150px}.create-preview-top{grid-column:auto}.create-preview-name{margin-top:12px}.create-preview-stats{grid-column:auto}.create-preview-brand{grid-column:auto}}
+</style>
+</head>
+<body>
+<main class="create-page">
+<header class="create-page-header">
+<a class="create-page-brand" href="index.html"><span>✦</span> KEXIUM <small style="font-size:9px;color:#a99abd;letter-spacing:.12em">LAUNCHPAD</small></a>
+<a class="create-back" href="index.html">← BACK TO DASHBOARD</a>
+</header>
+<section class="panel" id="create-token" aria-labelledby="create-token-title">
+  <div class="create-shell">
+    <div class="create-hero">
+      <div>
+        <div class="create-eyebrow"><i></i> KEXIUM LAUNCHPAD</div>
+        <h2 class="create-title" id="create-token-title">Create your token.</h2>
+        <p class="create-subtitle">Bring your idea on-chain. Set up your token identity, shape your launch and preview how it will appear across KEXIUM.</p>
+      </div>
+      <span class="create-network">DEVNET SETUP NEXT</span>
+    </div>
+    <div class="create-layout">
+      <form class="create-form-card" id="kexium-create-form">
+        <div class="create-step-head"><span class="create-step-num">01</span><div><strong>Token identity</strong><small>Give your project its name and personality.</small></div></div>
+        <label class="create-upload" for="create-token-image">
+          <span class="create-upload-art" id="create-upload-art">✦</span>
+          <span><strong>Upload token logo</strong><small>Square image recommended · PNG, JPG or WEBP · Max 5 MB</small></span>
+          <input id="create-token-image" type="file" accept="image/png,image/jpeg,image/webp">
+        </label>
+        <div class="create-fields">
+          <div class="create-field"><label for="create-token-name">TOKEN NAME</label><input id="create-token-name" name="name" maxlength="32" placeholder="e.g. Kexium Labs" autocomplete="off"></div>
+          <div class="create-field"><label for="create-token-symbol">TOKEN SYMBOL</label><input id="create-token-symbol" name="symbol" maxlength="10" placeholder="e.g. KEX" autocomplete="off"></div>
+          <div class="create-field full"><label for="create-token-description">PROJECT DESCRIPTION</label><textarea id="create-token-description" name="description" maxlength="500" placeholder="Tell the community what your token is about..."></textarea><span class="hint">Up to 500 characters. Keep it clear and authentic.</span></div>
+          <div class="create-field"><label for="create-token-website">WEBSITE (OPTIONAL)</label><input id="create-token-website" type="url" placeholder="https://yourproject.com"></div>
+          <div class="create-field"><label for="create-token-x">X / TWITTER (OPTIONAL)</label><input id="create-token-x" type="url" placeholder="https://x.com/yourproject"></div>
+          <div class="create-field full"><label for="create-token-telegram">TELEGRAM (OPTIONAL)</label><input id="create-token-telegram" type="url" placeholder="https://t.me/yourcommunity"></div>
+        </div>
+        <div class="create-divider"></div>
+        <div class="create-step-head"><span class="create-step-num">02</span><div><strong>Launch configuration</strong><small>Choose how much control you want over setup.</small></div></div>
+        <div class="create-mode-row" role="group" aria-label="Launch setup mode">
+          <button class="create-mode active" type="button" data-create-mode="quick"><strong>✦ Quick launch</strong><small>Recommended defaults for a simple launch.</small></button>
+          <button class="create-mode" type="button" data-create-mode="advanced"><strong>⚙ Advanced</strong><small>Review supported launch parameters.</small></button>
+        </div>
+        <div class="create-fields">
+          <div class="create-field"><label for="create-token-supply">TOTAL SUPPLY</label><input id="create-token-supply" inputmode="numeric" value="1000000000" placeholder="1,000,000,000"></div>
+          <div class="create-field"><label for="create-token-buy">INITIAL BUY (OPTIONAL)</label><input id="create-token-buy" inputmode="decimal" value="0" placeholder="0 SOL"></div>
+        </div>
+        <div class="create-advanced" id="create-advanced-fields" hidden>
+          <div class="create-fields">
+            <div class="create-field"><label for="create-token-allocation">CURVE ALLOCATION</label><input id="create-token-allocation" value="To be set from LaunchLab config" disabled><span class="hint">We will expose only parameters supported by the selected Raydium configuration.</span></div>
+            <div class="create-field"><label for="create-token-target">GRADUATION TARGET</label><input id="create-token-target" value="Defined by LaunchLab" disabled></div>
+          </div>
+        </div>
+        <div class="create-review">
+          <div class="create-review-copy"><strong>Ready to review your launch?</strong><small>This is the interface preview. Wallet connection, live fee quotes and Raydium Devnet transactions are the next integration step.</small></div>
+          <button id="create-review-button" type="submit">Review token details ↗</button>
+        </div>
+        <div class="create-notice" id="create-token-notice" role="status" aria-live="polite"></div>
+      </form>
+      <aside class="create-preview-card" aria-label="Live token preview">
+        <div class="create-preview-top"><strong>LIVE TOKEN PREVIEW</strong><span>YOUR BRAND</span></div>
+        <div class="create-token-art" id="create-preview-art">✦</div>
+        <div>
+          <div class="create-preview-name" id="create-preview-name">Your token name</div>
+          <div class="create-preview-symbol" id="create-preview-symbol">$TICKER</div>
+          <p class="create-preview-description" id="create-preview-description">Your project description will appear here as you fill in the form.</p>
+        </div>
+        <div class="create-preview-stats">
+          <div class="create-preview-stat"><small>TOTAL SUPPLY</small><b id="create-preview-supply">1,000,000,000</b></div>
+          <div class="create-preview-stat"><small>INITIAL BUY</small><b id="create-preview-buy">0 SOL</b></div>
+        </div>
+        <div class="create-preview-brand"><i>✦</i> Created through KEXIUM · Solana</div>
+        <p class="create-footnote">Preview only. Token creation is not enabled yet. No transaction will be submitted until Devnet integration is complete and you approve it in your wallet.</p>
+      </aside>
+    </div>
+  </div>
+</section>
+</main>
+<script>
+/* KEXIUM Create Token interface preview — no blockchain transactions */
+(()=>{
+ const form=document.getElementById('kexium-create-form');
+ if(!form)return;
+ const byId=id=>document.getElementById(id);
+ const fields={name:byId('create-token-name'),symbol:byId('create-token-symbol'),description:byId('create-token-description'),supply:byId('create-token-supply'),buy:byId('create-token-buy')};
+ const preview={name:byId('create-preview-name'),symbol:byId('create-preview-symbol'),description:byId('create-preview-description'),supply:byId('create-preview-supply'),buy:byId('create-preview-buy')};
+ const notice=byId('create-token-notice');
+ const formatSupply=value=>{const n=Number(String(value).replace(/,/g,''));return Number.isFinite(n)&&n>0?n.toLocaleString('en-US'):value||'—'};
+ const update=()=>{
+  preview.name.textContent=fields.name.value.trim()||'Your token name';
+  preview.symbol.textContent=fields.symbol.value.trim()?'$'+fields.symbol.value.trim().toUpperCase():'$TICKER';
+  preview.description.textContent=fields.description.value.trim()||'Your project description will appear here as you fill in the form.';
+  preview.supply.textContent=formatSupply(fields.supply.value);
+  preview.buy.textContent=(fields.buy.value||'0')+' SOL';
+ };
+ Object.values(fields).forEach(field=>field.addEventListener('input',update));
+ document.querySelectorAll('[data-create-mode]').forEach(button=>button.addEventListener('click',()=>{
+  document.querySelectorAll('[data-create-mode]').forEach(item=>item.classList.toggle('active',item===button));
+  byId('create-advanced-fields').hidden=button.dataset.createMode!=='advanced';
+ }));
+ byId('create-token-image').addEventListener('change',event=>{
+  const file=event.target.files&&event.target.files[0];if(!file)return;
+  if(file.size>5*1024*1024){notice.textContent='That image is larger than 5 MB. Please choose a smaller logo.';notice.classList.add('show');event.target.value='';return}
+  const reader=new FileReader();reader.onload=()=>{
+   const url=reader.result;
+   byId('create-upload-art').innerHTML='<img alt="Selected token logo" src="'+url+'">';
+   byId('create-preview-art').innerHTML='<img alt="Token logo preview" src="'+url+'">';
+  };reader.readAsDataURL(file);
+ });
+ form.addEventListener('submit',event=>{
+  event.preventDefault();
+  if(!fields.name.value.trim()||!fields.symbol.value.trim()){
+   notice.textContent='Add a token name and symbol to review your details.';
+  }else{
+   notice.textContent='Your token details are ready for review. The next development step is connecting a Devnet wallet and obtaining the current Raydium LaunchLab configuration. No token has been created and no SOL has been spent.';
+  }
+  notice.classList.add('show');
+ });
+ update();
+})();
+
+</script>
+</body>
+</html>
