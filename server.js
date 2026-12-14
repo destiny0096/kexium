@@ -10,6 +10,7 @@ import narrativePostHandler from "./api/narrative-post.js";
 import launchlabDevnetHandler from "./api/launchlab-devnet.js";
 import launchlabDevnetPrepareHandler from "./api/launchlab-devnet-prepare.js";
 import tokenMetadataUploadHandler from "./api/token-metadata-upload.js";
+import latestTokenMetadataHandler from "./api/token-metadata-latest.js";
 import { startJ7Feed, getJ7FeedStatus } from "./api/j7-feed.js";
 
 const app = express();
@@ -25,6 +26,7 @@ app.all("/api/narrative-post", (req, res) => narrativePostHandler(req, res));
 app.all("/api/launchlab-devnet", (req, res) => launchlabDevnetHandler(req, res));
 app.all("/api/launchlab-devnet-prepare", (req, res) => launchlabDevnetPrepareHandler(req, res));
 app.all("/api/token-metadata-upload", (req, res) => tokenMetadataUploadHandler(req, res));
+app.all("/api/token-metadata-latest", (req, res) => latestTokenMetadataHandler(req, res));
 app.get("/api/j7-feed-status", (_req, res) => res.setHeader("Cache-Control", "no-store").status(200).json(getJ7FeedStatus()));
 
 // Proxy X-hosted post images through KEXIUM so mobile browsers do not lose
