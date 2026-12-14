@@ -5,6 +5,7 @@ import newLaunchesHandler from "./api/new-launches.js";
 import tokenLifecycleHandler from "./api/token-lifecycle.js";
 import setupHeliusWebhookHandler from "./api/setup-helius-webhook.js";
 import narrativePostHandler from "./api/narrative-post.js";
+import launchlabDevnetHandler from "./api/launchlab-devnet.js";
 import { startJ7Feed, getJ7FeedStatus } from "./api/j7-feed.js";
 
 const app = express();
@@ -16,6 +17,7 @@ app.all("/api/new-launches", (req, res) => newLaunchesHandler(req, res));
 app.all("/api/token-lifecycle", (req, res) => tokenLifecycleHandler(req, res));
 app.all("/api/setup-helius-webhook", (req, res) => setupHeliusWebhookHandler(req, res));
 app.all("/api/narrative-post", (req, res) => narrativePostHandler(req, res));
+app.all("/api/launchlab-devnet", (req, res) => launchlabDevnetHandler(req, res));
 app.get("/api/j7-feed-status", (_req, res) => res.setHeader("Cache-Control", "no-store").status(200).json(getJ7FeedStatus()));
 
 // Proxy X-hosted post images through KEXIUM so mobile browsers do not lose
