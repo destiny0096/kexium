@@ -11,6 +11,7 @@ import { startJ7Feed, getJ7FeedStatus } from "./api/j7-feed.js";
 
 const app = express();
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(express.json({ limit: "8mb" }));
 
 // Keep the existing Vercel-style API handlers working behind Express.
