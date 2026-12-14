@@ -80,8 +80,9 @@ function getRefreshCookie(headers) {
     ? headers.getSetCookie()
     : [headers.get("set-cookie") || ""];
   for (const cookie of values) {
-    const match = String(cookie).match(/(?:^|,\\s*)__Host-j7_rt=([^;,\\s]+)/);
-    if (match) return match[1];
+    const marker = "__Host-j7_rt=";
+    const start = String(cookie).indexOf(marker);
+    if (start >= 0) return String(cookie).slice(start + marker.length).split(";")[0].split(",")[0].trim();
   }
   return "";
 }
@@ -166,7 +167,7 @@ function normalizePost(raw, eventPlatform = "x") {
   const id = String(item.id ?? item.postId ?? item.post_id ?? item.tweetId ?? item.tweet_id ?? item.statusId ?? item.status_id);
   const handle = firstString(author.handle, author.username, author.screen_name, author.screenName, item.handle, item.username, item.screen_name)
     .replace(/^@/, "");
-  if (!/^\\d{6,25}$/.test(id) || !/^[A-Za-z0-9_]{1,15}$/.test(handle)) return null;
+  if (!/^[0-9]{6,25}$/.test(id) || !/^[A-Za-z0-9_]{1,15}$/.test(handle)) return null;
   const text = firstString(item.text, item.full_text, item.content, item.message, item.raw_text?.text);
   const media = item.media || item.extended_entities || item.entities || {};
   const mediaItems = [
@@ -191,8 +192,8 @@ function normalizePost(raw, eventPlatform = "x") {
     id, handle, text,
     platform,
     published: firstString(item.created_at, item.createdAt, item.timestamp, item.published_at, item.publishedAt),
-    image: /^https:\\/\\//i.test(image) ? image : "",
-    video: /^https:\\/\\//i.test(video) ? video : "",
+    image: image.startsWith("https://") ? image : "",
+    video: video.startsWith("https://") ? video : "",
     pinned: Boolean(item.pinned || item.is_pinned || item.isPinned),
     engagement: {
       likes: metric(item.likes, item.favorite_count, item.like_count),
