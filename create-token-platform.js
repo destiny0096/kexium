@@ -11,6 +11,12 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
   let prepared = null;
   let busy = false;
   const show = message => { summary.textContent = message; };
+  const errorDetails = error => {
+    const parts = [error?.message || String(error || "Unknown error")];
+    if (error?.code !== undefined) parts.push("Error code: " + error.code);
+    if (error?.data !== undefined) parts.push("Details: " + JSON.stringify(error.data));
+    return parts.join("\\n");
+  };
   const getProvider = () => {
     const provider = window.solana;
     if (!provider?.isPhantom || !provider.publicKey) {
@@ -41,10 +47,10 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
       }
       if (!response.ok || !data.ok) throw new Error(data.error || "Could not prepare KEXIUM's Devnet PlatformConfig.");
       if (data.walletAddress !== walletAddress) throw new Error("The prepared setup is for a different wallet. Nothing was signed or sent.");
-      const transaction = VersionedTransaction.deserialize(
+      stage = "decoding the unsigned setup transaction";\n      const transaction = VersionedTransaction.deserialize(
         Uint8Array.from(atob(data.transaction), char => char.charCodeAt(0))
       );
-      const valid = await connection.isBlockhashValid(transaction.message.recentBlockhash, "confirmed");
+      stage = "checking transaction expiry on Solana Devnet";\n      const valid = await connection.isBlockhashValid(transaction.message.recentBlockhash, "confirmed");
       if (!valid.value) throw new Error("The PlatformConfig setup transaction expired. Prepare it again.");
       prepared = { walletAddress, transaction, data };
       show(
@@ -76,17 +82,17 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
       if (provider.publicKey.toString() !== prepared.walletAddress) {
         throw new Error("The connected Phantom account changed. Prepare the setup again with the original wallet.");
       }
-      const valid = await connection.isBlockhashValid(prepared.transaction.message.recentBlockhash, "confirmed");
+      stage = "checking the prepared transaction on Devnet";\n      const valid = await connection.isBlockhashValid(prepared.transaction.message.recentBlockhash, "confirmed");
       if (!valid.value) throw new Error("The setup transaction expired. Prepare it again; nothing has been sent.");
       show("Waiting for your Phantom approval. Check that Phantom is on Solana Devnet and review the network fee/rent.");
-      const signed = await provider.signTransaction(prepared.transaction);
-      const signature = await connection.sendRawTransaction(signed.serialize(), {
+      stage = "requesting Phantom to sign the transaction";\n      const signed = await provider.signTransaction(prepared.transaction);
+      stage = "submitting the signed transaction to Solana Devnet";\n      const signature = await connection.sendRawTransaction(signed.serialize(), {
         skipPreflight: false,
         preflightCommitment: "confirmed",
         maxRetries: 3
       });
       show("Platform setup transaction submitted. Waiting for Devnet confirmation…\nSignature: " + signature);
-      const confirmation = await connection.confirmTransaction(signature, "confirmed");
+      stage = "waiting for Solana Devnet confirmation";\n      const confirmation = await connection.confirmTransaction(signature, "confirmed");
       if (confirmation.value?.err) throw new Error("The PlatformConfig transaction failed on-chain. Signature: " + signature);
       const platformId = prepared.data.platformId;
       show(
