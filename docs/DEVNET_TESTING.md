@@ -19,9 +19,18 @@ This branch provides a Devnet-only LaunchLab token-creation flow. Mainnet is not
 - A successful metadata upload is not a token launch. The returned metadata URI is used in the LaunchLab initialization transaction.
 - The metadata recovery endpoint selects the newest KEXIUM metadata file in the configured Pinata account. This is only suitable for the current single-owner Devnet test. Before multi-user production, replace this with per-user/per-launch upload IDs and authorization so one user's metadata can never be selected for another user.
 
+## KEXIUM Devnet PlatformConfig
+- Raydium permits one PlatformConfig per platform-admin wallet on a cluster. Its PDA is derived from the LaunchLab program and the admin wallet. The wallet used during this Devnet test becomes the admin and fee-wallet authority for this Devnet configuration.
+- The admin and fee-wallet addresses are the connected Phantom public key. The platform lock-NFT wallet and Token-2022 transfer-fee authority are also set to that wallet. The vesting wallet is the default public key.
+- Devnet test economics are deliberately set to zero: platform trade fee = 0, creator fee = 0, and migration LP split = 0% platform / 0% creator / 100% burn. This avoids collecting fees or allocating migrated LP to the test platform. Do not copy these test economics into a production launch without a separate decision.
+- The configured CPMM account is verified against the Raydium Devnet CPMM program before a setup transaction is prepared. If the expected account is absent or owned by another program, no transaction is returned.
+- The PlatformConfig creation transaction is separate from token creation. The user reviews it in Phantom and must approve it. No server endpoint signs or submits it.
+- Raydium supports rotating the fee wallet and other platform authorities through its admin update path. Record the admin wallet, fee wallet, PlatformConfig PDA, and update procedure in the buyer handover. Do not share wallet secrets.
+
 ## Devnet transaction flow
 1. The browser confirms Phantom is connected and reads the public wallet address.
-2. The server validates the wallet address and public Pinata metadata URL, checks the Devnet GlobalConfig and Raydium platform config, and reads the wallet's Devnet SOL balance.
+2. The user prepares and separately approves the KEXIUM Devnet PlatformConfig transaction if the wallet does not already have one.
+3. The server validates the wallet address and public Pinata metadata URL, checks the Devnet GlobalConfig and wallet-derived KEXIUM PlatformConfig, and reads the wallet's Devnet SOL balance.
 3. The server creates an ephemeral mint keypair in memory, builds the LaunchLab transaction sequence with the pinned Raydium SDK, and partially signs only the mint-keypair signer slots.
 4. The server returns base64 serialized transactions and the mint/pool addresses. The ephemeral mint secret key is never returned or persisted.
 5. The browser deserializes each VersionedTransaction, checks its blockhash, requests the user's Phantom signature, submits it to Solana Devnet, and waits for confirmation before moving to the next transaction.
