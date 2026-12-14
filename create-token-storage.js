@@ -75,7 +75,31 @@
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.ok) throw new Error(result.error || "The image and metadata upload did not complete.");
       uploadedMetadata = result;
-      status.textContent = "Logo and token metadata saved to public IPFS. Metadata URI: " + result.metadataUri + " · Image: " + result.imageUri + ". This is only the permanent metadata step; no token has been created and no SOL has been spent.";
+      status.replaceChildren();
+      const success = document.createElement("span");
+      success.textContent = "✓ Logo and token metadata saved successfully. Your files are stored on IPFS. No token has been created and no SOL has been spent.";
+      status.appendChild(success);
+
+      const details = document.createElement("details");
+      details.className = "ipfs-storage-details";
+      const summary = document.createElement("summary");
+      summary.textContent = "View storage details";
+      details.appendChild(summary);
+
+      const metadataLine = document.createElement("p");
+      metadataLine.className = "ipfs-uri";
+      const metadataLabel = document.createElement("strong");
+      metadataLabel.textContent = "Metadata URI: ";
+      metadataLine.append(metadataLabel, document.createTextNode(result.metadataUri));
+      details.appendChild(metadataLine);
+
+      const imageLine = document.createElement("p");
+      imageLine.className = "ipfs-uri";
+      const imageLabel = document.createElement("strong");
+      imageLabel.textContent = "Image URI: ";
+      imageLine.append(imageLabel, document.createTextNode(result.imageUri));
+      details.appendChild(imageLine);
+      status.appendChild(details);
       status.dataset.metadataUri = result.metadataUri;
       status.dataset.imageUri = result.imageUri;
     } catch (error) {
