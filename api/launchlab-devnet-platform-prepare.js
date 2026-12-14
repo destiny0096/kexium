@@ -83,11 +83,11 @@ export default async function launchlabDevnetPlatformPrepareHandler(req, res) {
       transferFeeExtensionAuth: wallet,
       creatorFeeRate: new BN(0),
       migrateCpLockNftScale: {
-        platformScale: new (await import("bn.js")).default(0),
-        creatorScale: new (await import("bn.js")).default(0),
+        platformScale: new BN(0),
+        creatorScale: new BN(0),
         burnScale: new BN(1000000)
       },
-      feeRate: new (await import("bn.js")).default(0),
+      feeRate: new BN(0),
       name: "KEXIUM",
       web: "https://kexium.onrender.com",
       img: "https://kexium.onrender.com",
