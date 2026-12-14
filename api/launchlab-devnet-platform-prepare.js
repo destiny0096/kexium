@@ -1,4 +1,5 @@
 import { Connection, PublicKey } from "@solana/web3.js";
+import BN from "bn.js";
 import {
   DEVNET_PROGRAM_ID,
   Raydium,
@@ -80,11 +81,11 @@ export default async function launchlabDevnetPlatformPrepareHandler(req, res) {
       platformVestingWallet: PublicKey.default,
       cpConfigId: WSOL_CPMM_CONFIG,
       transferFeeExtensionAuth: wallet,
-      creatorFeeRate: new (await import("bn.js")).default(0),
+      creatorFeeRate: new BN(0),
       migrateCpLockNftScale: {
         platformScale: new (await import("bn.js")).default(0),
         creatorScale: new (await import("bn.js")).default(0),
-        burnScale: new (await import("bn.js")).default(1000000)
+        burnScale: new BN(1000000)
       },
       feeRate: new (await import("bn.js")).default(0),
       name: "KEXIUM",
