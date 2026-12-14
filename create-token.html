@@ -66,6 +66,12 @@ a{color:inherit;text-decoration:none}
 /* Keep long IPFS CIDs and gateway URLs inside the mobile status panel. */
 .create-notice{max-width:100%;min-width:0;overflow-wrap:anywhere;word-break:break-word;white-space:normal;box-sizing:border-box}
 .create-notice a{overflow-wrap:anywhere;word-break:break-all}
+/* Keep technical IPFS identifiers tucked away until a user asks to view them. */
+.create-notice .ipfs-storage-details{margin-top:9px;padding-top:8px;border-top:1px solid #51406d}
+.create-notice .ipfs-storage-details summary{cursor:pointer;color:#c8adff;font-weight:800}
+.create-notice .ipfs-uri{margin:8px 0 0;overflow-wrap:anywhere;word-break:break-word;white-space:normal}
+.create-notice .ipfs-uri strong{color:#cfc1e8}
+
 .create-preview-card{position:sticky;top:82px;padding:15px}
 .create-preview-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px}
 .create-preview-top strong{font-size:10px;letter-spacing:.1em}
