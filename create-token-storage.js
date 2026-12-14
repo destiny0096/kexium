@@ -7,6 +7,10 @@
   const submit = byId("create-review-button");
   const imageInput = byId("create-token-image");
   let uploadedMetadata = null;
+  try {
+    const saved = sessionStorage.getItem("kexium-devnet-token-metadata");
+    if (saved) uploadedMetadata = JSON.parse(saved);
+  } catch { uploadedMetadata = null; }
 
   const readAsDataUrl = file => new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -27,6 +31,10 @@
     event.preventDefault();
     event.stopImmediatePropagation();
     if (submit.disabled) return;
+    if (uploadedMetadata?.metadataUri) {
+      status.textContent = "✓ Your logo and metadata are already saved on IPFS. No re-upload is needed.";
+      return;
+    }
 
     const name = byId("create-token-name").value.trim();
     const symbol = byId("create-token-symbol").value.trim().toUpperCase();
@@ -75,6 +83,15 @@
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.ok) throw new Error(result.error || "The image and metadata upload did not complete.");
       uploadedMetadata = result;
+      try {
+        sessionStorage.setItem("kexium-devnet-token-metadata", JSON.stringify({
+          metadataUri: result.metadataUri,
+          metadataIpfsUri: result.metadataIpfsUri,
+          imageUri: result.imageUri,
+          name,
+          symbol
+        }));
+      } catch { /* The launch flow can recover the latest public metadata from Pinata. */ }
       status.replaceChildren();
       const success = document.createElement("span");
       success.textContent = "✓ Logo and token metadata saved successfully. Your files are stored on IPFS. No token has been created and no SOL has been spent.";
