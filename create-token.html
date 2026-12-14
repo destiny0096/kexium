@@ -99,6 +99,12 @@ a{color:inherit;text-decoration:none}
 .create-preview-card{top:88px}
 @media(max-width:850px){.create-page{padding:0 15px 42px}.create-page-header{margin:0 -15px 22px;padding:13px 15px}.create-layout{grid-template-columns:1fr;gap:14px}.create-preview-card{position:static}}
 @media(max-width:520px){.create-page{padding:0 12px 36px}.create-page-header{margin:0 -12px 19px;padding:12px}.create-page-brand{font-size:14px}.create-back{padding:8px 10px}.create-hero{margin-bottom:16px}.create-title{font-size:30px}.create-subtitle{font-size:12px}.create-form-card{padding:15px}.create-upload{align-items:center}.create-preview-card{display:block}.create-token-art{height:150px}.create-preview-top{grid-column:auto}.create-preview-name{margin-top:12px}.create-preview-stats{grid-column:auto}.create-preview-brand{grid-column:auto}}
+
+.devnet-launch-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.devnet-launch-actions button{border:1px solid #9870db;border-radius:9px;background:#382255;color:#f7efff;padding:12px 15px;font-size:11px;font-weight:900;cursor:pointer}
+.devnet-launch-actions button.secondary{border-color:#5b4a75;background:#171323;color:#ded0f5}
+.devnet-launch-actions button:disabled{opacity:.45;cursor:not-allowed}
+#devnet-launch-summary{margin-top:12px;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:12px;line-height:1.65;color:#ded4ed}
 </style>
 </head>
 <body>
@@ -154,11 +160,11 @@ a{color:inherit;text-decoration:none}
             <button id="devnet-connect-wallet" type="button" style="border:1px solid #9870db;border-radius:9px;background:#2b1c43;color:#f2eaff;padding:10px 14px;font-size:10px;font-weight:900">Connect Phantom wallet</button>
             <button id="devnet-check-config" type="button" style="border:1px solid #51406d;border-radius:9px;background:#171323;color:#d6c7f3;padding:10px 14px;font-size:10px;font-weight:900">Check Raydium Devnet</button>
           </div>
-          <div id="devnet-status" class="create-notice show" role="status" aria-live="polite">Devnet preparation: connect a wallet set to Solana Devnet, then check the live Raydium LaunchLab configuration. No transactions are enabled.</div>
+          <div id="devnet-status" class="create-notice show" role="status" aria-live="polite">Devnet preparation: connect Phantom and verify the Raydium LaunchLab configuration. Every token-creation transaction will require your separate Phantom approval.</div><div class="devnet-launch-actions"><button id="devnet-prepare-launch" type="button">Prepare Devnet Launch</button><button id="devnet-approve-launch" class="secondary" type="button" disabled>Approve &amp; Create Token</button></div><div id="devnet-launch-summary" class="create-notice show" role="status" aria-live="polite">Your saved IPFS metadata will be recovered automatically. Preparing a launch does not sign or submit a transaction.</div>
           <div class="create-divider"></div>
           <div class="create-review">
-          <div class="create-review-copy"><strong>Ready to review your launch?</strong><small>This is the interface preview. Wallet connection, live fee quotes and Raydium Devnet transactions are the next integration step.</small></div>
-          <button id="create-review-button" type="submit">Review token details ↗</button>
+          <div class="create-review-copy"><strong>Ready to review your launch?</strong><small>Your logo and metadata are stored on IPFS. Prepare the Devnet launch below, then approve each transaction in Phantom.</small></div>
+          <button id="create-review-button" type="submit">Save logo &amp; metadata ↗</button>
         </div>
         <div class="create-notice" id="create-token-notice" role="status" aria-live="polite"></div>
           </div>
@@ -176,7 +182,7 @@ a{color:inherit;text-decoration:none}
           <div class="create-preview-stat"><small>INITIAL BUY</small><b id="create-preview-buy">0 SOL</b></div>
         </div>
         <div class="create-preview-brand"><i>✦</i> Created through KEXIUM · Solana</div>
-        <p class="create-footnote">Preview only. Token creation is not enabled yet. No transaction will be submitted until Devnet integration is complete and you approve it in your wallet.</p>
+        <p class="create-footnote">Devnet test only. Token creation uses Raydium LaunchLab. No transaction is sent until you approve it in Phantom.</p>
       </aside>
     </div>
   </div>
@@ -250,7 +256,7 @@ a{color:inherit;text-decoration:none}
    const response=await fetch('/api/launchlab-devnet',{headers:{accept:'application/json'},cache:'no-store'});
    const data=await response.json();
    if(!response.ok||!data.ok)throw new Error(data.error||'Devnet configuration check failed');
-   status.textContent='Raydium LaunchLab Devnet config verified. Program: '+data.programId+' · Global config: '+data.globalConfig+' · Quote mint: '+data.quoteMint+'. Trading fee rate: '+data.tradeFeeRate+'. Transactions remain disabled.';
+   status.textContent='Raydium LaunchLab Devnet config verified. Program: '+data.programId+' · Global config: '+data.globalConfig+' · Quote mint: '+data.quoteMint+'. Trading fee rate: '+data.tradeFeeRate+'. No transaction has been sent; each launch transaction requires Phantom approval.';
   }catch(error){status.textContent='Devnet config check could not complete: '+(error?.message||'Unknown error')+'. No transaction was sent.';}
   finally{check.disabled=false;}
  });
@@ -258,5 +264,6 @@ a{color:inherit;text-decoration:none}
 
 </script>
 <script src="/create-token-storage.js"></script>
+<script type="module" src="/create-token-launch.js"></script>
 </body>
 </html>
