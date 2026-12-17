@@ -49,11 +49,13 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
       }
       if (!response.ok || !data.ok) throw new Error(data.error || "Could not prepare KEXIUM's Devnet PlatformConfig.");
       if (data.walletAddress !== walletAddress) throw new Error("The prepared setup is for a different wallet. Nothing was signed or sent.");
-      stage = "decoding the unsigned setup transaction";\n      stage = "decoding the unsigned setup transaction";
+      stage = "decoding the unsigned setup transaction";
+      stage = "decoding the unsigned setup transaction";
       const transaction = VersionedTransaction.deserialize(
         Uint8Array.from(atob(data.transaction), char => char.charCodeAt(0))
       );
-      stage = "checking transaction expiry on Solana Devnet";\n      stage = "checking transaction expiry on Solana Devnet";
+      stage = "checking transaction expiry on Solana Devnet";
+      stage = "checking transaction expiry on Solana Devnet";
       const valid = await connection.isBlockhashValid(transaction.message.recentBlockhash, "confirmed");
       if (!valid.value) throw new Error("The PlatformConfig setup transaction expired. Prepare it again.");
       prepared = { walletAddress, transaction, data };
@@ -90,16 +92,19 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
       stage = "checking the prepared transaction on Devnet";\n      const valid = await connection.isBlockhashValid(prepared.transaction.message.recentBlockhash, "confirmed");
       if (!valid.value) throw new Error("The setup transaction expired. Prepare it again; nothing has been sent.");
       show("Waiting for your Phantom approval. Check that Phantom is on Solana Devnet and review the network fee/rent.");
-      stage = "requesting Phantom to sign the transaction";\n      stage = "requesting Phantom to sign the transaction";
+      stage = "requesting Phantom to sign the transaction";
+      stage = "requesting Phantom to sign the transaction";
       const signed = await provider.signTransaction(prepared.transaction);
-      stage = "submitting the signed transaction to Solana Devnet";\n      stage = "submitting the signed transaction to Solana Devnet";
+      stage = "submitting the signed transaction to Solana Devnet";
+      stage = "submitting the signed transaction to Solana Devnet";
       const signature = await connection.sendRawTransaction(signed.serialize(), {
         skipPreflight: false,
         preflightCommitment: "confirmed",
         maxRetries: 3
       });
       show("Platform setup transaction submitted. Waiting for Devnet confirmation…\nSignature: " + signature);
-      stage = "waiting for Solana Devnet confirmation";\n      stage = "waiting for Solana Devnet confirmation";
+      stage = "waiting for Solana Devnet confirmation";
+      stage = "waiting for Solana Devnet confirmation";
       const confirmation = await connection.confirmTransaction(signature, "confirmed");
       if (confirmation.value?.err) throw new Error("The PlatformConfig transaction failed on-chain. Signature: " + signature);
       const platformId = prepared.data.platformId;
