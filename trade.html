@@ -824,5 +824,95 @@ $$('.filter').forEach(b=>b.addEventListener('click',()=>{$$('.filter').forEach(x
 selectDataTab('TRADERS');
 })();
 </script>
+
+<script type="module">
+(async()=>{
+  const CFX_MINT="C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE";
+  const CFX_POOL="B58Tp7EhSZHV4ANubh5ZqgxtBsQauhu577ZD7R1SMpiB";
+  const DEVNET_RPC="https://api.devnet.solana.com";
+  const $=id=>document.getElementById(id);
+  const status=$("quoteStatus"),exec=$("exec"),amount=$("amountInput");
+  let enabled=false,side="buy",busy=false;
+  const say=(message,state="")=>{if(status){status.textContent=message;status.className="quoteStatus"+(state?" "+state:"");}};
+  function selectedMint(){
+    const q=new URLSearchParams(location.search).get("token");
+    if(q)return q;
+    try{
+      const saved=JSON.parse(localStorage.getItem("kexium_selected_token_v2")||"null");
+      if(typeof saved==="string")return saved;
+      return saved?.mint||saved?.address||saved?.baseToken?.address||"";
+    }catch{return "";}
+  }
+  function setTradeMode(){
+    if(selectedMint()!==CFX_MINT)return;
+    enabled=true;
+    document.querySelectorAll(".orderTab").forEach(b=>{b.disabled=true;b.title="Limit and Stop are not available on this LaunchLab Devnet test.";});
+    document.querySelectorAll(".chip").forEach((b,i)=>{b.textContent=side==="buy"?["0.001","0.005","0.01","0.05"][i]:["1000","10000","100000","1000000"][i];});
+    $("quoteRoute").textContent="Raydium LaunchLab · Devnet";
+    $("quoteSlippage").textContent="1.00% maximum slippage";
+    $("quoteFee").textContent="Raydium LaunchLab fees";
+    $("quoteImpact").textContent="Calculated from live curve state";
+    $("networkFee").textContent="Shown in Phantom before approval";
+    say("KEXIUM CFX Devnet trading is selected. Enter a small amount and tap BUY or SELL. Phantom will show the transaction for your approval.", "good");
+    if(exec)exec.textContent=(side==="buy"?"BUY CFX":"SELL CFX");
+  }
+  const buy=$("buy"),sell=$("sell");
+  buy?.addEventListener("click",()=>{side="buy";if(enabled)setTradeMode();},true);
+  sell?.addEventListener("click",()=>{side="sell";if(enabled)setTradeMode();},true);
+  async function runTrade(){
+    if(!enabled||busy)return;
+    if(!amount?.value?.trim()){say("Enter an amount first.","bad");return;}
+    const provider=window.solana;
+    if(!provider?.isPhantom||typeof provider.signTransaction!=="function"){
+      say("Open this KEXIUM Trade page inside Phantom's in-app browser, connect your wallet there, then return to this trade. The normal Chrome tab cannot sign through an injected Phantom provider.", "bad");
+      return;
+    }
+    try{
+      busy=true;exec.disabled=true;exec.textContent="PREPARING DEVNET SWAP…";
+      const connected=provider.publicKey?provider.publicKey.toString():(await provider.connect()).publicKey.toString();
+      const saved=window.KEXIUM_WALLET?.publicKey;
+      if(saved&&saved!==connected)throw new Error("The Phantom wallet connected to this page differs from the KEXIUM wallet shown above. Reconnect the correct wallet.");
+      const {Connection,PublicKey,VersionedTransaction}=await import("https://esm.sh/@solana/web3.js@1.98.4?bundle");
+      const connection=new Connection(DEVNET_RPC,"confirmed");
+      const balance=await connection.getBalance(new PublicKey(connected),"confirmed");
+      if(balance<10000)throw new Error("This wallet has insufficient Devnet SOL for a swap and network fee.");
+      say("Checking the live CFX LaunchLab curve and preparing an unsigned Devnet transaction…");
+      const response=await fetch("/api/launchlab-devnet-trade-prepare",{
+        method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},
+        body:JSON.stringify({walletAddress:connected,mint:CFX_MINT,poolId:CFX_POOL,side,amount:amount.value.trim()})
+      });
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok||!data.ok)throw new Error(data.error||"KEXIUM could not prepare this Devnet swap.");
+      const tx=VersionedTransaction.deserialize(Uint8Array.from(atob(data.transaction),c=>c.charCodeAt(0)));
+      say("Transaction prepared. Review the details in Phantom and approve only if they look correct.");
+      exec.textContent="WAITING FOR PHANTOM…";
+      const signed=await provider.signTransaction(tx);
+      const signature=await connection.sendRawTransaction(signed.serialize(),{skipPreflight:false,maxRetries:3,preflightCommitment:"confirmed"});
+      say("Transaction submitted to Devnet. Waiting for confirmation…");
+      const confirmation=await connection.confirmTransaction({signature,blockhash:data.blockhash,lastValidBlockHeight:data.lastValidBlockHeight},"confirmed");
+      if(confirmation.value?.err)throw new Error("The Devnet transaction was confirmed as failed. Signature: "+signature);
+      const link="https://explorer.solana.com/tx/"+signature+"?cluster=devnet";
+      say((side==="buy"?"BUY":"SELL")+" confirmed on Solana Devnet. Signature: "+signature+" · Open Explorer: "+link,"good");
+      $("quoteRoute").textContent="Raydium LaunchLab · Devnet";
+      $("quoteTime").textContent=new Date().toLocaleTimeString();
+      $("networkFee").textContent="Paid in Devnet SOL";
+      $("quoteImpact").textContent="Final result recorded on-chain";
+      console.info("KEXIUM Devnet LaunchLab trade confirmed",{side,signature,mint:CFX_MINT,pool:CFX_POOL});
+    }catch(error){
+      console.warn("KEXIUM Devnet LaunchLab trade failed",error);
+      say(error?.code===4001?"Phantom request was rejected. No approval was given.":(error?.message||"Devnet trade failed."),"bad");
+    }finally{
+      busy=false;exec.disabled=false;exec.textContent=side==="buy"?"BUY CFX":"SELL CFX";
+    }
+  }
+  exec?.addEventListener("click",event=>{
+    if(!enabled)return;
+    event.preventDefault();event.stopImmediatePropagation();
+    void runTrade();
+  },true);
+  window.addEventListener("load",setTradeMode);
+  setTradeMode();
+})();
+</script>
 </body>
 </html>
