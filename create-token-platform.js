@@ -89,7 +89,8 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
       if (provider.publicKey.toString() !== prepared.walletAddress) {
         throw new Error("The connected Phantom account changed. Prepare the setup again with the original wallet.");
       }
-      stage = "checking the prepared transaction on Devnet";\n      const valid = await connection.isBlockhashValid(prepared.transaction.message.recentBlockhash, "confirmed");
+      stage = "checking the prepared transaction on Devnet";
+      const valid = await connection.isBlockhashValid(prepared.transaction.message.recentBlockhash, "confirmed");
       if (!valid.value) throw new Error("The setup transaction expired. Prepare it again; nothing has been sent.");
       show("Waiting for your Phantom approval. Check that Phantom is on Solana Devnet and review the network fee/rent.");
       stage = "requesting Phantom to sign the transaction";
