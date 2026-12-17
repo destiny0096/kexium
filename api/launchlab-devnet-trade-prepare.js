@@ -125,6 +125,20 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     if (!built?.transaction || !(built.transaction instanceof VersionedTransaction)) {
       throw new Error("Raydium did not return a versioned transaction. No transaction was submitted.");
     }
+    if (req.body?.preview === true) {
+      let estimatedNetworkFeeLamports = null;
+      try {
+        const fee = await connection.getFeeForMessage(built.transaction.message, "confirmed");
+        if (fee && fee.value != null) estimatedNetworkFeeLamports = fee.value;
+      } catch (feeError) {
+        console.warn("Could not estimate LaunchLab Devnet network fee:", feeError?.message || feeError);
+      }
+      return res.status(200).json({
+        ok: true, network: "devnet", side, mint: MINT.toBase58(), poolId: POOL.toBase58(),
+        expectedOutput: String(built.extInfo?.decimalOutAmount ?? ""),
+        estimatedNetworkFeeLamports, transactionsSent: false, preview: true
+      });
+    }
     const latest = await connection.getLatestBlockhash("confirmed");
     return res.status(200).json({
       ok: true, network: "devnet", side, mint: MINT.toBase58(), poolId: POOL.toBase58(),
