@@ -9,6 +9,7 @@ import setupHeliusWebhookHandler from "./api/setup-helius-webhook.js";
 import narrativePostHandler from "./api/narrative-post.js";
 import launchlabDevnetHandler from "./api/launchlab-devnet.js";
 import launchlabDevnetPrepareHandler from "./api/launchlab-devnet-prepare.js";
+import launchlabDevnetTradePrepareHandler from "./api/launchlab-devnet-trade-prepare.js";
 import launchlabDevnetPlatformPrepareHandler from "./api/launchlab-devnet-platform-prepare.js";
 import tokenMetadataUploadHandler from "./api/token-metadata-upload.js";
 import latestTokenMetadataHandler from "./api/token-metadata-latest.js";
@@ -26,6 +27,7 @@ app.all("/api/setup-helius-webhook", (req, res) => setupHeliusWebhookHandler(req
 app.all("/api/narrative-post", (req, res) => narrativePostHandler(req, res));
 app.all("/api/launchlab-devnet", (req, res) => launchlabDevnetHandler(req, res));
 app.all("/api/launchlab-devnet-prepare", (req, res) => launchlabDevnetPrepareHandler(req, res));
+app.all("/api/launchlab-devnet-trade-prepare", (req, res) => launchlabDevnetTradePrepareHandler(req, res));
 app.all("/api/launchlab-devnet-platform-prepare", (req, res) => launchlabDevnetPlatformPrepareHandler(req, res));
 app.all("/api/token-metadata-upload", (req, res) => tokenMetadataUploadHandler(req, res));
 app.all("/api/token-metadata-latest", (req, res) => latestTokenMetadataHandler(req, res));
