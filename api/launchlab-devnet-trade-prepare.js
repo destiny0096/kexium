@@ -34,6 +34,41 @@ function allowRequest(req) {
 export default async function launchlabDevnetTradePrepareHandler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
+  if (req.method === "GET") {
+    try {
+      const raydium = await Raydium.load({
+        connection, owner: new PublicKey("HYKSfEPoDr3BbPpd8927t9Z8CCBV41evkuTJeKo1aXBM"),
+        cluster: "devnet", disableFeatureCheck: true, disableLoadToken: true,
+        blockhashCommitment: "confirmed", apiRequestTimeout: 15000,
+        urlConfigs: {
+          ...DEV_API_URLS, BASE_HOST: "https://api-v3-devnet.raydium.io",
+          OWNER_BASE_HOST: "https://owner-v1-devnet.raydium.io",
+          SWAP_HOST: "https://transaction-v1-devnet.raydium.io",
+          CPMM_LOCK: "https://dynamic-ipfs-devnet.raydium.io/lock/cpmm/position"
+        }
+      });
+      const poolInfo = await raydium.launchpad.getRpcPoolInfo({ poolId: POOL });
+      if (!poolInfo || !poolInfo.mintA.equals(MINT) || !poolInfo.mintB.equals(WSOL)) {
+        return res.status(503).json({ ok: false, network: "devnet", error: "The saved CFX LaunchLab pool could not be verified." });
+      }
+      const supply = await connection.getTokenSupply(MINT, "confirmed");
+      const plain = {};
+      for (const [key, value] of Object.entries(poolInfo)) {
+        if (value == null || ["object", "function"].includes(typeof value) && typeof value.toBase58 !== "function" && typeof value.toString !== "function") continue;
+        if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") plain[key] = value;
+        else if (typeof value.toBase58 === "function") plain[key] = value.toBase58();
+        else if (typeof value.toString === "function") plain[key] = value.toString();
+      }
+      return res.status(200).json({
+        ok: true, network: "devnet", mint: MINT.toBase58(), poolId: POOL.toBase58(),
+        symbol: "CFX", name: "KEXIUM CFX", supply: supply.value.uiAmountString,
+        decimals: supply.value.decimals, pool: plain, checkedAt: new Date().toISOString()
+      });
+    } catch (error) {
+      console.error("KEXIUM LaunchLab Devnet pool read failed:", error?.message || error);
+      return res.status(502).json({ ok: false, network: "devnet", error: error?.message || "Could not read the KEXIUM CFX Devnet pool." });
+    }
+  }
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "Method not allowed" });
   if (!allowRequest(req)) return res.status(429).json({ ok: false, error: "Too many trade preparations. Wait a minute and try again." });
 
