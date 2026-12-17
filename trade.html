@@ -347,7 +347,7 @@ async function showPreMarketToken(mint,query,generation){
  preMarketRetryTimer=setTimeout(()=>{preMarketRetryTimer=null;if(generation===tokenSelectionGeneration)loadLiveToken(query,false,true);},15000);
  return true;
 }
-async function loadKexiumDevnetToken(mint,generation){
+async function loadKexiumDevnetToken(mint,generation,remember=true){
  const r=await fetch('/api/launchlab-devnet-trade-prepare',{cache:'no-store',headers:{Accept:'application/json'}});
  const info=await r.json().catch(()=>({}));
  if(!r.ok||!info.ok||info.mint!==mint||info.network!=='devnet')throw new Error(info.error||'Could not verify KEXIUM CFX Devnet pool.');
@@ -385,7 +385,7 @@ async function loadLiveToken(query,remember=true,automaticRetry=false){
  const generation=++tokenSelectionGeneration;
  if(searchTerm==='C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE'){
   if(tokenSearchBtn){tokenSearchBtn.disabled=true;tokenSearchBtn.textContent='Loading CFX…';}
-  try{await loadKexiumDevnetToken(searchTerm,generation);}
+  try{await loadKexiumDevnetToken(searchTerm,generation,remember);}
   catch(error){if(generation===tokenSelectionGeneration){console.error('KEXIUM Devnet token load failed:',error);alert('KEXIUM could not load its verified Devnet token.\\n\\n'+error.message);}}
   finally{if(generation===tokenSelectionGeneration&&tokenSearchBtn){tokenSearchBtn.disabled=false;tokenSearchBtn.textContent='Search';}}
   return;
