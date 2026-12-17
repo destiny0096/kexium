@@ -375,6 +375,7 @@ async function loadKexiumDevnetToken(mint,generation,remember=true){
  const note=document.createElement('p');note.textContent='No real reserves are deposited yet. Virtual reserves are curve accounting values, not actual liquidity. No external chart, market cap, volume or market price is available.';note.style.cssText='margin:14px 0 0;padding:11px;border:1px solid #70552b;border-radius:8px;background:#241b10;color:#f1c47b;font-size:12px;line-height:1.5';card.appendChild(note);panel.replaceChildren(card);
  setText('quoteRoute','Raydium LaunchLab · Devnet');setText('quoteSlippage','1.00% maximum slippage');setText('quoteFee','Raydium LaunchLab fees');setText('quoteImpact','Calculated from live curve state');setText('networkFee','Shown in Phantom before approval');
  if(remember){try{localStorage.setItem('kexium_selected_token_v2',JSON.stringify({mint:info.mint,name:info.name,symbol:sym}));}catch(e){}}
+ window.dispatchEvent(new CustomEvent('kexium-token-loaded',{detail:{mint:info.mint}}));
  console.log('KEXIUM verified Devnet token loaded',info);
 }
 async function loadLiveToken(query,remember=true,automaticRetry=false){
@@ -949,6 +950,7 @@ selectDataTab('TRADERS');
     event.preventDefault();event.stopImmediatePropagation();
     void runTrade();
   },true);
+  window.addEventListener("kexium-token-loaded",event=>{if(event.detail?.mint===CFX_MINT)setTradeMode();});
   window.addEventListener("load",setTradeMode);
   setTradeMode();
 })();
