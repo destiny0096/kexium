@@ -13,6 +13,14 @@ const WSOL = new PublicKey("So11111111111111111111111111111111111111112");
 const PROGRAM = DEVNET_PROGRAM_ID.LAUNCHPAD_PROGRAM;
 const attempts = new Map();
 
+function formatBaseUnits(value, decimals) {
+  const raw = new BN(String(value ?? "0"));
+  const scale = new BN(10).pow(new BN(decimals));
+  const whole = raw.div(scale).toString(10);
+  const fraction = raw.mod(scale).toString(10).padStart(decimals, "0").replace(/0+$/, "");
+  return fraction ? whole + "." + fraction : whole;
+}
+
 function parseAmount(value, decimals) {
   const raw = String(value ?? "").trim();
   if (!/^\d+(\.\d+)?$/.test(raw)) throw new Error("Enter a valid positive amount.");
@@ -125,6 +133,18 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     if (!built?.transaction || !(built.transaction instanceof VersionedTransaction)) {
       throw new Error("Raydium did not return a versioned transaction. No transaction was submitted.");
     }
+    const rawOutput = String(built.extInfo?.decimalOutAmount ?? "");
+    if (!/^\\d+$/.test(rawOutput) || new BN(rawOutput).lte(new BN(0))) {
+      throw new Error("Raydium did not return a valid output amount. No transaction was prepared.");
+    }
+    const outputDecimals = side === "buy" ? Number(poolInfo.mintDecimalsA) : 9;
+    const expectedOutput = formatBaseUnits(rawOutput, outputDecimals);
+    if (side === "buy") {
+      const availableRaw = new BN(String(poolInfo.realA ?? "0"));
+      if (availableRaw.lte(new BN(0)) || new BN(rawOutput).gt(availableRaw)) {
+        throw new Error("The quote exceeds the pool's verified real CFX reserve. No transaction was prepared. Try a smaller BUY amount.");
+      }
+    }
     if (req.body?.preview === true) {
       let estimatedNetworkFeeLamports = null;
       try {
@@ -135,7 +155,8 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
       }
       return res.status(200).json({
         ok: true, network: "devnet", side, mint: MINT.toBase58(), poolId: POOL.toBase58(),
-        expectedOutput: String(built.extInfo?.decimalOutAmount ?? ""),
+        expectedOutput, rawOutput, outputDecimals,
+        availableRealCfxRaw: side === "buy" ? String(poolInfo.realA) : undefined,
         estimatedNetworkFeeLamports, transactionsSent: false, preview: true
       });
     }
@@ -143,7 +164,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     return res.status(200).json({
       ok: true, network: "devnet", side, mint: MINT.toBase58(), poolId: POOL.toBase58(),
       walletAddress: wallet.toBase58(), transaction: Buffer.from(built.transaction.serialize()).toString("base64"),
-      expectedOutput: String(built.extInfo?.decimalOutAmount ?? ""),
+      expectedOutput, rawOutput, outputDecimals,
       inputAmount: req.body.amount, inputDecimals: side === "buy" ? 9 : Number(poolInfo.mintDecimalsA),
       lastValidBlockHeight: latest.lastValidBlockHeight, blockhash: latest.blockhash,
       transactionsSent: false
