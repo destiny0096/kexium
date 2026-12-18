@@ -133,12 +133,23 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     if (!built?.transaction || !(built.transaction instanceof VersionedTransaction)) {
       throw new Error("Raydium did not return a versioned transaction. No transaction was submitted.");
     }
-    const rawOutput = String(built.extInfo?.decimalOutAmount ?? "");
-    if (!/^\\d+$/.test(rawOutput) || new BN(rawOutput).lte(new BN(0))) {
-      throw new Error("Raydium did not return a valid output amount. No transaction was prepared.");
-    }
+    const outputValue = built.extInfo?.decimalOutAmount;
+    const outputText = outputValue == null ? "" : String(outputValue);
     const outputDecimals = side === "buy" ? Number(poolInfo.mintDecimalsA) : 9;
-    const expectedOutput = formatBaseUnits(rawOutput, outputDecimals);
+    if (!/^\d+(\.\d+)?$/.test(outputText)) {
+      console.error("Raydium LaunchLab quote output missing or malformed:", {
+        extInfoKeys: Object.keys(built.extInfo || {}),
+        outputType: typeof outputValue,
+        outputText
+      });
+      throw new Error("Raydium did not return a usable output amount. No transaction was prepared.");
+    }
+    const outputIsBaseUnits = /^\d+$/.test(outputText);
+    const rawOutput = outputIsBaseUnits ? outputText : parseAmount(outputText, outputDecimals).toString(10);
+    const expectedOutput = outputIsBaseUnits ? formatBaseUnits(rawOutput, outputDecimals) : outputText;
+    if (new BN(rawOutput).lte(new BN(0))) {
+      throw new Error("Raydium returned a zero output amount. No transaction was prepared.");
+    }
     if (side === "buy") {
       const availableRaw = new BN(String(poolInfo.realA ?? "0"));
       if (availableRaw.lte(new BN(0)) || new BN(rawOutput).gt(availableRaw)) {
