@@ -1,7 +1,7 @@
 import { Connection, PublicKey, VersionedTransaction } from "@solana/web3.js";
 import BN from "bn.js";
 import {
-  DEV_API_URLS, DEVNET_PROGRAM_ID, PlatformConfig, Raydium, TxVersion,
+  DEV_API_URLS, DEVNET_PROGRAM_ID, Curve, PlatformConfig, Raydium, TxVersion,
   toTransferFeeConfig
 } from "@raydium-io/raydium-sdk-v2";
 
@@ -125,15 +125,38 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     };
     if (quoteInfo.extensions?.feeConfig) common.transferFeeConfigB = toTransferFeeConfig(quoteInfo, epochInfo.epoch);
     let built;
+    let sellCurveQuote = null;
     if (side === "buy") {
       built = await raydium.launchpad.buyToken({ ...common, buyAmount: amount });
     } else {
+      // Use Raydium's dedicated bonding-curve quote calculation for the
+      // indicative SELL amount; the transaction builder's outAmount is a
+      // slippage-bound value and is not the display quote.
+      const slot = await connection.getSlot("confirmed");
+      const transferFeeConfigA = mintInfo.extensions?.feeConfig
+        ? toTransferFeeConfig(mintInfo, epochInfo.epoch) : undefined;
+      const transferFeeConfigB = quoteInfo.extensions?.feeConfig
+        ? toTransferFeeConfig(quoteInfo, epochInfo.epoch) : undefined;
+      sellCurveQuote = Curve.sellExactIn({
+        poolInfo,
+        amountA: amount,
+        protocolFeeRate: poolInfo.configInfo.tradeFeeRate,
+        platformFeeRate: platformInfo.feeRate,
+        creatorFeeRate: platformInfo.creatorFeeRate,
+        curveType: poolInfo.configInfo.curveType,
+        shareFeeRate: new BN(0),
+        transferFeeConfigA,
+        transferFeeConfigB,
+        slot
+      });
       built = await raydium.launchpad.sellToken({ ...common, sellAmount: amount });
     }
     if (!built?.transaction || !(built.transaction instanceof VersionedTransaction)) {
       throw new Error("Raydium did not return a versioned transaction. No transaction was submitted.");
     }
-    const outputValue = side === "sell" ? built.extInfo?.outAmount : built.extInfo?.decimalOutAmount;
+    const outputValue = side === "sell"
+      ? sellCurveQuote?.amountB
+      : built.extInfo?.decimalOutAmount;
     const outputText = outputValue == null ? "" : String(outputValue);
     const outputDecimals = side === "buy" ? Number(poolInfo.mintDecimalsA) : 9;
     if (!/^\d+(\.\d+)?$/.test(outputText)) {
@@ -162,6 +185,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
         inputAmount: String(req.body?.amount ?? ""),
         rawOutput,
         expectedOutput,
+        sdkMinimumOutput: side === "sell" ? String(built.extInfo?.outAmount ?? "") : undefined,
         outputDecimals,
         realCfxReserveRaw: String(poolInfo.realA ?? "0"),
         realSolReserveRaw: String(poolInfo.realB ?? "0")
