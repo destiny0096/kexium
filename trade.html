@@ -903,8 +903,16 @@ selectDataTab('TRADERS');
       const response=await fetch("/api/launchlab-devnet-trade-prepare",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({walletAddress:provider.publicKey.toString(),mint:CFX_MINT,poolId:CFX_POOL,side,amount:amount.value.trim(),preview:true})});
       const data=await response.json().catch(()=>({}));
       if(!response.ok||!data.ok)throw new Error(data.error||"LaunchLab quote unavailable.");
-      const output=String(data.expectedOutput||"");
-      $("received").textContent=/^\\d+(\\.\\d+)?$/.test(output)&&Number(output)>0?quoteFmt(Number(output),side==="buy"?4:6)+" "+(side==="buy"?"CFX":"SOL"):"Output unavailable";
+      const outputText=String(data.expectedOutput??"").trim();
+      let outputNumber=Number(outputText);
+      if(!Number.isFinite(outputNumber)||outputNumber<=0){
+        const rawOutputNumber=Number(data.rawOutput);
+        const outputDecimals=Number(data.outputDecimals);
+        if(Number.isFinite(rawOutputNumber)&&rawOutputNumber>0&&Number.isInteger(outputDecimals)&&outputDecimals>=0&&outputDecimals<=18){
+          outputNumber=rawOutputNumber/Math.pow(10,outputDecimals);
+        }
+      }
+      $("received").textContent=Number.isFinite(outputNumber)&&outputNumber>0?quoteFmt(outputNumber,side==="buy"?4:6)+" "+(side==="buy"?"CFX":"SOL"):"Output unavailable";
       $("networkFee").textContent=data.estimatedNetworkFeeLamports!=null?(Number(data.estimatedNetworkFeeLamports)/1e9).toFixed(6)+" SOL (estimated)":"Shown in Phantom";
       $("quoteImpact").textContent="Not supplied by LaunchLab SDK";
       $("quoteFee").textContent="Included in LaunchLab quote";
