@@ -157,6 +157,15 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
       }
     }
     if (req.body?.preview === true) {
+      console.info("KEXIUM LaunchLab quote preview:", {
+        side,
+        inputAmount: String(req.body?.amount ?? ""),
+        rawOutput,
+        expectedOutput,
+        outputDecimals,
+        realCfxReserveRaw: String(poolInfo.realA ?? "0"),
+        realSolReserveRaw: String(poolInfo.realB ?? "0")
+      });
       let estimatedNetworkFeeLamports = null;
       try {
         const fee = await connection.getFeeForMessage(built.transaction.message, "confirmed");
