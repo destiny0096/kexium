@@ -883,7 +883,7 @@ selectDataTab('TRADERS');
       return saved?.mint||saved?.address||saved?.baseToken?.address||"";
     }catch{return "";}
   }
-  let quoteTimer=null, quoteBusy=false;
+  let cfxQuoteTimer=null, cfxQuoteGeneration=0, cfxQuoteController=null;
   const quoteFmt=(n,d=6)=>Number(n).toLocaleString(undefined,{maximumFractionDigits:d});
   async function walletBalance(){
     const provider=window.solana;
@@ -894,28 +894,36 @@ selectDataTab('TRADERS');
     const rows=await connection.getParsedTokenAccountsByOwner(owner,{mint:new PublicKey(CFX_MINT)},{commitment:"confirmed"});
     return rows.value.reduce((sum,row)=>sum+Number(row.account.data.parsed.info.tokenAmount.uiAmountString||0),0);
   }
-  async function previewQuote(){
-    if(!enabled||quoteBusy||!amount?.value||Number(amount.value)<=0)return;
-    quoteBusy=true;
+  async function previewQuote(generation){
+    if(!enabled||generation!==cfxQuoteGeneration)return;
+    const requestedAmount=String(amount?.value??"").trim();
+    const requestedSide=side;
+    if(!requestedAmount||!/^\\d+(\\.\\d+)?$/.test(requestedAmount)||Number(requestedAmount)<=0){
+      if(generation===cfxQuoteGeneration){$("received").textContent="—";$("estPrice").textContent="—";}
+      return;
+    }
+    const provider=window.solana;
+    if(!provider?.publicKey){if(generation===cfxQuoteGeneration)say("Connect Phantom to preview your CFX balance and quote.");return;}
+    const controller=new AbortController();
+    cfxQuoteController=controller;
     try{
-      const provider=window.solana;
-      if(!provider?.publicKey){say("Connect Phantom to preview your CFX balance and quote.");return;}
-      const response=await fetch("/api/launchlab-devnet-trade-prepare",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({walletAddress:provider.publicKey.toString(),mint:CFX_MINT,poolId:CFX_POOL,side,amount:amount.value.trim(),preview:true})});
+      const response=await fetch("/api/launchlab-devnet-trade-prepare",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({walletAddress:provider.publicKey.toString(),mint:CFX_MINT,poolId:CFX_POOL,side:requestedSide,amount:requestedAmount,preview:true}),signal:controller.signal,cache:"no-store"});
       const data=await response.json().catch(()=>({}));
+      if(generation!==cfxQuoteGeneration)return;
       if(!response.ok||!data.ok)throw new Error(data.error||"LaunchLab quote unavailable.");
-      const outputText=String(data.expectedOutput??"").trim();
-      let outputNumber=Number(outputText);
-      if(!Number.isFinite(outputNumber)||outputNumber<=0){
-        const rawOutputNumber=Number(data.rawOutput);
-        const outputDecimals=Number(data.outputDecimals);
-        if(Number.isFinite(rawOutputNumber)&&rawOutputNumber>0&&Number.isInteger(outputDecimals)&&outputDecimals>=0&&outputDecimals<=18){
-          outputNumber=rawOutputNumber/Math.pow(10,outputDecimals);
-        }
+      if(String(data.inputAmount??"")!==requestedAmount||String(data.side??"")!==requestedSide)throw new Error("The quote response does not match the current order. Refresh the quote.");
+      const outputDecimals=Number(data.outputDecimals);
+      const rawOutputNumber=Number(data.rawOutput);
+      let outputNumber=Number(data.expectedOutput);
+      if(Number.isFinite(rawOutputNumber)&&rawOutputNumber>0&&Number.isInteger(outputDecimals)&&outputDecimals>=0&&outputDecimals<=18){
+        outputNumber=rawOutputNumber/Math.pow(10,outputDecimals);
       }
-      $("received").textContent=Number.isFinite(outputNumber)&&outputNumber>0?quoteFmt(outputNumber,side==="buy"?4:9)+" "+(side==="buy"?"CFX":"SOL"):"Output unavailable";
-      const inputNumber=Number(amount.value);
-      const unitPrice=side==="buy"?inputNumber/outputNumber:outputNumber/inputNumber;
+      if(!Number.isFinite(outputNumber)||outputNumber<=0)throw new Error("Raydium returned an invalid output amount.");
+      const inputNumber=Number(requestedAmount);
+      const unitPrice=requestedSide==="buy"?inputNumber/outputNumber:outputNumber/inputNumber;
       const unitPriceText=Number.isFinite(unitPrice)&&unitPrice>0?unitPrice.toFixed(18).replace(/0+$/,"").replace(/\\.$/,""):"";
+      if(generation!==cfxQuoteGeneration)return;
+      $("received").textContent=quoteFmt(outputNumber,requestedSide==="buy"?4:9)+" "+(requestedSide==="buy"?"CFX":"SOL");
       $("estPrice").textContent=unitPriceText?"~ "+unitPriceText+" SOL / CFX":"—";
       $("networkFee").textContent=data.estimatedNetworkFeeLamports!=null?(Number(data.estimatedNetworkFeeLamports)/1e9).toFixed(6)+" SOL (estimated)":"Shown in Phantom";
       $("quoteImpact").textContent="Not supplied by LaunchLab SDK";
@@ -923,11 +931,27 @@ selectDataTab('TRADERS');
       $("quoteTime").textContent=new Date().toLocaleTimeString();
       $("quoteRoute").textContent="Raydium LaunchLab · Devnet";
       $("quoteSlippage").textContent="1.00% maximum slippage";
-      say("Indicative Devnet quote refreshed. Final amounts may change before confirmation.","good");
-    }catch(error){$("received").textContent="Quote unavailable";$("estPrice").textContent="—";$("networkFee").textContent="Shown in Phantom";say(error.message||"Quote preview failed.","bad");}
-    finally{quoteBusy=false;}
+      say("Indicative Devnet quote refreshed for "+requestedAmount+" "+(requestedSide==="buy"?"SOL":"CFX")+".","good");
+    }catch(error){
+      if(generation!==cfxQuoteGeneration||error?.name==="AbortError")return;
+      $("received").textContent="Quote unavailable";$("estPrice").textContent="—";$("networkFee").textContent="Shown in Phantom";
+      say(error.message||"Quote preview failed.","bad");
+    }finally{
+      if(generation===cfxQuoteGeneration)cfxQuoteController=null;
+    }
   }
-  function scheduleQuote(){clearTimeout(quoteTimer);quoteTimer=setTimeout(previewQuote,350);}
+  function scheduleQuote(){
+    clearTimeout(cfxQuoteTimer);
+    const generation=++cfxQuoteGeneration;
+    if(cfxQuoteController){cfxQuoteController.abort();cfxQuoteController=null;}
+    const value=String(amount?.value??"").trim();
+    if(!value||!/^\\d+(\\.\\d+)?$/.test(value)||Number(value)<=0){
+      $("received").textContent="—";$("estPrice").textContent="—";return;
+    }
+    $("received").textContent="Refreshing quote…";
+    $("estPrice").textContent="—";
+    cfxQuoteTimer=setTimeout(()=>previewQuote(generation),350);
+  }
   async function applyPercentage(percent){
     try{
       const balance=await walletBalance();
