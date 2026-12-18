@@ -912,7 +912,7 @@ selectDataTab('TRADERS');
           outputNumber=rawOutputNumber/Math.pow(10,outputDecimals);
         }
       }
-      $("received").textContent=Number.isFinite(outputNumber)&&outputNumber>0?quoteFmt(outputNumber,side==="buy"?4:6)+" "+(side==="buy"?"CFX":"SOL"):"Output unavailable";
+      $("received").textContent=Number.isFinite(outputNumber)&&outputNumber>0?quoteFmt(outputNumber,side==="buy"?4:9)+" "+(side==="buy"?"CFX":"SOL"):"Output unavailable";
       const inputNumber=Number(amount.value);
       const unitPrice=side==="buy"?inputNumber/outputNumber:outputNumber/inputNumber;
       const unitPriceText=Number.isFinite(unitPrice)&&unitPrice>0?unitPrice.toFixed(18).replace(/0+$/,"").replace(/\\.$/,""):"";
