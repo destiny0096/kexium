@@ -133,7 +133,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     if (!built?.transaction || !(built.transaction instanceof VersionedTransaction)) {
       throw new Error("Raydium did not return a versioned transaction. No transaction was submitted.");
     }
-    const outputValue = built.extInfo?.decimalOutAmount;
+    const outputValue = side === "sell" ? built.extInfo?.outAmount : built.extInfo?.decimalOutAmount;
     const outputText = outputValue == null ? "" : String(outputValue);
     const outputDecimals = side === "buy" ? Number(poolInfo.mintDecimalsA) : 9;
     if (!/^\d+(\.\d+)?$/.test(outputText)) {
