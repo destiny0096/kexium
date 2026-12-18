@@ -40,10 +40,14 @@ function allowRequest(req) {
 }
 
 
-let previewContextCache = null;
+// Reuse Raydium SDK and stable token metadata for fast quote previews.
+// Pool reserves and epoch are refreshed on each request.
+let previewContextPromise = null;
+let previewContextExpiresAt = 0;
 async function getPreviewContext() {
-  if (previewContextCache && previewContextCache.expiresAt > Date.now()) return previewContextCache.promise;
-  const promise = (async () => {
+  if (previewContextPromise && (!previewContextExpiresAt || previewContextExpiresAt > Date.now())) return previewContextPromise;
+  previewContextExpiresAt = 0;
+  previewContextPromise = (async () => {
     const raydium = await Raydium.load({
       connection, owner: new PublicKey("HYKSfEPoDr3BbPpd8927t9Z8CCBV41evkuTJeKo1aXBM"),
       cluster: "devnet", disableFeatureCheck: true, disableLoadToken: true,
@@ -55,22 +59,20 @@ async function getPreviewContext() {
         CPMM_LOCK: "https://dynamic-ipfs-devnet.raydium.io/lock/cpmm/position"
       }
     });
-    const [poolInfo, mintInfo, quoteInfo, epochInfo] = await Promise.all([
-      raydium.launchpad.getRpcPoolInfo({ poolId: POOL }),
-      raydium.token.getTokenInfo(MINT),
-      raydium.token.getTokenInfo(WSOL),
-      connection.getEpochInfo()
+    const [mintInfo, quoteInfo] = await Promise.all([
+      raydium.token.getTokenInfo(MINT), raydium.token.getTokenInfo(WSOL)
     ]);
-    if (!poolInfo || !poolInfo.mintA.equals(MINT) || !poolInfo.mintB.equals(WSOL)) {
-      throw new Error("The saved CFX LaunchLab pool could not be verified.");
-    }
-    const platformAccount = await connection.getAccountInfo(poolInfo.platformId, "confirmed");
-    if (!platformAccount || !platformAccount.owner.equals(PROGRAM)) throw new Error("The pool's PlatformConfig could not be verified.");
-    return { raydium, poolInfo, mintInfo, quoteInfo, epochInfo, platformInfo: PlatformConfig.decode(platformAccount.data) };
+    return { raydium, mintInfo, quoteInfo };
   })();
-  previewContextCache = { promise, expiresAt: Date.now() + 2500 };
-  try { return await promise; }
-  catch (error) { previewContextCache = null; throw error; }
+  try {
+    const context = await previewContextPromise;
+    previewContextExpiresAt = Date.now() + 30000;
+    return context;
+  } catch (error) {
+    previewContextPromise = null;
+    previewContextExpiresAt = 0;
+    throw error;
+  }
 }
 
 export default async function launchlabDevnetTradePrepareHandler(req, res) {
@@ -78,10 +80,59 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (req.method === "GET") {
     try {
-      const isPreview = req.body?.preview === true;
-    let raydium, poolInfo, platformInfo, mintInfo, quoteInfo, epochInfo;
+      const raydium = await Raydium.load({
+        connection, owner: new PublicKey("HYKSfEPoDr3BbPpd8927t9Z8CCBV41evkuTJeKo1aXBM"),
+        cluster: "devnet", disableFeatureCheck: true, disableLoadToken: true,
+        blockhashCommitment: "confirmed", apiRequestTimeout: 15000,
+        urlConfigs: {
+          ...DEV_API_URLS, BASE_HOST: "https://api-v3-devnet.raydium.io",
+          OWNER_BASE_HOST: "https://owner-v1-devnet.raydium.io",
+          SWAP_HOST: "https://transaction-v1-devnet.raydium.io",
+          CPMM_LOCK: "https://dynamic-ipfs-devnet.raydium.io/lock/cpmm/position"
+        }
+      });
+      const poolInfo = await raydium.launchpad.getRpcPoolInfo({ poolId: POOL });
+      if (!poolInfo || !poolInfo.mintA.equals(MINT) || !poolInfo.mintB.equals(WSOL)) {
+        return res.status(503).json({ ok: false, network: "devnet", error: "The saved CFX LaunchLab pool could not be verified." });
+      }
+      const supply = await connection.getTokenSupply(MINT, "confirmed");
+      const plain = {};
+      for (const [key, value] of Object.entries(poolInfo)) {
+        if (value == null || ["object", "function"].includes(typeof value) && typeof value.toBase58 !== "function" && typeof value.toString !== "function") continue;
+        if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") plain[key] = value;
+        else if (typeof value.toBase58 === "function") plain[key] = value.toBase58();
+        else if (typeof value.toString === "function") plain[key] = value.toString();
+      }
+      return res.status(200).json({
+        ok: true, network: "devnet", mint: MINT.toBase58(), poolId: POOL.toBase58(),
+        symbol: "CFX", name: "KEXIUM CFX", supply: supply.value.uiAmountString,
+        decimals: supply.value.decimals, pool: plain, checkedAt: new Date().toISOString()
+      });
+    } catch (error) {
+      console.error("KEXIUM LaunchLab Devnet pool read failed:", error?.message || error);
+      return res.status(502).json({ ok: false, network: "devnet", error: error?.message || "Could not read the KEXIUM CFX Devnet pool." });
+    }
+  }
+  if (req.method !== "POST") return res.status(405).json({ ok: false, error: "Method not allowed" });
+  if (!allowRequest(req)) return res.status(429).json({ ok: false, error: "Too many trade preparations. Wait a minute and try again." });
+
+  try {
+    const walletText = String(req.body?.walletAddress || "").trim();
+    const mintText = String(req.body?.mint || "").trim();
+    const poolText = String(req.body?.poolId || "").trim();
+    const side = String(req.body?.side || "").toLowerCase();
+    if (mintText !== MINT.toBase58() || poolText !== POOL.toBase58()) {
+      return res.status(400).json({ ok: false, error: "This Devnet trade route is currently restricted to the verified KEXIUM CFX LaunchLab pool." });
+    }
+    if (!["buy", "sell"].includes(side)) return res.status(400).json({ ok: false, error: "Choose BUY or SELL." });
+    let wallet;
+    try { wallet = new PublicKey(walletText); } catch { return res.status(400).json({ ok: false, error: "Connect a valid Solana wallet." }); }
+    if (!PublicKey.isOnCurve(wallet.toBytes())) return res.status(400).json({ ok: false, error: "The wallet address is not a valid signing wallet." });
+
+    const isPreview = req.body?.preview === true;
+    let raydium, mintInfo, quoteInfo;
     if (isPreview) {
-      ({ raydium, poolInfo, platformInfo, mintInfo, quoteInfo, epochInfo } = await getPreviewContext());
+      ({ raydium, mintInfo, quoteInfo } = await getPreviewContext());
     } else {
       raydium = await Raydium.load({
         connection, owner: wallet, cluster: "devnet", disableFeatureCheck: true,
@@ -93,20 +144,21 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
           CPMM_LOCK: "https://dynamic-ipfs-devnet.raydium.io/lock/cpmm/position"
         }
       });
-      poolInfo = await raydium.launchpad.getRpcPoolInfo({ poolId: POOL });
-      if (!poolInfo || !poolInfo.mintA.equals(MINT) || !poolInfo.mintB.equals(WSOL)) {
-        throw new Error("The on-chain pool mint pair does not match the saved CFX/SOL launch.");
-      }
-      const platformAccount = await connection.getAccountInfo(poolInfo.platformId, "confirmed");
-      if (!platformAccount || !platformAccount.owner.equals(PROGRAM)) throw new Error("The pool's PlatformConfig could not be verified.");
-      platformInfo = PlatformConfig.decode(platformAccount.data);
-      [mintInfo, quoteInfo, epochInfo] = await Promise.all([
-        raydium.token.getTokenInfo(MINT), raydium.token.getTokenInfo(WSOL), connection.getEpochInfo()
+      [mintInfo, quoteInfo] = await Promise.all([
+        raydium.token.getTokenInfo(MINT), raydium.token.getTokenInfo(WSOL)
       ]);
+    }
+    const poolInfo = await raydium.launchpad.getRpcPoolInfo({ poolId: POOL });
+    if (!poolInfo || !poolInfo.mintA.equals(MINT) || !poolInfo.mintB.equals(WSOL)) {
+      throw new Error("The on-chain pool mint pair does not match the saved CFX/SOL launch.");
     }
     if (Number(poolInfo.status) !== 0) {
       throw new Error("The LaunchLab curve is not in the active funding stage. No transaction was prepared.");
     }
+    const platformAccount = await connection.getAccountInfo(poolInfo.platformId, "confirmed");
+    if (!platformAccount || !platformAccount.owner.equals(PROGRAM)) throw new Error("The pool's PlatformConfig could not be verified.");
+    const platformInfo = PlatformConfig.decode(platformAccount.data);
+    const epochInfo = await connection.getEpochInfo();
     const amount = parseAmount(req.body?.amount, side === "buy" ? 9 : Number(poolInfo.mintDecimalsA));
     const common = {
       programId: PROGRAM, mintA: MINT, mintAProgram: new PublicKey(mintInfo.programId),
@@ -152,7 +204,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     const outputDecimals = side === "buy" ? Number(poolInfo.mintDecimalsA) : 9;
     if (!/^\d+(\.\d+)?$/.test(outputText)) {
       console.error("Raydium LaunchLab quote output missing or malformed:", {
-        extInfoKeys: Object.keys(built.extInfo || {}),
+        extInfoKeys: Object.keys(built?.extInfo || {}),
         outputType: typeof outputValue,
         outputText
       });
@@ -178,7 +230,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
         inputDecimals: side === "buy" ? 9 : Number(poolInfo.mintDecimalsA),
         rawOutput,
         expectedOutput,
-        sdkMinimumOutput: side === "sell" ? String(built.extInfo?.outAmount ?? "") : undefined,
+        sdkMinimumOutput: side === "sell" ? String(built?.extInfo?.outAmount ?? "") : undefined,
         outputDecimals,
         realCfxReserveRaw: String(poolInfo.realA ?? "0"),
         realSolReserveRaw: String(poolInfo.realB ?? "0")
