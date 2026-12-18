@@ -913,6 +913,10 @@ selectDataTab('TRADERS');
         }
       }
       $("received").textContent=Number.isFinite(outputNumber)&&outputNumber>0?quoteFmt(outputNumber,side==="buy"?4:6)+" "+(side==="buy"?"CFX":"SOL"):"Output unavailable";
+      const inputNumber=Number(amount.value);
+      const unitPrice=side==="buy"?inputNumber/outputNumber:outputNumber/inputNumber;
+      const unitPriceText=Number.isFinite(unitPrice)&&unitPrice>0?unitPrice.toFixed(18).replace(/0+$/,"").replace(/\\.$/,""):"";
+      $("estPrice").textContent=unitPriceText?"~ "+unitPriceText+" SOL / CFX":"—";
       $("networkFee").textContent=data.estimatedNetworkFeeLamports!=null?(Number(data.estimatedNetworkFeeLamports)/1e9).toFixed(6)+" SOL (estimated)":"Shown in Phantom";
       $("quoteImpact").textContent="Not supplied by LaunchLab SDK";
       $("quoteFee").textContent="Included in LaunchLab quote";
@@ -920,7 +924,7 @@ selectDataTab('TRADERS');
       $("quoteRoute").textContent="Raydium LaunchLab · Devnet";
       $("quoteSlippage").textContent="1.00% maximum slippage";
       say("Indicative Devnet quote refreshed. Final amounts may change before confirmation.","good");
-    }catch(error){$("received").textContent="Quote unavailable";$("networkFee").textContent="Shown in Phantom";say(error.message||"Quote preview failed.","bad");}
+    }catch(error){$("received").textContent="Quote unavailable";$("estPrice").textContent="—";$("networkFee").textContent="Shown in Phantom";say(error.message||"Quote preview failed.","bad");}
     finally{quoteBusy=false;}
   }
   function scheduleQuote(){clearTimeout(quoteTimer);quoteTimer=setTimeout(previewQuote,350);}
