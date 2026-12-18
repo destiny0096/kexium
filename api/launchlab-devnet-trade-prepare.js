@@ -183,6 +183,8 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
       console.info("KEXIUM LaunchLab quote preview:", {
         side,
         inputAmount: String(req.body?.amount ?? ""),
+        inputRawAmount: amount.toString(10),
+        inputDecimals: side === "buy" ? 9 : Number(poolInfo.mintDecimalsA),
         rawOutput,
         expectedOutput,
         sdkMinimumOutput: side === "sell" ? String(built.extInfo?.outAmount ?? "") : undefined,
@@ -200,6 +202,8 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
       return res.status(200).json({
         ok: true, network: "devnet", side, mint: MINT.toBase58(), poolId: POOL.toBase58(),
         expectedOutput, rawOutput, outputDecimals,
+        inputAmount: String(req.body?.amount ?? ""), inputRawAmount: amount.toString(10),
+        inputDecimals: side === "buy" ? 9 : Number(poolInfo.mintDecimalsA),
         availableRealCfxRaw: side === "buy" ? String(poolInfo.realA) : undefined,
         estimatedNetworkFeeLamports, transactionsSent: false, preview: true
       });
