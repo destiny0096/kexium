@@ -898,7 +898,7 @@ selectDataTab('TRADERS');
     if(!enabled||generation!==cfxQuoteGeneration)return;
     const requestedAmount=String(amount?.value??"").trim();
     const requestedSide=side;
-    if(!requestedAmount||!/^\\d+(\\.\\d+)?$/.test(requestedAmount)||Number(requestedAmount)<=0){
+    if(!requestedAmount||!/^\d+(\.\d+)?$/.test(requestedAmount)||Number(requestedAmount)<=0){
       if(generation===cfxQuoteGeneration){$("received").textContent="—";$("estPrice").textContent="—";}
       return;
     }
@@ -921,7 +921,7 @@ selectDataTab('TRADERS');
       if(!Number.isFinite(outputNumber)||outputNumber<=0)throw new Error("Raydium returned an invalid output amount.");
       const inputNumber=Number(requestedAmount);
       const unitPrice=requestedSide==="buy"?inputNumber/outputNumber:outputNumber/inputNumber;
-      const unitPriceText=Number.isFinite(unitPrice)&&unitPrice>0?unitPrice.toFixed(18).replace(/0+$/,"").replace(/\\.$/,""):"";
+      const unitPriceText=Number.isFinite(unitPrice)&&unitPrice>0?unitPrice.toFixed(18).replace(/0+$/,"").replace(/\.$/,""):"";
       if(generation!==cfxQuoteGeneration)return;
       $("received").textContent=quoteFmt(outputNumber,requestedSide==="buy"?4:9)+" "+(requestedSide==="buy"?"CFX":"SOL");
       $("estPrice").textContent=unitPriceText?"~ "+unitPriceText+" SOL / CFX":"—";
@@ -945,7 +945,7 @@ selectDataTab('TRADERS');
     const generation=++cfxQuoteGeneration;
     if(cfxQuoteController){cfxQuoteController.abort();cfxQuoteController=null;}
     const value=String(amount?.value??"").trim();
-    if(!value||!/^\\d+(\\.\\d+)?$/.test(value)||Number(value)<=0){
+    if(!value||!/^\d+(\.\d+)?$/.test(value)||Number(value)<=0){
       $("received").textContent="—";$("estPrice").textContent="—";return;
     }
     $("received").textContent="Refreshing quote…";
