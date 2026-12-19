@@ -897,6 +897,22 @@ selectDataTab('TRADERS');
   }
   let cfxQuoteTimer=null, cfxQuoteGeneration=0, cfxQuoteController=null;
   const quoteFmt=(n,d=6)=>Number(n).toLocaleString(undefined,{maximumFractionDigits:d});
+  async function resolveCfxTradeRoute(){
+    const response=await fetch("/api/launchlab-devnet-graduation",{cache:"no-store",headers:{Accept:"application/json"}});
+    const status=await response.json().catch(()=>({}));
+    if(!response.ok||!status.ok||status.network!=="devnet"||status.mint!==CFX_MINT){
+      throw new Error(status.error||"Could not verify the live CFX graduation status. Trading is paused for safety.");
+    }
+    if(status.stage==="funding"&&Number(status.status)===0&&!status.graduated){
+      return {url:"/api/launchlab-devnet-trade-prepare",poolId:CFX_POOL,label:"Raydium LaunchLab · Devnet"};
+    }
+    if(status.graduated===true&&status.stage==="graduated"&&status.cpmmPool?.verified===true&&typeof status.cpmmPool.poolId==="string"){
+      return {url:"/api/cpmm-devnet-trade-prepare",poolId:status.cpmmPool.poolId,label:"Raydium CPMM · Devnet"};
+    }
+    throw new Error(status.graduationPending
+      ?"CFX is migrating from LaunchLab. Trading is temporarily paused until Raydium's CPMM pool is verified."
+      :"CFX's trading pool could not be safely verified. Trading is paused; no transaction was prepared.");
+  }
   async function walletBalance(){
     const provider=window.solana;
     if(!provider?.publicKey)throw new Error("Connect Phantom first.");
@@ -919,7 +935,8 @@ selectDataTab('TRADERS');
     const controller=new AbortController();
     cfxQuoteController=controller;
     try{
-      const response=await fetch("/api/launchlab-devnet-trade-prepare",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({walletAddress:provider.publicKey.toString(),mint:CFX_MINT,poolId:CFX_POOL,side:requestedSide,amount:requestedAmount,preview:true}),signal:controller.signal,cache:"no-store"});
+      const route=await resolveCfxTradeRoute();
+      const response=await fetch(route.url,{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({walletAddress:provider.publicKey.toString(),mint:CFX_MINT,poolId:route.poolId,side:requestedSide,amount:requestedAmount,preview:true}),signal:controller.signal,cache:"no-store"});
       const data=await response.json().catch(()=>({}));
       if(generation!==cfxQuoteGeneration)return;
       if(!response.ok||!data.ok)throw new Error(data.error||"LaunchLab quote unavailable.");
@@ -941,9 +958,9 @@ selectDataTab('TRADERS');
       $("quoteImpact").textContent="Not supplied by LaunchLab SDK";
       $("quoteFee").textContent="Included in LaunchLab quote";
       $("quoteTime").textContent=new Date().toLocaleTimeString();
-      $("quoteRoute").textContent="Raydium LaunchLab · Devnet";
+      $("quoteRoute").textContent=route.label;
       $("quoteSlippage").textContent="1.00% maximum slippage";
-      say("Indicative Devnet quote refreshed for "+requestedAmount+" "+(requestedSide==="buy"?"SOL":"CFX")+".","good");
+      say("Indicative "+route.label+" quote refreshed for "+requestedAmount+" "+(requestedSide==="buy"?"SOL":"CFX")+".","good");
     }catch(error){
       if(generation!==cfxQuoteGeneration||error?.name==="AbortError")return;
       $("received").textContent="Quote unavailable";$("estPrice").textContent="—";$("networkFee").textContent="Shown in Phantom";
@@ -1010,10 +1027,11 @@ selectDataTab('TRADERS');
       const connection=new Connection(DEVNET_RPC,"confirmed");
       const balance=await connection.getBalance(new PublicKey(connected),"confirmed");
       if(balance<10000)throw new Error("This wallet has insufficient Devnet SOL for a swap and network fee.");
-      say("Checking the live CFX LaunchLab curve and preparing an unsigned Devnet transaction…");
-      const response=await fetch("/api/launchlab-devnet-trade-prepare",{
+      const route=await resolveCfxTradeRoute();
+      say("Checking "+route.label+" and preparing an unsigned Devnet transaction…");
+      const response=await fetch(route.url,{
         method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},
-        body:JSON.stringify({walletAddress:connected,mint:CFX_MINT,poolId:CFX_POOL,side,amount:amount.value.trim()})
+        body:JSON.stringify({walletAddress:connected,mint:CFX_MINT,poolId:route.poolId,side,amount:amount.value.trim()})
       });
       const data=await response.json().catch(()=>({}));
       if(!response.ok||!data.ok)throw new Error(data.error||"KEXIUM could not prepare this Devnet swap.");
@@ -1027,7 +1045,7 @@ selectDataTab('TRADERS');
       if(confirmation.value?.err)throw new Error("The Devnet transaction was confirmed as failed. Signature: "+signature);
       const link="https://explorer.solana.com/tx/"+signature+"?cluster=devnet";
       say((side==="buy"?"BUY":"SELL")+" confirmed on Solana Devnet. Signature: "+signature+" · Open Explorer: "+link,"good");
-      $("quoteRoute").textContent="Raydium LaunchLab · Devnet";
+      $("quoteRoute").textContent=route.label;
       $("quoteTime").textContent=new Date().toLocaleTimeString();
       $("networkFee").textContent="Paid in Devnet SOL";
       $("quoteImpact").textContent="Not supplied by LaunchLab SDK";
