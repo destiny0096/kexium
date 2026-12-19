@@ -87,6 +87,17 @@ function allowRequest(req) {
 // Pool reserves and epoch are refreshed on each request.
 let previewContextPromise = null;
 let previewContextExpiresAt = 0;
+let previewPoolInfoCache = null;
+async function getPreviewPoolInfo(raydium) {
+  if (previewPoolInfoCache && previewPoolInfoCache.expiresAt > Date.now()) return previewPoolInfoCache.promise;
+  const entry = { expiresAt: Date.now() + 2500, promise: null };
+  entry.promise = raydium.launchpad.getRpcPoolInfo({ poolId: POOL }).catch(error => {
+    if (previewPoolInfoCache === entry) previewPoolInfoCache = null;
+    throw error;
+  });
+  previewPoolInfoCache = entry;
+  return entry.promise;
+}
 async function getPreviewContext() {
   if (previewContextPromise && (!previewContextExpiresAt || previewContextExpiresAt > Date.now())) return previewContextPromise;
   previewContextExpiresAt = 0;
@@ -134,7 +145,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
           CPMM_LOCK: "https://dynamic-ipfs-devnet.raydium.io/lock/cpmm/position"
         }
       });
-      const poolInfo = await raydium.launchpad.getRpcPoolInfo({ poolId: POOL });
+      const poolInfo = isPreview ? await getPreviewPoolInfo(raydium) : await raydium.launchpad.getRpcPoolInfo({ poolId: POOL });
       if (!poolInfo || !poolInfo.mintA.equals(MINT) || !poolInfo.mintB.equals(WSOL)) {
         return res.status(503).json({ ok: false, network: "devnet", error: "The saved CFX LaunchLab pool could not be verified." });
       }
