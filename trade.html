@@ -1148,6 +1148,14 @@ selectDataTab('TRADERS');
   function renderActivity(events, checkedAt, stale = false) {
     const host = el("llActivity");
     if (!host) return;
+    // A confirmed Solana transaction must appear only once, even when saved
+    // activity and a fresh API response contain overlapping records.
+    const seenSignatures = new Set();
+    events = events.filter(event => {
+      if (!event?.signature || seenSignatures.has(event.signature)) return false;
+      seenSignatures.add(event.signature);
+      return true;
+    });
     const fragment = document.createDocumentFragment();
     if (!events.length) {
       const empty = document.createElement("div");
