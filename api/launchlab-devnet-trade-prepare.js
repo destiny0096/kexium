@@ -13,6 +13,49 @@ const WSOL = new PublicKey("So11111111111111111111111111111111111111112");
 const PROGRAM = DEVNET_PROGRAM_ID.LAUNCHPAD_PROGRAM;
 const attempts = new Map();
 
+// Cache the wallet-bound Raydium SDK context briefly. Loading the SDK and token
+// metadata is the expensive part of transaction preparation; pool reserves,
+// epoch, platform config and blockhash remain fresh for every trade request.
+const tradeContexts = new Map();
+async function getTradeContext(wallet) {
+  const key = wallet.toBase58();
+  const cached = tradeContexts.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.promise;
+  const entry = { expiresAt: 0, promise: null };
+  entry.promise = (async () => {
+    const raydium = await Raydium.load({
+      connection, owner: wallet, cluster: "devnet", disableFeatureCheck: true,
+      disableLoadToken: true, blockhashCommitment: "confirmed", apiRequestTimeout: 10000,
+      urlConfigs: {
+        ...DEV_API_URLS, BASE_HOST: "https://api-v3-devnet.raydium.io",
+        OWNER_BASE_HOST: "https://owner-v1-devnet.raydium.io",
+        SWAP_HOST: "https://transaction-v1-devnet.raydium.io",
+        CPMM_LOCK: "https://dynamic-ipfs-devnet.raydium.io/lock/cpmm/position"
+      }
+    });
+    const [mintInfo, quoteInfo] = await Promise.all([
+      raydium.token.getTokenInfo(MINT), raydium.token.getTokenInfo(WSOL)
+    ]);
+    return { raydium, mintInfo, quoteInfo };
+  })();
+  tradeContexts.set(key, entry);
+  try {
+    const context = await entry.promise;
+    entry.expiresAt = Date.now() + 30000;
+    // Keep the cache bounded if many different wallets use the endpoint.
+    if (tradeContexts.size > 50) {
+      for (const [walletKey, value] of tradeContexts) {
+        if (value.expiresAt <= Date.now() || walletKey !== key) tradeContexts.delete(walletKey);
+        if (tradeContexts.size <= 40) break;
+      }
+    }
+    return context;
+  } catch (error) {
+    if (tradeContexts.get(key) === entry) tradeContexts.delete(key);
+    throw error;
+  }
+}
+
 function formatBaseUnits(value, decimals) {
   const raw = new BN(String(value ?? "0"));
   const scale = new BN(10).pow(new BN(decimals));
@@ -134,19 +177,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     if (isPreview) {
       ({ raydium, mintInfo, quoteInfo } = await getPreviewContext());
     } else {
-      raydium = await Raydium.load({
-        connection, owner: wallet, cluster: "devnet", disableFeatureCheck: true,
-        disableLoadToken: true, blockhashCommitment: "confirmed", apiRequestTimeout: 15000,
-        urlConfigs: {
-          ...DEV_API_URLS, BASE_HOST: "https://api-v3-devnet.raydium.io",
-          OWNER_BASE_HOST: "https://owner-v1-devnet.raydium.io",
-          SWAP_HOST: "https://transaction-v1-devnet.raydium.io",
-          CPMM_LOCK: "https://dynamic-ipfs-devnet.raydium.io/lock/cpmm/position"
-        }
-      });
-      [mintInfo, quoteInfo] = await Promise.all([
-        raydium.token.getTokenInfo(MINT), raydium.token.getTokenInfo(WSOL)
-      ]);
+      ({ raydium, mintInfo, quoteInfo } = await getTradeContext(wallet));
     }
     const poolInfo = await raydium.launchpad.getRpcPoolInfo({ poolId: POOL });
     if (!poolInfo || !poolInfo.mintA.equals(MINT) || !poolInfo.mintB.equals(WSOL)) {
@@ -155,10 +186,12 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     if (Number(poolInfo.status) !== 0) {
       throw new Error("The LaunchLab curve is not in the active funding stage. No transaction was prepared.");
     }
-    const platformAccount = await connection.getAccountInfo(poolInfo.platformId, "confirmed");
+    const [platformAccount, epochInfo] = await Promise.all([
+      connection.getAccountInfo(poolInfo.platformId, "confirmed"),
+      connection.getEpochInfo()
+    ]);
     if (!platformAccount || !platformAccount.owner.equals(PROGRAM)) throw new Error("The pool's PlatformConfig could not be verified.");
     const platformInfo = PlatformConfig.decode(platformAccount.data);
-    const epochInfo = await connection.getEpochInfo();
     const amount = parseAmount(req.body?.amount, side === "buy" ? 9 : Number(poolInfo.mintDecimalsA));
     const common = {
       programId: PROGRAM, mintA: MINT, mintAProgram: new PublicKey(mintInfo.programId),
