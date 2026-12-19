@@ -152,13 +152,13 @@ a{color:inherit;text-decoration:none}
         <div class="create-advanced" id="create-advanced-fields" hidden>
           <div class="create-fields">
             <div class="create-field"><label for="create-token-allocation">CURVE ALLOCATION</label><input id="create-token-allocation" value="Raydium LaunchLab default" disabled><span class="hint">The curve allocation is inherited from Raydium’s configured launch parameters.</span></div>
-            <div class="create-field"><label for="create-token-target">GRADUATION TARGET</label><input id="create-token-target" value="Raydium default · 85 SOL" disabled><span class="hint" id="create-token-target-hint">Raydium sets the default. Creators cannot change this value. On-chain minimum: check Raydium Devnet.</span></div>
+            <div class="create-field"><label for="create-token-target">GRADUATION TARGET</label><input id="create-token-target" value="Raydium default · 85 SOL" disabled><span class="hint" id="create-token-target-hint">Graduation happens automatically when Raydium’s configured fundraising target is reached. Creators cannot change it.</span></div>
           </div>
         </div>
         <div class="create-review" style="display:block">
           <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px">
             <button id="devnet-connect-wallet" type="button" style="border:1px solid #9870db;border-radius:9px;background:#2b1c43;color:#f2eaff;padding:10px 14px;font-size:10px;font-weight:900">Connect Phantom wallet</button>
-            <button id="devnet-check-config" type="button" style="border:1px solid #51406d;border-radius:9px;background:#171323;color:#d6c7f3;padding:10px 14px;font-size:10px;font-weight:900">Check Raydium Devnet</button>
+            <button id="devnet-check-config" type="button" hidden style="display:none">Check Raydium Devnet</button>
           </div>
           <div id="devnet-status" class="create-notice show" role="status" aria-live="polite">Devnet preparation: connect Phantom and verify the Raydium LaunchLab configuration. Every token-creation transaction will require your separate Phantom approval.</div>
           <div class="devnet-launch-actions">
@@ -261,11 +261,7 @@ a{color:inherit;text-decoration:none}
    const response=await fetch('/api/launchlab-devnet',{headers:{accept:'application/json'},cache:'no-store'});
    const data=await response.json();
    if(!response.ok||!data.ok)throw new Error(data.error||'Devnet configuration check failed');
-   const minimumSol=Number(data.minFundRaisingSol);
-   const minimumLabel=Number.isFinite(minimumSol)?minimumSol.toLocaleString('en-US',{maximumFractionDigits:4})+' SOL':'not returned';
-   const targetHint=byId('create-token-target-hint');
-   if(targetHint)targetHint.textContent='Raydium sets the 85 SOL SDK default. Creators cannot change it. Verified on-chain minimum for this Devnet config: '+minimumLabel+'.';
-   status.textContent='Raydium LaunchLab Devnet config verified. Program: '+data.programId+' · Global config: '+data.globalConfig+' · Quote mint: '+data.quoteMint+'. Trading fee rate: '+data.tradeFeeRate+'. On-chain minimum fundraising: '+minimumLabel+'. The graduation target remains Raydium’s default (85 SOL); no creator selection is required. No transaction has been sent; each launch transaction requires Phantom approval.';
+   status.textContent='Raydium LaunchLab Devnet configuration verified. The graduation target remains Raydium’s default (85 SOL); creators do not need to select it. No transaction has been sent; each launch transaction requires Phantom approval.';
   }catch(error){status.textContent='Devnet config check could not complete: '+(error?.message||'Unknown error')+'. No transaction was sent.';}
   finally{check.disabled=false;}
  });
