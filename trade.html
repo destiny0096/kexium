@@ -988,7 +988,7 @@ selectDataTab('TRADERS');
     }
     $("received").textContent="Refreshing quote…";
     $("estPrice").textContent="—";
-    cfxQuoteTimer=setTimeout(()=>previewQuote(generation),350);
+    cfxQuoteTimer=setTimeout(()=>previewQuote(generation),900);
   }
   async function applyPercentage(percent){
     try{
@@ -1250,8 +1250,8 @@ selectDataTab('TRADERS');
     if (event.detail?.mint === CFX_MINT) { void refresh(); void refreshActivity(); }
     else if (event.detail?.mint) card.style.display = "none";
   });
-  window.setInterval(refresh, 5000);
-  window.setInterval(refreshActivity, 3000);
+  window.setInterval(refresh, 15000);
+  window.setInterval(refreshActivity, 10000);
 })();
 </script>
 
