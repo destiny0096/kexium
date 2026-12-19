@@ -68,7 +68,8 @@
   .tabs{height:44px;gap:20px;padding:0 12px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
   .tab{height:44px;flex:0 0 auto;font-size:11px}
   .tableHead,.tableRow{width:650px;min-width:650px;grid-template-columns:1.2fr .8fr 1fr 1.2fr .8fr .6fr;padding:0 11px}
-  .right>.card:not(.quick){order:4;width:100%;margin:0 0 9px;padding:12px;border-radius:11px}
+  .right>#launchlabProgressCard{order:2;width:100%;margin:0 0 9px;padding:12px;border-radius:11px}
+  .right>.card:not(.quick):not(#launchlabProgressCard){order:4;width:100%;margin:0 0 9px;padding:12px;border-radius:11px}
   .card h3{font-size:14px}
 }
 @media(max-width:390px){
@@ -1068,8 +1069,13 @@ selectDataTab('TRADERS');
   };
   const show = (id, value) => { if (el(id)) el(id).textContent = value; };
   async function refresh() {
+    let savedMint = "";
+    try {
+      const saved = JSON.parse(localStorage.getItem("kexium_selected_token_v2") || "null");
+      savedMint = typeof saved === "string" ? saved : (saved?.mint || saved?.address || saved?.baseToken?.address || "");
+    } catch (_) {}
     const mint = new URLSearchParams(location.search).get("token") || "";
-    const selected = mint || (window.KEXIUM_SELECTED_MINT || "");
+    const selected = mint || window.KEXIUM_SELECTED_MINT || savedMint;
     if (selected !== CFX_MINT) { card.style.display = "none"; return; }
     card.style.display = "";
     try {
@@ -1100,6 +1106,10 @@ selectDataTab('TRADERS');
     }
   }
   refresh();
+  window.addEventListener("kexium-token-loaded", event => {
+    if (event.detail?.mint === CFX_MINT) void refresh();
+    else if (event.detail?.mint) card.style.display = "none";
+  });
   window.setInterval(refresh, 5000);
 })();
 </script>
