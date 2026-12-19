@@ -1075,7 +1075,16 @@ selectDataTab('TRADERS');
   const card = document.getElementById("launchlabProgressCard");
   if (!card) return;
   const el = id => document.getElementById(id);
-  const pct = value => Number.isFinite(Number(value)) ? Math.max(0, Math.min(100, Number(value))) : 0;
+  const pctFromRaw = (raw, target) => {
+    try {
+      const value = BigInt(String(raw ?? "0"));
+      const limit = BigInt(String(target ?? "0"));
+      if (value < 0n || limit <= 0n) return 0;
+      // Round to two decimal places in percentage units without floating-point drift.
+      const hundredths = (value * 10000n + limit / 2n) / limit;
+      return Math.min(10000, Number(hundredths)) / 100;
+    } catch (_) { return 0; }
+  };
   const fmt = (raw, decimals, max = 4) => {
     try {
       const n = BigInt(String(raw || "0"));
@@ -1100,8 +1109,8 @@ selectDataTab('TRADERS');
       const response = await fetch(STATUS_URL, { cache: "no-store", headers: { Accept: "application/json" } });
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || "Status unavailable");
-      const funding = pct(data.progress?.quoteRaisedPercent);
-      const sold = pct(data.progress?.curveSoldPercent);
+      const funding = pctFromRaw(data.progress?.quoteRaisedRaw, data.progress?.quoteTargetRaw);
+      const sold = pctFromRaw(data.progress?.curveTokensSoldRaw, data.progress?.curveTokenTargetRaw);
       show("llFunding", funding.toFixed(2) + "%");
       show("llSold", sold.toFixed(2) + "%");
       show("llFundingBar", "");
