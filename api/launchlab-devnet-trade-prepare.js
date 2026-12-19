@@ -145,7 +145,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
           CPMM_LOCK: "https://dynamic-ipfs-devnet.raydium.io/lock/cpmm/position"
         }
       });
-      const poolInfo = isPreview ? await getPreviewPoolInfo(raydium) : await raydium.launchpad.getRpcPoolInfo({ poolId: POOL });
+      const poolInfo = await raydium.launchpad.getRpcPoolInfo({ poolId: POOL });
       if (!poolInfo || !poolInfo.mintA.equals(MINT) || !poolInfo.mintB.equals(WSOL)) {
         return res.status(503).json({ ok: false, network: "devnet", error: "The saved CFX LaunchLab pool could not be verified." });
       }
