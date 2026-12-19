@@ -36,6 +36,8 @@ export default async function launchlabDevnetHandler(req, res) {
       curveType: Number(config.curveType),
       tradeFeeRate: String(config.tradeFeeRate),
       maxShareFeeRate: String(config.maxShareFeeRate),
+      minFundRaisingB: String(config.minFundRaisingB),
+      minFundRaisingSol: (Number(config.minFundRaisingB.toString()) / 1_000_000_000).toString(),
       cluster: "devnet",
       transactionsEnabled: false
     });
