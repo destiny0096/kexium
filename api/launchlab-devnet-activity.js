@@ -76,7 +76,7 @@ export default async function launchlabDevnetActivityHandler(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (req.method !== "GET") return res.status(405).json({ ok: false, error: "Method not allowed" });
   try {
-    if (Date.now() - cachedAt < 5000) {
+    if (Date.now() - cachedAt < 2000) {
       return res.status(200).json({ ok: true, network: "devnet", mint: MINT, poolId: POOL.toBase58(), events: cachedEvents, checkedAt: new Date(cachedAt).toISOString() });
     }
     if (!inflight) {
