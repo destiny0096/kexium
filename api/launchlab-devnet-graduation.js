@@ -89,10 +89,17 @@ async function findGraduatedCpmmPool(raydium) {
   return null;
 }
 
+let cachedStatus = null;
+let cachedStatusAt = 0;
+const STATUS_CACHE_MS = 3000;
+
 export default async function launchlabDevnetGraduationHandler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (req.method !== "GET") return res.status(405).json({ ok: false, error: "Method not allowed" });
+  if (cachedStatus && Date.now() - cachedStatusAt < STATUS_CACHE_MS) {
+    return res.status(200).json(cachedStatus);
+  }
 
   try {
     const raydium = await getSdk();
@@ -110,7 +117,7 @@ export default async function launchlabDevnetGraduationHandler(req, res) {
     const graduated = Boolean(cpmmPool);
     const quoteDecimals = Number(pool.mintDecimalsB ?? 9);
     const tokenDecimals = Number(pool.mintDecimalsA ?? 6);
-    return res.status(200).json({
+    const payload = {
       ok: true,
       network: "devnet",
       mint: MINT.toBase58(),
@@ -132,7 +139,10 @@ export default async function launchlabDevnetGraduationHandler(req, res) {
       },
       cpmmPool,
       checkedAt: new Date().toISOString()
-    });
+    };
+    cachedStatus = payload;
+    cachedStatusAt = Date.now();
+    return res.status(200).json(payload);
   } catch (error) {
     console.error("KEXIUM LaunchLab graduation status read failed:", error?.message || error);
     return res.status(502).json({
