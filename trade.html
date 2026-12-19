@@ -105,6 +105,15 @@
   <div class="infoRow"><span>Trading route</span><b id="llRoute">LaunchLab</b></div>
   <div id="llPool" style="display:none;font-size:10px;color:#9eb6ca;overflow-wrap:anywhere;margin-top:6px"></div>
   <div id="llChecked" style="font-size:10px;color:#718397;margin-top:8px">Live Devnet status · updates automatically</div>
+  <div style="border-top:1px solid #35264f;margin-top:12px;padding-top:10px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+      <strong style="font-size:12px">CURVE ACTIVITY</strong>
+      <span id="llActivityChecked" style="font-size:9px;color:#718397">LIVE DEVNET</span>
+    </div>
+    <div id="llActivity" aria-live="polite" style="display:grid;gap:7px;font-size:11px;color:#9aabba">
+      <div>No confirmed curve swaps loaded yet.</div>
+    </div>
+  </div>
 </section>
 <section class="card quick"><h3>BUY / SELL</h3><div class="buySell"><button id="buy" class="bs buy active">BUY</button><button id="sell" class="bs sell">SELL</button></div><div class="orderTabs"><button class="orderTab active" data-order="Market">Market</button><button class="orderTab" data-order="Limit">Limit</button><button class="orderTab" data-order="Stop">Stop</button></div><label class="fieldLabel">Amount</label><div class="inputBox"><input id="amountInput" type="number" inputmode="decimal" step="any" min="0" placeholder="0.0"><span>◎ SOL</span></div><div id="triggerWrap" class="hiddenField"><label class="fieldLabel">Trigger Price</label><div class="inputBox"><span>$</span><input id="triggerInput" type="number" inputmode="decimal" step="any" min="0" placeholder="0.00245"><span>USD</span></div></div><div class="chips"><button class="chip" type="button" data-pct="25">25%</button><button class="chip" type="button" data-pct="50">50%</button><button class="chip" type="button" data-pct="75">75%</button><button class="chip" type="button" data-pct="100">100%</button></div><button id="exec" class="exec">BUY NOVA</button><div class="estimate"><div class="est"><span>Order Type</span><b id="orderSummary">Market</b></div><div class="est"><span>Est. Price</span><b id="estPrice">~ $0.00245</b></div><div class="est"><span>Est. Received</span><b id="received">~ 0 NOVA</b></div><div class="est"><span>Network Fee</span><b id="networkFee">Not calculated</b></div></div><div class="quotePanel"><div id="quoteStatus" class="quoteStatus">Quote preview only. No transaction will be created or sent.</div><div class="quoteDetail"><span>Route</span><b id="quoteRoute">—</b></div><div class="quoteDetail"><span>Price impact</span><b id="quoteImpact">—</b></div><div class="quoteDetail"><span>Slippage protection</span><b id="quoteSlippage">Jupiter RTSE</b></div><div class="quoteDetail"><span>Jupiter fee</span><b id="quoteFee">—</b></div><div class="quoteDetail"><span>Quote time</span><b id="quoteTime">—</b></div><div class="quoteNote">Indicative quote only. Prices can change. KEXIUM will not sign or submit transactions in this milestone.</div></div></section>
 <section class="card"><h3>Token Info</h3><div class="infoRow"><span>Price</span><b id="iPrice">—</b></div><div class="infoRow"><span>24H Change</span><b id="iChange" class="pos">—</b></div><div class="infoRow"><span>Market Cap</span><b id="iMcap">—</b></div><div class="infoRow"><span>FDV</span><b id="iFdv">—</b></div><div class="infoRow"><span>Liquidity</span><b id="iLiquidity">—</b></div><div class="infoRow"><span>Chart High</span><b id="iAth">—</b></div><div class="infoRow"><span>Holders</span><b id="iHolders">—</b></div><div class="contract"><span style="color:#8998a8;font-size:12px">Contract</span><b id="contractAddress" style="font-size:12px">7xK3…91Pq　<button class="copy">▣</button></b></div></section>
@@ -1072,6 +1081,7 @@ selectDataTab('TRADERS');
 (() => {
   const CFX_MINT = "C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE";
   const STATUS_URL = "/api/launchlab-devnet-graduation";
+  const ACTIVITY_URL = "/api/launchlab-devnet-activity";
   const card = document.getElementById("launchlabProgressCard");
   if (!card) return;
   const el = id => document.getElementById(id);
@@ -1132,12 +1142,66 @@ selectDataTab('TRADERS');
       console.warn("KEXIUM LaunchLab progress refresh failed:", error);
     }
   }
+  async function refreshActivity() {
+    const host = el("llActivity");
+    if (!host) return;
+    try {
+      const response = await fetch(ACTIVITY_URL, { cache: "no-store", headers: { Accept: "application/json" } });
+      const data = await response.json();
+      if (!response.ok || !data.ok || !Array.isArray(data.events)) throw new Error(data.error || "Activity unavailable");
+      host.replaceChildren();
+      if (!data.events.length) {
+        const empty = document.createElement("div");
+        empty.textContent = "No confirmed CFX curve swaps found yet.";
+        host.appendChild(empty);
+      }
+      for (const event of data.events) {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border:1px solid #28223c;border-radius:6px;background:#0b111b";
+        const details = document.createElement("div");
+        details.style.cssText = "display:grid;gap:3px;min-width:0";
+        const action = document.createElement("strong");
+        const isBuy = event.side === "buy";
+        action.style.color = isBuy ? "#18d69a" : "#ef7180";
+        action.textContent = (isBuy ? "BUY " : "SELL ") + String(event.tokenAmount || "—") + " CFX";
+        const wallet = document.createElement("span");
+        wallet.style.cssText = "font-size:9px;color:#8292a5";
+        wallet.textContent = String(event.wallet || "").slice(0, 4) + "…" + String(event.wallet || "").slice(-4);
+        wallet.title = String(event.wallet || "");
+        details.append(action, wallet);
+        const meta = document.createElement("div");
+        meta.style.cssText = "display:grid;gap:4px;justify-items:end;flex:0 0 auto";
+        const time = document.createElement("span");
+        time.style.cssText = "font-size:9px;color:#8292a5";
+        time.textContent = event.blockTime ? new Date(event.blockTime * 1000).toLocaleTimeString() : "Confirmed";
+        const link = document.createElement("a");
+        link.href = "https://explorer.solana.com/tx/" + encodeURIComponent(event.signature) + "?cluster=devnet";
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "View tx ↗";
+        link.style.cssText = "font-size:9px;color:#a78bfa;text-decoration:none";
+        meta.append(time, link);
+        row.append(details, meta);
+        host.appendChild(row);
+      }
+      show("llActivityChecked", "Confirmed · " + new Date(data.checkedAt).toLocaleTimeString());
+    } catch (error) {
+      host.replaceChildren();
+      const failed = document.createElement("div");
+      failed.textContent = "Live activity temporarily unavailable. Retrying automatically.";
+      host.appendChild(failed);
+      show("llActivityChecked", "RETRYING");
+      console.warn("KEXIUM LaunchLab activity refresh failed:", error);
+    }
+  }
   refresh();
+  refreshActivity();
   window.addEventListener("kexium-token-loaded", event => {
-    if (event.detail?.mint === CFX_MINT) void refresh();
+    if (event.detail?.mint === CFX_MINT) { void refresh(); void refreshActivity(); }
     else if (event.detail?.mint) card.style.display = "none";
   });
   window.setInterval(refresh, 5000);
+  window.setInterval(refreshActivity, 10000);
 })();
 </script>
 
