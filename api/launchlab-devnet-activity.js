@@ -64,9 +64,12 @@ async function loadActivities() {
     { commitment: "confirmed", maxSupportedTransactionVersion: 0 }
   );
   const events = [];
+  const seenSignatures = new Set();
   for (let index = 0; index < candidates.length; index += 1) {
     const event = parseActivity(candidates[index], transactions[index]);
-    if (event) events.push(event);
+    if (!event || !event.signature || seenSignatures.has(event.signature)) continue;
+    seenSignatures.add(event.signature);
+    events.push(event);
     if (events.length >= LIMIT) break;
   }
   return events;
