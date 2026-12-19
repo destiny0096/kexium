@@ -1142,18 +1142,29 @@ selectDataTab('TRADERS');
       console.warn("KEXIUM LaunchLab progress refresh failed:", error);
     }
   }
+  let activityRequestInFlight = false;
+  let hasConfirmedActivity = false;
   async function refreshActivity() {
     const host = el("llActivity");
-    if (!host) return;
+    if (!host || activityRequestInFlight) return;
+    activityRequestInFlight = true;
     try {
       const response = await fetch(ACTIVITY_URL, { cache: "no-store", headers: { Accept: "application/json" } });
       const data = await response.json();
       if (!response.ok || !data.ok || !Array.isArray(data.events)) throw new Error(data.error || "Activity unavailable");
-      host.replaceChildren();
+
+      // Keep the last confirmed rows on screen during temporary RPC/API gaps.
+      // A successful empty response must not erase activity already shown.
+      if (!data.events.length && hasConfirmedActivity) {
+        show("llActivityChecked", "No new swaps · showing last confirmed activity");
+        return;
+      }
+
+      const fragment = document.createDocumentFragment();
       if (!data.events.length) {
         const empty = document.createElement("div");
         empty.textContent = "No confirmed CFX curve swaps found yet.";
-        host.appendChild(empty);
+        fragment.appendChild(empty);
       }
       for (const event of data.events) {
         const row = document.createElement("div");
@@ -1182,16 +1193,22 @@ selectDataTab('TRADERS');
         link.style.cssText = "font-size:9px;color:#a78bfa;text-decoration:none";
         meta.append(time, link);
         row.append(details, meta);
-        host.appendChild(row);
+        fragment.appendChild(row);
       }
+      host.replaceChildren(fragment);
+      hasConfirmedActivity = data.events.length > 0 || hasConfirmedActivity;
       show("llActivityChecked", "Confirmed · " + new Date(data.checkedAt).toLocaleTimeString());
     } catch (error) {
-      host.replaceChildren();
-      const failed = document.createElement("div");
-      failed.textContent = "Live activity temporarily unavailable. Retrying automatically.";
-      host.appendChild(failed);
-      show("llActivityChecked", "RETRYING");
+      // Do not clear or replace the last visible activity on a transient failure.
+      if (!hasConfirmedActivity && !host.childElementCount) {
+        const pending = document.createElement("div");
+        pending.textContent = "Connecting to Solana Devnet activity…";
+        host.appendChild(pending);
+      }
+      show("llActivityChecked", hasConfirmedActivity ? "Connection issue · keeping last confirmed activity" : "RETRYING");
       console.warn("KEXIUM LaunchLab activity refresh failed:", error);
+    } finally {
+      activityRequestInFlight = false;
     }
   }
   refresh();
@@ -1201,7 +1218,7 @@ selectDataTab('TRADERS');
     else if (event.detail?.mint) card.style.display = "none";
   });
   window.setInterval(refresh, 5000);
-  window.setInterval(refreshActivity, 10000);
+  window.setInterval(refreshActivity, 3000);
 })();
 </script>
 
