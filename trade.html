@@ -94,6 +94,17 @@
 <section class="chartBottomTabs"><div class="tabs"><button class="tab active">TRADERS</button><button class="tab">TRADES</button><button class="tab">HOLDERS</button><button class="tab">CALLOUTS</button></div><div class="tableHead"><span>TRADER</span><span>ACTION</span><span>ENTRY MC</span><span>CURRENT / EXIT MC</span><span>PNL</span><span>TIME</span></div><div class="emptyState" style="padding:18px 20px;color:#8290a0;font-size:12px">Paste a Solana mint address to load verified live data.</div></section>
 </main>
 <aside class="right">
+<section class="card" id="launchlabProgressCard" style="border-color:#51318a;background:linear-gradient(145deg,#17102a,#0b141e)">
+  <h3 style="display:flex;align-items:center;justify-content:space-between;gap:8px">BONDING CURVE <span id="llStage" style="font-size:10px;color:#b99aff">CHECKING…</span></h3>
+  <div class="infoRow"><span>Funding progress</span><b id="llFunding">—</b></div>
+  <div style="height:7px;background:#202033;border-radius:8px;overflow:hidden"><div id="llFundingBar" style="height:100%;width:0%;background:linear-gradient(90deg,#7c3aed,#c084fc);border-radius:8px"></div></div>
+  <div class="infoRow" style="margin-top:8px"><span>Curve tokens sold</span><b id="llSold">—</b></div>
+  <div style="height:7px;background:#202033;border-radius:8px;overflow:hidden"><div id="llSoldBar" style="height:100%;width:0%;background:linear-gradient(90deg,#2563eb,#60a5fa);border-radius:8px"></div></div>
+  <div class="infoRow" style="margin-top:8px"><span>SOL raised</span><b id="llRaised">—</b></div>
+  <div class="infoRow"><span>Trading route</span><b id="llRoute">LaunchLab</b></div>
+  <div id="llPool" style="display:none;font-size:10px;color:#9eb6ca;overflow-wrap:anywhere;margin-top:6px"></div>
+  <div id="llChecked" style="font-size:10px;color:#718397;margin-top:8px">Live Devnet status · updates automatically</div>
+</section>
 <section class="card quick"><h3>BUY / SELL</h3><div class="buySell"><button id="buy" class="bs buy active">BUY</button><button id="sell" class="bs sell">SELL</button></div><div class="orderTabs"><button class="orderTab active" data-order="Market">Market</button><button class="orderTab" data-order="Limit">Limit</button><button class="orderTab" data-order="Stop">Stop</button></div><label class="fieldLabel">Amount</label><div class="inputBox"><input id="amountInput" type="number" inputmode="decimal" step="any" min="0" placeholder="0.0"><span>◎ SOL</span></div><div id="triggerWrap" class="hiddenField"><label class="fieldLabel">Trigger Price</label><div class="inputBox"><span>$</span><input id="triggerInput" type="number" inputmode="decimal" step="any" min="0" placeholder="0.00245"><span>USD</span></div></div><div class="chips"><button class="chip" type="button" data-pct="25">25%</button><button class="chip" type="button" data-pct="50">50%</button><button class="chip" type="button" data-pct="75">75%</button><button class="chip" type="button" data-pct="100">100%</button></div><button id="exec" class="exec">BUY NOVA</button><div class="estimate"><div class="est"><span>Order Type</span><b id="orderSummary">Market</b></div><div class="est"><span>Est. Price</span><b id="estPrice">~ $0.00245</b></div><div class="est"><span>Est. Received</span><b id="received">~ 0 NOVA</b></div><div class="est"><span>Network Fee</span><b id="networkFee">Not calculated</b></div></div><div class="quotePanel"><div id="quoteStatus" class="quoteStatus">Quote preview only. No transaction will be created or sent.</div><div class="quoteDetail"><span>Route</span><b id="quoteRoute">—</b></div><div class="quoteDetail"><span>Price impact</span><b id="quoteImpact">—</b></div><div class="quoteDetail"><span>Slippage protection</span><b id="quoteSlippage">Jupiter RTSE</b></div><div class="quoteDetail"><span>Jupiter fee</span><b id="quoteFee">—</b></div><div class="quoteDetail"><span>Quote time</span><b id="quoteTime">—</b></div><div class="quoteNote">Indicative quote only. Prices can change. KEXIUM will not sign or submit transactions in this milestone.</div></div></section>
 <section class="card"><h3>Token Info</h3><div class="infoRow"><span>Price</span><b id="iPrice">—</b></div><div class="infoRow"><span>24H Change</span><b id="iChange" class="pos">—</b></div><div class="infoRow"><span>Market Cap</span><b id="iMcap">—</b></div><div class="infoRow"><span>FDV</span><b id="iFdv">—</b></div><div class="infoRow"><span>Liquidity</span><b id="iLiquidity">—</b></div><div class="infoRow"><span>Chart High</span><b id="iAth">—</b></div><div class="infoRow"><span>Holders</span><b id="iHolders">—</b></div><div class="contract"><span style="color:#8998a8;font-size:12px">Contract</span><b id="contractAddress" style="font-size:12px">7xK3…91Pq　<button class="copy">▣</button></b></div></section>
 <section class="card"><h3>Trading Stats</h3><div class="infoRow"><span>24H Volume</span><b id="sVolume">—</b></div><div class="infoRow"><span>5M Volume</span><b id="s5m">—</b></div><div class="infoRow"><span>1H Volume</span><b id="s1h">—</b></div><div class="infoRow"><span>Buys</span><b id="sBuys" class="pos">—</b></div><div class="infoRow"><span>Sells</span><b id="sSells">—</b></div><div class="infoRow"><span>Buy/Sell Ratio</span><b id="sRatio">—</b></div></section>
@@ -1037,5 +1048,61 @@ selectDataTab('TRADERS');
   setTradeMode();
 })();
 </script>
+
+<script>
+(() => {
+  const CFX_MINT = "C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE";
+  const STATUS_URL = "/api/launchlab-devnet-graduation";
+  const card = document.getElementById("launchlabProgressCard");
+  if (!card) return;
+  const el = id => document.getElementById(id);
+  const pct = value => Number.isFinite(Number(value)) ? Math.max(0, Math.min(100, Number(value))) : 0;
+  const fmt = (raw, decimals, max = 4) => {
+    try {
+      const n = BigInt(String(raw || "0"));
+      const d = 10n ** BigInt(Number(decimals || 0));
+      const whole = n / d;
+      const fraction = (n % d).toString().padStart(Number(decimals || 0), "0").slice(0, max).replace(/0+$/, "");
+      return fraction ? whole.toString() + "." + fraction : whole.toString();
+    } catch (_) { return "—"; }
+  };
+  const show = (id, value) => { if (el(id)) el(id).textContent = value; };
+  async function refresh() {
+    const mint = new URLSearchParams(location.search).get("token") || "";
+    const selected = mint || (window.KEXIUM_SELECTED_MINT || "");
+    if (selected !== CFX_MINT) { card.style.display = "none"; return; }
+    card.style.display = "";
+    try {
+      const response = await fetch(STATUS_URL, { cache: "no-store", headers: { Accept: "application/json" } });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || "Status unavailable");
+      const funding = pct(data.progress?.quoteRaisedPercent);
+      const sold = pct(data.progress?.curveSoldPercent);
+      show("llFunding", funding.toFixed(2) + "%");
+      show("llSold", sold.toFixed(2) + "%");
+      show("llFundingBar", "");
+      if (el("llFundingBar")) el("llFundingBar").style.width = funding + "%";
+      if (el("llSoldBar")) el("llSoldBar").style.width = sold + "%";
+      show("llRaised", fmt(data.progress?.quoteRaisedRaw, data.progress?.quoteDecimals, 6) + " SOL");
+      const stage = data.stage === "graduated" ? "GRADUATED" : data.stage === "graduation_pending" ? "MIGRATION PENDING" : "BONDING CURVE LIVE";
+      show("llStage", stage);
+      show("llRoute", data.stage === "graduated" && data.cpmmPool?.verified ? "Raydium CPMM" : "Raydium LaunchLab");
+      if (data.cpmmPool?.poolId) {
+        show("llPool", "Verified CPMM pool: " + data.cpmmPool.poolId);
+        el("llPool").style.display = "block";
+      }
+      show("llChecked", "Devnet · checked " + new Date(data.checkedAt).toLocaleTimeString());
+      card.dataset.status = data.stage;
+    } catch (error) {
+      show("llStage", "STATUS RETRYING");
+      show("llChecked", "Could not refresh on-chain status. Retrying automatically.");
+      console.warn("KEXIUM LaunchLab progress refresh failed:", error);
+    }
+  }
+  refresh();
+  window.setInterval(refresh, 15000);
+})();
+</script>
+
 </body>
 </html>
