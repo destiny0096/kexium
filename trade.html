@@ -1144,6 +1144,56 @@ selectDataTab('TRADERS');
   }
   let activityRequestInFlight = false;
   let hasConfirmedActivity = false;
+  const ACTIVITY_STORAGE_KEY = "kexium_cfx_curve_activity_v1";
+  function renderActivity(events, checkedAt, stale = false) {
+    const host = el("llActivity");
+    if (!host) return;
+    const fragment = document.createDocumentFragment();
+    if (!events.length) {
+      const empty = document.createElement("div");
+      empty.textContent = "No confirmed CFX curve swaps found yet.";
+      fragment.appendChild(empty);
+    }
+    for (const event of events) {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border:1px solid #28223c;border-radius:6px;background:#0b111b";
+      const details = document.createElement("div");
+      details.style.cssText = "display:grid;gap:3px;min-width:0";
+      const action = document.createElement("strong");
+      const isBuy = event.side === "buy";
+      action.style.color = isBuy ? "#18d69a" : "#ef7180";
+      action.textContent = (isBuy ? "BUY " : "SELL ") + String(event.tokenAmount || "—") + " CFX";
+      const wallet = document.createElement("span");
+      wallet.style.cssText = "font-size:9px;color:#8292a5";
+      wallet.textContent = String(event.wallet || "").slice(0, 4) + "…" + String(event.wallet || "").slice(-4);
+      wallet.title = String(event.wallet || "");
+      details.append(action, wallet);
+      const meta = document.createElement("div");
+      meta.style.cssText = "display:grid;gap:4px;justify-items:end;flex:0 0 auto";
+      const time = document.createElement("span");
+      time.style.cssText = "font-size:9px;color:#8292a5";
+      time.textContent = event.blockTime ? new Date(event.blockTime * 1000).toLocaleTimeString() : "Confirmed";
+      const link = document.createElement("a");
+      link.href = "https://explorer.solana.com/tx/" + encodeURIComponent(event.signature) + "?cluster=devnet";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "View tx ↗";
+      link.style.cssText = "font-size:9px;color:#a78bfa;text-decoration:none";
+      meta.append(time, link);
+      row.append(details, meta);
+      fragment.appendChild(row);
+    }
+    host.replaceChildren(fragment);
+    hasConfirmedActivity = events.length > 0 || hasConfirmedActivity;
+    show("llActivityChecked", stale ? "Showing saved confirmed activity · reconnecting" : "Confirmed · " + new Date(checkedAt || Date.now()).toLocaleTimeString());
+  }
+  // Restore the last confirmed swaps immediately, including after a page refresh.
+  try {
+    const saved = JSON.parse(localStorage.getItem(ACTIVITY_STORAGE_KEY) || "null");
+    if (saved && Array.isArray(saved.events) && saved.events.length) {
+      renderActivity(saved.events, saved.checkedAt, true);
+    }
+  } catch (_) {}
   async function refreshActivity() {
     const host = el("llActivity");
     if (!host || activityRequestInFlight) return;
@@ -1160,44 +1210,19 @@ selectDataTab('TRADERS');
         return;
       }
 
-      const fragment = document.createDocumentFragment();
-      if (!data.events.length) {
-        const empty = document.createElement("div");
-        empty.textContent = "No confirmed CFX curve swaps found yet.";
-        fragment.appendChild(empty);
+      if (data.events.length) {
+        renderActivity(data.events, data.checkedAt, false);
+        try {
+          localStorage.setItem(ACTIVITY_STORAGE_KEY, JSON.stringify({
+            events: data.events,
+            checkedAt: data.checkedAt || new Date().toISOString()
+          }));
+        } catch (_) {}
+      } else if (!hasConfirmedActivity) {
+        renderActivity([], data.checkedAt, false);
+      } else {
+        show("llActivityChecked", "No new swaps · showing last confirmed activity");
       }
-      for (const event of data.events) {
-        const row = document.createElement("div");
-        row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border:1px solid #28223c;border-radius:6px;background:#0b111b";
-        const details = document.createElement("div");
-        details.style.cssText = "display:grid;gap:3px;min-width:0";
-        const action = document.createElement("strong");
-        const isBuy = event.side === "buy";
-        action.style.color = isBuy ? "#18d69a" : "#ef7180";
-        action.textContent = (isBuy ? "BUY " : "SELL ") + String(event.tokenAmount || "—") + " CFX";
-        const wallet = document.createElement("span");
-        wallet.style.cssText = "font-size:9px;color:#8292a5";
-        wallet.textContent = String(event.wallet || "").slice(0, 4) + "…" + String(event.wallet || "").slice(-4);
-        wallet.title = String(event.wallet || "");
-        details.append(action, wallet);
-        const meta = document.createElement("div");
-        meta.style.cssText = "display:grid;gap:4px;justify-items:end;flex:0 0 auto";
-        const time = document.createElement("span");
-        time.style.cssText = "font-size:9px;color:#8292a5";
-        time.textContent = event.blockTime ? new Date(event.blockTime * 1000).toLocaleTimeString() : "Confirmed";
-        const link = document.createElement("a");
-        link.href = "https://explorer.solana.com/tx/" + encodeURIComponent(event.signature) + "?cluster=devnet";
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.textContent = "View tx ↗";
-        link.style.cssText = "font-size:9px;color:#a78bfa;text-decoration:none";
-        meta.append(time, link);
-        row.append(details, meta);
-        fragment.appendChild(row);
-      }
-      host.replaceChildren(fragment);
-      hasConfirmedActivity = data.events.length > 0 || hasConfirmedActivity;
-      show("llActivityChecked", "Confirmed · " + new Date(data.checkedAt).toLocaleTimeString());
     } catch (error) {
       // Do not clear or replace the last visible activity on a transient failure.
       if (!hasConfirmedActivity && !host.childElementCount) {
