@@ -261,7 +261,11 @@ a{color:inherit;text-decoration:none}
    const response=await fetch('/api/launchlab-devnet',{headers:{accept:'application/json'},cache:'no-store'});
    const data=await response.json();
    if(!response.ok||!data.ok)throw new Error(data.error||'Devnet configuration check failed');
-   const minimumSol=Number(data.minFundRaisingSol);\n   const minimumLabel=Number.isFinite(minimumSol)?minimumSol.toLocaleString('en-US',{maximumFractionDigits:4})+' SOL':'not returned';\n   const targetHint=byId('create-token-target-hint');\n   if(targetHint)targetHint.textContent='Raydium sets the 85 SOL SDK default. Creators cannot change it. Verified on-chain minimum for this Devnet config: '+minimumLabel+'.';\n   status.textContent='Raydium LaunchLab Devnet config verified. Program: '+data.programId+' · Global config: '+data.globalConfig+' · Quote mint: '+data.quoteMint+'. Trading fee rate: '+data.tradeFeeRate+'. On-chain minimum fundraising: '+minimumLabel+'. The graduation target remains Raydium’s default (85 SOL); no creator selection is required. No transaction has been sent; each launch transaction requires Phantom approval.';
+   const minimumSol=Number(data.minFundRaisingSol);
+   const minimumLabel=Number.isFinite(minimumSol)?minimumSol.toLocaleString('en-US',{maximumFractionDigits:4})+' SOL':'not returned';
+   const targetHint=byId('create-token-target-hint');
+   if(targetHint)targetHint.textContent='Raydium sets the 85 SOL SDK default. Creators cannot change it. Verified on-chain minimum for this Devnet config: '+minimumLabel+'.';
+   status.textContent='Raydium LaunchLab Devnet config verified. Program: '+data.programId+' · Global config: '+data.globalConfig+' · Quote mint: '+data.quoteMint+'. Trading fee rate: '+data.tradeFeeRate+'. On-chain minimum fundraising: '+minimumLabel+'. The graduation target remains Raydium’s default (85 SOL); no creator selection is required. No transaction has been sent; each launch transaction requires Phantom approval.';
   }catch(error){status.textContent='Devnet config check could not complete: '+(error?.message||'Unknown error')+'. No transaction was sent.';}
   finally{check.disabled=false;}
  });
