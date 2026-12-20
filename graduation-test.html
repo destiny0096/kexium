@@ -43,6 +43,18 @@
 <div class="actions"><button id="check" disabled>Check test pool status</button></div>
 <div id="check-status" class="status" role="status" aria-live="polite">The monitor will verify only the test mint and pool you enter here.</div>
 </section>
+<section class="panel">
+<h2>5 · Trade the graduated CPMM pool</h2>
+<p class="warning">KGT only · Devnet only. This section verifies the completed LaunchLab graduation and the exact CPMM pool before preparing a swap. No transaction is sent until you review and sign it in Phantom. Start with a tiny buy such as 0.001 SOL.</p>
+<div class="small">VERIFIED CPMM POOL</div>
+<p class="small" style="overflow-wrap:anywhere">HMmxQJFczpWiW6zPekSjj1GsbVoUoNU8MzcSBhteDF8U</p>
+<div class="actions"><button id="cpmm-refresh" class="secondary">Check KGT wallet balance</button></div>
+<div id="cpmm-balance" class="status" role="status" aria-live="polite">Connect Phantom to check your KGT and Devnet SOL balances.</div>
+<label class="field"><span>SWAP AMOUNT (SOL FOR BUY / KGT FOR SELL)</span><input id="cpmm-amount" inputmode="decimal" value="0.001" placeholder="0.001"></label>
+<div class="actions"><button id="cpmm-prepare-buy">Prepare CPMM BUY</button><button id="cpmm-prepare-sell" class="secondary">Prepare CPMM SELL</button></div>
+<div class="actions"><button id="cpmm-approve" disabled>Review & sign swap in Phantom</button></div>
+<div id="cpmm-status" class="status" role="status" aria-live="polite">No CPMM transaction prepared. First check your wallet balance.</div>
+</section>
 </main>
 <script type="module" src="/graduation-test.js"></script>
 </body></html>
