@@ -24,6 +24,9 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
       $("connect").textContent = "Wallet connected ✓";
       $("prepare").disabled = false;
       $("prepare-buy").disabled = false;
+      $("cpmm-refresh").disabled = false;
+      $("cpmm-prepare-buy").disabled = false;
+      $("cpmm-prepare-sell").disabled = false;
       say("prepare-status", "Connected wallet: " + walletAddress + "\nConfirm Phantom is set to Solana Devnet. No transaction has been requested.");
     } catch (e) { say("prepare-status", e?.message || "Wallet connection failed."); }
   });
@@ -253,6 +256,9 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
       if (p.publicKey.toString() !== walletAddress) throw new Error("Phantom account changed. Reconnect before trading.");
       const amount = $("cpmm-amount").value.trim();
       if (!/^\d+(\.\d+)?$/.test(amount) || Number(amount) <= 0) throw new Error("Enter a valid positive swap amount.");
+      const balances = await refreshCpmmBalances();
+      if (side === "buy" && balances.sol < Number(amount) + 0.00001) throw new Error("Your Devnet SOL balance is too low for this buy plus network fees.");
+      if (side === "sell" && balances.kgt < Number(amount)) throw new Error("Your KGT wallet balance is lower than the sell amount.");
       say("cpmm-status", "Verifying KGT graduation and the CPMM pool, then calculating your " + side.toUpperCase() + " quote… No transaction will be sent yet.");
       const response = await fetch("/api/launchlab-graduation-test-buy-prepare", {
         method: "POST",
