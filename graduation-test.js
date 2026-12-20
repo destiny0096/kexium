@@ -330,4 +330,5 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
       $("cpmm-approve").disabled = !preparedCpmm;
     }
   });
-\n})();
+
+})();
