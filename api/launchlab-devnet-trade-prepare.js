@@ -9,6 +9,7 @@ const RPC = "https://api.devnet.solana.com";
 const connection = new Connection(RPC, "confirmed");
 const MINT = new PublicKey("C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE");
 const POOL = new PublicKey("B58Tp7EhSZHV4ANubh5ZqgxtBsQauhu577ZD7R1SMpiB");
+const TEST_TOKENS = new Map([[MINT.toBase58(), {poolId: POOL.toBase58(), symbol: "CFX", name: "KEXIUM CFX"}], ["ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN", {poolId: "4UmrJgCA3Gxh85bA6uYiEsBB8mX7eiZsab3jTweDzN94", symbol: "KGT", name: "KEXIUM Graduation Test"}], ["AVa4vTzmMKGzLfK9CQiPWWNjCsYzTcsFMgaoMTaT7jBx", {poolId: "EW5SETa4HdNRt52sFFtH5eFid38WgrrZbumi9A4B5LNb", symbol: "KGT2", name: "KEXIUM Graduation Test 2"}]]);
 const WSOL = new PublicKey("So11111111111111111111111111111111111111112");
 const PROGRAM = DEVNET_PROGRAM_ID.LAUNCHPAD_PROGRAM;
 const attempts = new Map();
@@ -17,8 +18,8 @@ const attempts = new Map();
 // metadata is the expensive part of transaction preparation; pool reserves,
 // epoch, platform config and blockhash remain fresh for every trade request.
 const tradeContexts = new Map();
-async function getTradeContext(wallet) {
-  const key = wallet.toBase58();
+async function getTradeContext(wallet, selectedMint = MINT) {
+  const key = wallet.toBase58() + ':' + selectedMint.toBase58();
   const cached = tradeContexts.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.promise;
   const entry = { expiresAt: 0, promise: null };
@@ -34,7 +35,7 @@ async function getTradeContext(wallet) {
       }
     });
     const [mintInfo, quoteInfo] = await Promise.all([
-      raydium.token.getTokenInfo(MINT), raydium.token.getTokenInfo(WSOL)
+      raydium.token.getTokenInfo(selectedMint), raydium.token.getTokenInfo(WSOL)
     ]);
     return { raydium, mintInfo, quoteInfo };
   })();
@@ -88,14 +89,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (req.method === "GET") {
     try {
-      const supported = new Map([
-        ["C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE", {
-          poolId: "B58Tp7EhSZHV4ANubh5ZqgxtBsQauhu577ZD7R1SMpiB", symbol: "CFX", name: "KEXIUM CFX"
-        }],
-        ["ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN", {
-          poolId: "4UmrJgCA3Gxh85bA6uYiEsBB8mX7eiZsab3jTweDzN94", symbol: "KGT", name: "KEXIUM Graduation Test"
-        }]
-      ]);
+      const supported = TEST_TOKENS;
       const mintText = String(req.query?.mint || MINT.toBase58()).trim();
       const token = supported.get(mintText);
       if (!token) return res.status(400).json({ ok: false, network: "devnet", error: "This Devnet token is not enabled in the isolated KEXIUM trade integration." });
@@ -142,9 +136,10 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     const mintText = String(req.body?.mint || "").trim();
     const poolText = String(req.body?.poolId || "").trim();
     const side = String(req.body?.side || "").toLowerCase();
-    if (mintText !== MINT.toBase58() || poolText !== POOL.toBase58()) {
-      return res.status(400).json({ ok: false, error: "This Devnet trade route is currently restricted to the verified KEXIUM CFX LaunchLab pool." });
-    }
+    const tokenConfig = TEST_TOKENS.get(mintText);
+    if (!tokenConfig || poolText !== tokenConfig.poolId) return res.status(400).json({ ok: false, error: "This Devnet trade route is restricted to registered KEXIUM LaunchLab mint/pool pairs." });
+    const selectedMint = new PublicKey(mintText);
+    const selectedPool = new PublicKey(tokenConfig.poolId);
     if (!["buy", "sell"].includes(side)) return res.status(400).json({ ok: false, error: "Choose BUY or SELL." });
     let wallet;
     try { wallet = new PublicKey(walletText); } catch { return res.status(400).json({ ok: false, error: "Connect a valid Solana wallet." }); }
@@ -153,13 +148,13 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     const isPreview = req.body?.preview === true;
     let raydium, mintInfo, quoteInfo;
     if (isPreview) {
-      ({ raydium, mintInfo, quoteInfo } = await getPreviewContext());
+      ({ raydium, mintInfo, quoteInfo } = await getTradeContext(new PublicKey('HYKSfEPoDr3BbPpd8927t9Z8CCBV41evkuTJeKo1aXBM'), selectedMint));
     } else {
-      ({ raydium, mintInfo, quoteInfo } = await getTradeContext(wallet));
+      ({ raydium, mintInfo, quoteInfo } = await getTradeContext(wallet, selectedMint));
     }
-    const poolInfo = await raydium.launchpad.getRpcPoolInfo({ poolId: POOL });
-    if (!poolInfo || !poolInfo.mintA.equals(MINT) || !poolInfo.mintB.equals(WSOL)) {
-      throw new Error("The on-chain pool mint pair does not match the saved CFX/SOL launch.");
+    const poolInfo = await raydium.launchpad.getRpcPoolInfo({ poolId: selectedPool });
+    if (!poolInfo || !poolInfo.mintA.equals(selectedMint) || !poolInfo.mintB.equals(WSOL)) {
+      throw new Error("The on-chain LaunchLab pool mint pair does not match the registered token/SOL launch.");
     }
     if (Number(poolInfo.status) !== 0) {
       throw new Error("The LaunchLab curve is not in the active funding stage. No transaction was prepared.");
@@ -172,7 +167,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     const platformInfo = PlatformConfig.decode(platformAccount.data);
     const amount = parseAmount(req.body?.amount, side === "buy" ? 9 : Number(poolInfo.mintDecimalsA));
     const common = {
-      programId: PROGRAM, mintA: MINT, mintAProgram: new PublicKey(mintInfo.programId),
+      programId: PROGRAM, mintA: selectedMint, mintAProgram: new PublicKey(mintInfo.programId),
       mintB: WSOL, mintBProgram: new PublicKey(quoteInfo.programId),
       poolInfo, configInfo: poolInfo.configInfo, platformFeeRate: platformInfo.feeRate,
       slippage: new BN(100), txVersion: TxVersion.V0
@@ -230,7 +225,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     if (side === "buy") {
       const availableRaw = new BN(String(poolInfo.realA ?? "0"));
       if (availableRaw.lte(new BN(0)) || new BN(rawOutput).gt(availableRaw)) {
-        throw new Error("The quote exceeds the pool's verified real CFX reserve. No transaction was prepared. Try a smaller BUY amount.");
+        throw new Error("The quote exceeds the pool's verified real token reserve. No transaction was prepared. Try a smaller BUY amount.");
       }
     }
     if (req.body?.preview === true) {
@@ -243,7 +238,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
         expectedOutput,
         sdkMinimumOutput: side === "sell" ? String(built?.extInfo?.outAmount ?? "") : undefined,
         outputDecimals,
-        realCfxReserveRaw: String(poolInfo.realA ?? "0"),
+        realTokenReserveRaw: String(poolInfo.realA ?? "0"),
         realSolReserveRaw: String(poolInfo.realB ?? "0")
       });
       let estimatedNetworkFeeLamports = null;
@@ -256,11 +251,11 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
         }
       }
       return res.status(200).json({
-        ok: true, network: "devnet", side, mint: MINT.toBase58(), poolId: POOL.toBase58(),
+        ok: true, network: "devnet", side, mint: selectedMint.toBase58(), poolId: selectedPool.toBase58(),
         expectedOutput, rawOutput, outputDecimals,
         inputAmount: String(req.body?.amount ?? ""), inputRawAmount: amount.toString(10),
         inputDecimals: side === "buy" ? 9 : Number(poolInfo.mintDecimalsA),
-        availableRealCfxRaw: side === "buy" ? String(poolInfo.realA) : undefined,
+        availableRealTokenRaw: side === "buy" ? String(poolInfo.realA) : undefined,
         estimatedNetworkFeeLamports, transactionsSent: false, preview: true
       });
     }
