@@ -62,6 +62,36 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
     try {
       const p = provider();
       if (p.publicKey.toString() !== prepared.walletAddress) throw new Error("Phantom account changed. Stop and reconnect the original wallet.");
+
+      // Raydium transactions contain a recent blockhash and can expire while
+      // the user reviews the first preparation. Rebuild immediately before
+      // opening Phantom so the wallet receives a fresh transaction.
+      say("approve-status", "Refreshing the Devnet transaction now. No transaction has been sent…");
+      const refreshResponse = await fetch("/api/launchlab-graduation-test-prepare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          name: $("name").value.trim(),
+          symbol: $("symbol").value.trim().toUpperCase(),
+          walletAddress: prepared.walletAddress,
+          metadataUri: $("metadata").value.trim()
+        }),
+        cache: "no-store"
+      });
+      const refreshed = await refreshResponse.json().catch(() => ({}));
+      if (!refreshResponse.ok || !refreshed.ok) {
+        throw new Error(refreshed.error || "Could not refresh the expired test transaction. No transaction was signed or sent.");
+      }
+      if (refreshed.walletAddress !== prepared.walletAddress || refreshed.targetSol !== "0.1" ||
+          !Array.isArray(refreshed.transactions) || !refreshed.transactions.length) {
+        throw new Error("The refreshed transaction did not match this wallet and the 0.1 SOL test target. Nothing was signed.");
+      }
+      prepared = { ...refreshed, nextIndex: 0, signatures: [] };
+      $("mint").value = refreshed.mint;
+      $("pool").value = refreshed.poolId;
+      $("check").disabled = false;
+      say("prepare-status",
+        "FRESH TRANSACTION · DEVNET ONLY\\nToken: " + $("name").value.trim() + " ($" + $("symbol").value.trim().toUpperCase() + ")\\nTarget: 0.1 SOL\\nWallet balance: " + refreshed.walletBalanceSol + " Devnet SOL\\nTransactions to approve: " + refreshed.transactionCount + "\\nMint: " + refreshed.mint + "\\nLaunchLab pool: " + refreshed.poolId + "\\n\\nThese are the refreshed addresses. Review the Phantom prompt carefully.");
       for (let i = prepared.nextIndex; i < prepared.transactions.length; i++) {
         const bytes = Uint8Array.from(atob(prepared.transactions[i]), c => c.charCodeAt(0));
         const tx = VersionedTransaction.deserialize(bytes);
