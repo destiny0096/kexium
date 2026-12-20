@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KEXIUM · Graduation Test (Devnet)</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#100b18;color:#f3ecff;font:15px/1.55 Inter,system-ui,sans-serif}.wrap{max-width:760px;margin:0 auto;padding:28px 18px 56px}.brand{color:#bd9aff;font-size:12px;font-weight:900;letter-spacing:.16em}.hero{margin:22px 0 24px}.hero h1{font-size:clamp(28px,7vw,42px);line-height:1.1;margin:8px 0}.muted{color:#b9accb}.panel{background:#1b1425;border:1px solid #3a2a50;border-radius:18px;padding:20px;margin:16px 0}.target{font-size:30px;font-weight:900;color:#d7bdff}.warning{border-left:3px solid #c89b48;padding:10px 13px;background:#2a2118;color:#f1d8a6;border-radius:8px;font-size:13px}.field{display:block;margin:14px 0}.field span{display:block;font-size:11px;font-weight:900;letter-spacing:.1em;color:#c9b7df;margin-bottom:6px}input{width:100%;border:1px solid #57436f;background:#100b18;color:white;border-radius:10px;padding:13px;font:inherit}button,.link{display:inline-block;border:1px solid #9870db;border-radius:10px;background:#392456;color:#f6edff;padding:12px 16px;font-weight:800;text-decoration:none;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}.secondary{background:#20172c}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.status{white-space:pre-wrap;overflow-wrap:anywhere;background:#100b18;border:1px solid #443354;border-radius:10px;padding:14px;margin-top:14px;min-height:70px;font-size:13px}.small{font-size:12px;color:#b9accb}.status a{color:#c9a8ff}.hidden{display:none}
+</style>
+</head>
+<body><main class="wrap">
+<div class="brand">KEXIUM · ISOLATED DEVNET TEST</div>
+<header class="hero"><h1>Graduation test pool</h1><p class="muted">A separate Raydium LaunchLab token and pool to test the graduation path. Your original CFX pool is not used by this test.</p></header>
+<section class="panel">
+<div class="small">FIXED FUNDRAISING TARGET</div><div class="target">0.1 SOL</div>
+<p class="warning">Devnet only. This page prepares a new test token and pool. Nothing is created until you approve the transactions in Phantom. Review each Phantom prompt carefully. Do not use a mainnet wallet or real funds.</p>
+<div class="actions"><button id="connect">Connect Phantom</button><a class="link secondary" href="https://kexium-create-token-devnet.onrender.com/create-token.html" target="_blank" rel="noopener">Upload test token metadata</a></div>
+<p class="small">First, use the metadata link to upload the test token's name, symbol and logo to IPFS on KEXIUM's existing Create Token page. Do not press its normal “Approve & Create Token” button. Copy the Metadata URI from “View storage details” and paste it below.</p>
+</section>
+<section class="panel">
+<h2>1 · Test token details</h2>
+<label class="field"><span>TOKEN NAME</span><input id="name" maxlength="32" placeholder="Example: KEXIUM Graduation Test"></label>
+<label class="field"><span>TOKEN SYMBOL</span><input id="symbol" maxlength="10" placeholder="Example: KGT"></label>
+<label class="field"><span>PINATA IPFS METADATA URI</span><input id="metadata" inputmode="url" placeholder="https://gateway.pinata.cloud/ipfs/..."></label>
+<div class="actions"><button id="prepare" disabled>Prepare 0.1 SOL test pool</button></div>
+<div id="prepare-status" class="status" role="status" aria-live="polite">Connect Phantom on Solana Devnet to begin. No transaction has been prepared.</div>
+</section>
+<section class="panel">
+<h2>2 · Review and approve</h2>
+<p class="small">KEXIUM will show the new mint, pool address, transaction count and wallet balance before asking Phantom to sign anything.</p>
+<div class="actions"><button id="approve" disabled>Approve & create test pool in Phantom</button></div>
+<div id="approve-status" class="status" role="status" aria-live="polite">Waiting for test-pool preparation.</div>
+</section>
+<section class="panel">
+<h2>3 · Check graduation progress</h2>
+<label class="field"><span>TEST TOKEN MINT</span><input id="mint" placeholder="Filled after token creation"></label>
+<label class="field"><span>LAUNCHLAB POOL ID</span><input id="pool" placeholder="Filled after token creation"></label>
+<div class="actions"><button id="check" disabled>Check test pool status</button></div>
+<div id="check-status" class="status" role="status" aria-live="polite">The monitor will verify only the test mint and pool you enter here.</div>
+</section>
+</main>
+<script type="module" src="/graduation-test.js"></script>
+</body></html>
