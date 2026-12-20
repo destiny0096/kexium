@@ -19,7 +19,8 @@ const TEST_POOLS = new Map([
   ["ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN", {
     mint: "ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN",
     launchLabPoolId: "4UmrJgCA3Gxh85bA6uYiEsBB8mX7eiZsab3jTweDzN94",
-    symbol: "KGT", name: "KEXIUM Graduation Test"
+    symbol: "KGT", name: "KEXIUM Graduation Test",
+    cpmmPoolId: "HMmxQJFczpWiW6zPekSjj1GsbVoUoNU8MzcSBhteDF8U"
   }]
 ]);
 
@@ -55,8 +56,20 @@ async function loadRaydium() {
   return sdkPromise;
 }
 const statusCache = new Map();
-const STATUS_CACHE_MS = 2500;
-async function findGraduatedCpmmPool(raydium, mint) {
+const STATUS_CACHE_MS = 15000;
+async function findGraduatedCpmmPool(raydium, mint, knownPoolId) {
+  // Prefer the already-verified pool ID for graduated test tokens. This avoids
+  // expensive program-wide scans against the public Devnet RPC.
+  if (knownPoolId) {
+    const found = await raydium.cpmm.getPoolInfoFromRpc(knownPoolId);
+    const pool = found?.poolInfo;
+    if (!pool) throw new Error("Known CPMM pool could not be loaded");
+    const pair = [pool.mintA.address, pool.mintB.address];
+    if (!pair.includes(mint.toBase58()) || !pair.includes(WSOL.toBase58())) {
+      throw new Error("Known CPMM pool mint pair did not match");
+    }
+    return { poolId: knownPoolId, programId: CPMM_PROGRAM.toBase58(), mintA: pair[0], mintB: pair[1], verified: true };
+  }
   const offsetA = CpmmPoolInfoLayout.offsetOf("mintA");
   const offsetB = CpmmPoolInfoLayout.offsetOf("mintB");
   const [matchesA, matchesB] = await Promise.all([
@@ -113,7 +126,7 @@ export default async function launchlabDevnetGraduationHandler(req, res) {
     }
 
     const status = Number(pool.status);
-    const cpmmPool = status !== 0 ? await findGraduatedCpmmPool(raydium, mint) : null;
+    const cpmmPool = status !== 0 ? await findGraduatedCpmmPool(raydium, mint, config.cpmmPoolId) : null;
     const graduated = Boolean(cpmmPool);
     const quoteDecimals = Number(pool.mintDecimalsB ?? 9);
     const tokenDecimals = Number(pool.mintDecimalsA ?? 6);
