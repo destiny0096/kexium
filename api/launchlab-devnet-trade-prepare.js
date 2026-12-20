@@ -92,7 +92,7 @@ async function getVerifiedVaultTokenBalance(vaultAddress, expectedMint) {
     throw new Error("The LaunchLab token vault mint or initialized state could not be verified.");
   }
   const rawBalance = String(parsed.tokenAmount?.amount ?? "");
-  if (!/^\\d+$/.test(rawBalance)) throw new Error("The LaunchLab token vault balance could not be verified.");
+  if (!/^\d+$/.test(rawBalance)) throw new Error("The LaunchLab token vault balance could not be verified.");
   return new BN(rawBalance);
 }
 
