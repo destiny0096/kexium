@@ -1131,6 +1131,15 @@ selectDataTab('TRADERS');
   window.addEventListener("kexium-devnet-trade-confirmed", event => {
     if (event.detail?.mint === CFX_MINT) void refresh(true);
   });
+  // Push updates when the shared server-side Devnet account subscription fires.
+  // Keep the 5s poll as a safety fallback if SSE/WebSocket disconnects.
+  try {
+    const curveEvents = new EventSource("/api/launchlab-devnet-events");
+    curveEvents.addEventListener("pool-change", () => { void refresh(); });
+    curveEvents.onerror = () => console.warn("KEXIUM curve live updates disconnected; 5s fallback remains active");
+  } catch (error) {
+    console.warn("KEXIUM curve live updates unavailable; 5s fallback remains active:", error);
+  }
   window.setInterval(() => { void refresh(); }, 5000);
 })();
 </script>
