@@ -1,4 +1,5 @@
 import express from "express";
+import { Connection, PublicKey } from "@solana/web3.js";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { io as createSocket } from "socket.io-client";
@@ -18,6 +19,8 @@ import latestTokenMetadataHandler from "./api/token-metadata-latest.js";
 import { startJ7Feed, getJ7FeedStatus } from "./api/j7-feed.js";
 
 const app = express();
+const curveEventClients = new Set();
+const CFX_LAUNCH_POOL = new PublicKey("B58Tp7EhSZHV4ANubh5ZqgxtBsQauhu577D7R1SMpiB");
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "8mb" }));
@@ -36,6 +39,15 @@ app.all("/api/launchlab-devnet-platform-prepare", (req, res) => launchlabDevnetP
 app.all("/api/token-metadata-upload", (req, res) => tokenMetadataUploadHandler(req, res));
 app.all("/api/token-metadata-latest", (req, res) => latestTokenMetadataHandler(req, res));
 app.get("/api/j7-feed-status", (_req, res) => res.setHeader("Cache-Control", "no-store").status(200).json(getJ7FeedStatus()));
+app.get("/api/launchlab-devnet-events", (req, res) => {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders?.();
+  res.write("event: ready\\ndata: {}\\n\\n");
+  curveEventClients.add(res);
+  req.on("close", () => curveEventClients.delete(res));
+});
 
 // Proxy X-hosted post images through KEXIUM so mobile browsers do not lose
 // the media to cross-site CDN delivery or transient hotlink failures.
@@ -509,4 +521,22 @@ app.listen(port, "0.0.0.0", () => {
   console.log(`KEXIUM server listening on port ${port}`);
   startShrineStreams();
   startJ7Feed();
+  // One shared free Devnet account subscription for all connected KEXIUM users.
+  // If the public WebSocket is unavailable, the browser's existing 5s poll remains active.
+  try {
+    const curveConnection = new Connection("https://api.devnet.solana.com", {
+      commitment: "confirmed",
+      wsEndpoint: "wss://api.devnet.solana.com/"
+    });
+    curveConnection.onAccountChange(CFX_LAUNCH_POOL, (accountInfo, context) => {
+      const event = JSON.stringify({ slot: context.slot, lamports: accountInfo.lamports, changedAt: Date.now() });
+      for (const client of curveEventClients) {
+        try { client.write("event: pool-change\\ndata: " + event + "\\n\\n"); }
+        catch { curveEventClients.delete(client); }
+      }
+    }, "confirmed").then(id => console.info("KEXIUM Devnet bonding-curve WebSocket subscribed", { subscriptionId: id }))
+      .catch(error => console.warn("KEXIUM Devnet WebSocket unavailable; 5s refresh remains active:", error?.message || error));
+  } catch (error) {
+    console.warn("KEXIUM Devnet WebSocket setup skipped; 5s refresh remains active:", error?.message || error);
+  }
 });
