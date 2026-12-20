@@ -22,7 +22,8 @@ const TEST_POOLS = new Map([
     launchLabPoolId: "4UmrJgCA3Gxh85bA6uYiEsBB8mX7eiZsab3jTweDzN94",
     symbol: "KGT", name: "KEXIUM Graduation Test",
     cpmmPoolId: "HMmxQJFczpWiW6zPekSjj1GsbVoUoNU8MzcSBhteDF8U"
-  }]
+  },
+  ["AVa4vTzmMKGzLfK9CQiPWWNjCsYzTcsFMgaoMTaT7jBx", { mint: "AVa4vTzmMKGzLfK9CQiPWWNjCsYzTcsFMgaoMTaT7jBx", launchLabPoolId: "EW5SETa4HdNRt52sFFtH5eFid38WgrrZbumi9A4B5LNb", symbol: "KGT2", name: "KEXIUM Graduation Test 2" }]
 ]);
 
 function percent(numerator, denominator) {
