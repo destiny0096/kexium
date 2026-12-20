@@ -75,6 +75,27 @@ function parseAmount(value, decimals) {
   return units;
 }
 
+
+async function getVerifiedVaultTokenBalance(vaultAddress, expectedMint) {
+  const response = await connection.getParsedAccountInfo(vaultAddress, "confirmed");
+  const account = response.value;
+  if (!account) throw new Error("The LaunchLab token vault account could not be read.");
+  const tokenProgram = account.owner.toBase58();
+  if (![
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+  ].includes(tokenProgram)) {
+    throw new Error("The LaunchLab token vault is not owned by a recognized Solana token program.");
+  }
+  const parsed = account.data?.parsed?.info;
+  if (!parsed || parsed.mint !== expectedMint.toBase58() || parsed.state !== "initialized") {
+    throw new Error("The LaunchLab token vault mint or initialized state could not be verified.");
+  }
+  const rawBalance = String(parsed.tokenAmount?.amount ?? "");
+  if (!/^\\d+$/.test(rawBalance)) throw new Error("The LaunchLab token vault balance could not be verified.");
+  return new BN(rawBalance);
+}
+
 function allowRequest(req) {
   const key = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 100);
   const now = Date.now(), prior = attempts.get(key);
@@ -222,10 +243,14 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     if (new BN(rawOutput).lte(new BN(0))) {
       throw new Error("Raydium returned a zero output amount. No transaction was prepared.");
     }
+    let availableRealTokenRaw = null;
     if (side === "buy") {
-      const availableRaw = new BN(String(poolInfo.realA ?? "0"));
+      // Raydium's realA is the curve's cumulative base-token sold counter,
+      // not the remaining token balance. Verify the actual pool vault instead.
+      const availableRaw = await getVerifiedVaultTokenBalance(poolInfo.vaultA, selectedMint);
+      availableRealTokenRaw = availableRaw.toString(10);
       if (availableRaw.lte(new BN(0)) || new BN(rawOutput).gt(availableRaw)) {
-        throw new Error("The quote exceeds the pool's verified real token reserve. No transaction was prepared. Try a smaller BUY amount.");
+        throw new Error("The BUY quote exceeds the verified KGT/CFX token vault balance. No transaction was prepared.");
       }
     }
     if (req.body?.preview === true) {
@@ -238,8 +263,9 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
         expectedOutput,
         sdkMinimumOutput: side === "sell" ? String(built?.extInfo?.outAmount ?? "") : undefined,
         outputDecimals,
-        realTokenReserveRaw: String(poolInfo.realA ?? "0"),
-        realSolReserveRaw: String(poolInfo.realB ?? "0")
+        availableVaultTokenRaw: availableRealTokenRaw,
+        curveTokensSoldRaw: String(poolInfo.realA ?? "0"),
+        realSolRaisedRaw: String(poolInfo.realB ?? "0")
       });
       let estimatedNetworkFeeLamports = null;
       if (built?.transaction) {
@@ -255,13 +281,14 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
         expectedOutput, rawOutput, outputDecimals,
         inputAmount: String(req.body?.amount ?? ""), inputRawAmount: amount.toString(10),
         inputDecimals: side === "buy" ? 9 : Number(poolInfo.mintDecimalsA),
-        availableRealTokenRaw: side === "buy" ? String(poolInfo.realA) : undefined,
+        availableRealTokenRaw: side === "buy" ? availableRealTokenRaw : undefined,
+        curveTokensSoldRaw: String(poolInfo.realA ?? "0"),
         estimatedNetworkFeeLamports, transactionsSent: false, preview: true
       });
     }
     const latest = await connection.getLatestBlockhash("confirmed");
     return res.status(200).json({
-      ok: true, network: "devnet", side, mint: MINT.toBase58(), poolId: POOL.toBase58(),
+      ok: true, network: "devnet", side, mint: selectedMint.toBase58(), poolId: selectedPool.toBase58(),
       walletAddress: wallet.toBase58(), transaction: Buffer.from(built.transaction.serialize()).toString("base64"),
       expectedOutput, rawOutput, outputDecimals,
       inputAmount: req.body.amount, inputDecimals: side === "buy" ? 9 : Number(poolInfo.mintDecimalsA),
