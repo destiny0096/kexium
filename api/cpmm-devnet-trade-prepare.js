@@ -12,7 +12,8 @@ const TEST_POOLS = new Map([
   }],
   ["ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN", {
     launchLabPoolId: "4UmrJgCA3Gxh85bA6uYiEsBB8mX7eiZsab3jTweDzN94", symbol: "KGT"
-  }]
+  },
+  ["AVa4vTzmMKGzLfK9CQiPWWNjCsYzTcsFMgaoMTaT7jBx", { launchLabPoolId: "EW5SETa4HdNRt52sFFtH5eFid38WgrrZbumi9A4B5LNb", symbol: "KGT2" }]
 ]);
 const WSOL = new PublicKey("So11111111111111111111111111111111111111112");
 const CPMM_PROGRAM = DEVNET_PROGRAM_ID.CREATE_CPMM_POOL_PROGRAM;
