@@ -88,7 +88,7 @@ export default async function cpmmDevnetTradePrepareHandler(req, res) {
       throw new Error("The selected token LaunchLab pool could not be verified. No transaction was prepared.");
     }
     if (Number(launchPool.status) === 0) {
-      return res.status(409).json({ ok: false, network: "devnet", transactionsSent: false, error: "CFX is still in LaunchLab funding. CPMM trading is not active; no transaction was prepared." });
+      return res.status(409).json({ ok: false, network: "devnet", transactionsSent: false, error: "The selected token is still in LaunchLab funding. CPMM trading is not active; no transaction was prepared." });
     }
 
     let poolId;
