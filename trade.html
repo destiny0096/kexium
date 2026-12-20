@@ -1085,6 +1085,8 @@ selectDataTab('TRADERS');
 <script>
 (() => {
   const CFX_MINT = "C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE";
+  const KGT_MINT = "ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN";
+  const SUPPORTED_MINTS = new Set([CFX_MINT, KGT_MINT]);
   const STATUS_URL = "/api/launchlab-devnet-graduation";
   // Keep these helpers inside this script: earlier trade-page scripts use separate scopes.
   const card = document.getElementById("launchlabProgressCard");
@@ -1130,7 +1132,7 @@ selectDataTab('TRADERS');
     } catch (_) {}
     const mint = new URLSearchParams(location.search).get("token") || "";
     const selected = mint || window.KEXIUM_SELECTED_MINT || savedMint;
-    if (selected !== CFX_MINT) { card.style.display = "none"; return; }
+    if (!SUPPORTED_MINTS.has(selected)) { card.style.display = "none"; return; }
     card.style.display = "";
     if (statusRequestInFlight) {
       if (forceAfterTrade) refreshAfterCurrentRequest = true;
@@ -1138,7 +1140,7 @@ selectDataTab('TRADERS');
     }
     statusRequestInFlight = true;
     try {
-      const url = forceAfterTrade ? STATUS_URL + "?afterTrade=1" : STATUS_URL;
+      const url = STATUS_URL + "?mint=" + encodeURIComponent(selected) + (forceAfterTrade ? "&afterTrade=1" : "");
       const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" } });
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || "Status unavailable");
@@ -1172,11 +1174,11 @@ selectDataTab('TRADERS');
   }
   void refresh();
   window.addEventListener("kexium-token-loaded", event => {
-    if (event.detail?.mint === CFX_MINT) void refresh();
+    if (SUPPORTED_MINTS.has(event.detail?.mint)) void refresh();
     else if (event.detail?.mint) card.style.display = "none";
   });
   window.addEventListener("kexium-devnet-trade-confirmed", event => {
-    if (event.detail?.mint === CFX_MINT) void refresh(true);
+    if (SUPPORTED_MINTS.has(event.detail?.mint)) void refresh(true);
   });
   window.setInterval(() => { void refresh(); }, 3000);
 })();
