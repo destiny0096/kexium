@@ -97,7 +97,8 @@ export default async function launchlabDevnetGraduationHandler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (req.method !== "GET") return res.status(405).json({ ok: false, error: "Method not allowed" });
-  if (cachedStatus && Date.now() - cachedStatusAt < STATUS_CACHE_MS) {
+  const forceAfterTrade = new URL(req.url, "http://localhost").searchParams.get("afterTrade") === "1";
+  if (!forceAfterTrade && cachedStatus && Date.now() - cachedStatusAt < STATUS_CACHE_MS) {
     return res.status(200).json(cachedStatus);
   }
 
