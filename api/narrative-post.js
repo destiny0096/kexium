@@ -89,8 +89,8 @@ async function fetchTweetMedia(id, expectedHandle = "") {
         (Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : null);
       const authorHandle = tweet.author?.screen_name || tweet.author?.username ||
         tweet.user?.screen_name || tweet.user?.username || "";
-      if (expectedHandle && authorHandle && authorHandle.replace(/^@/, "").toLowerCase() !== expectedHandle.toLowerCase()) {
-        console.warn("KEXIUM exact X post author did not match the resolved official account");
+      if (expectedHandle && (!authorHandle || authorHandle.replace(/^@/, "").toLowerCase() !== expectedHandle.toLowerCase())) {
+        console.warn("KEXIUM exact X post author was missing or did not match the resolved official account");
         continue;
       }
       const engagement = {
@@ -339,6 +339,230 @@ function extractTweets(html) {
     return id && text ? { id, text, published: time, image: images[0] || "", video, pinned } : null;
   }).filter(Boolean);
 }
+export function extractMintSearchStatusCandidates(xml, handle, mint) {
+  const expectedHandle = String(handle || "").replace(/^@/, "").toLowerCase();
+  const expectedMint = String(mint || "").toLowerCase();
+  if (!expectedHandle || !expectedMint) return [];
+  const items = String(xml || "").match(/<item\b[\s\S]*?<\/item>/gi) || [];
+  const candidates = [];
+  for (const item of items) {
+    const readTag = name => {
+      const match = item.match(new RegExp("<" + name + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + name + ">", "i"));
+      return match ? decodeHtml(match[1].replace(/<!\[CDATA\[|\]\]>/g, "").trim()) : "";
+    };
+    const link = readTag("link");
+    const evidence = (readTag("title") + " " + readTag("description")).toLowerCase();
+    if (!evidence.includes(expectedMint)) continue;
+    let parsed;
+    try { parsed = new URL(link); } catch { continue; }
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    const statusIndex = parts.findIndex(part => part.toLowerCase() === "status");
+    let statusId = statusIndex >= 0 ? parts[statusIndex + 1] : "";
+    const isDirectX = /(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(parsed.hostname);
+    const isSearchMirror = ["teapawt.org", "www.teapawt.org", "xitter.gq", "www.xitter.gq"].includes(parsed.hostname.toLowerCase());
+    if (isDirectX) {
+      if ((parts[0] || "").toLowerCase() !== expectedHandle) continue;
+    } else if (isSearchMirror) {
+      // A mirror is acceptable only when the search result itself links to
+      // this exact account's individual status page. Never interpret profile
+      // pagination cursors as tweet IDs.
+      if ((parts[0] || "").toLowerCase() !== expectedHandle || statusIndex < 0) continue;
+    } else {
+      continue;
+    }
+    if (!statusId || !/^\d{10,25}$/.test(statusId)) continue;
+    candidates.push({ id: statusId, url: "https://x.com/" + expectedHandle + "/status/" + statusId });
+  }
+  return [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
+}
+
+export function extractMintSearchHtmlCandidates(html, handle, mint) {
+  const expectedHandle = String(handle || "").replace(/^@/, "").toLowerCase();
+  const expectedMint = String(mint || "").toLowerCase();
+  if (!expectedHandle || !expectedMint) return [];
+  const source = String(html || "");
+  const blocks = source.match(/<div\\b[^>]*class=["'][^"']*\\bresult\\b[^"']*["'][^>]*>[\\s\\S]*?(?=<div\\b[^>]*class=["'][^"']*\\bresult\\b|$)/gi) || [];
+  const candidates = [];
+  for (const block of blocks) {
+    if (!stripHtml(block).toLowerCase().includes(expectedMint)) continue;
+    const anchors = [...block.matchAll(/<a\\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>/gi)];
+    for (const match of anchors) {
+      let rawUrl = decodeHtml(match[1]);
+      try {
+        if (rawUrl.startsWith("//")) rawUrl = "https:" + rawUrl;
+        let parsed = new URL(rawUrl);
+        if (/duckduckgo\\.com$/i.test(parsed.hostname)) {
+          const redirected = parsed.searchParams.get("uddg");
+          if (redirected) parsed = new URL(redirected);
+        }
+        const parts = parsed.pathname.split("/").filter(Boolean);
+        const statusIndex = parts.findIndex(part => part.toLowerCase() === "status");
+        const statusId = statusIndex >= 0 ? parts[statusIndex + 1] : "";
+        const directX = /(^|\\.)x\\.com$|(^|\\.)twitter\\.com$/i.test(parsed.hostname);
+        const mirror = ["teapawt.org", "www.teapawt.org", "xitter.gq", "www.xitter.gq"].includes(parsed.hostname.toLowerCase());
+        if ((!directX && !mirror) || (parts[0] || "").toLowerCase() !== expectedHandle ||
+            !/^\\d{10,25}$/.test(statusId || "")) continue;
+        candidates.push({ id: statusId, url: "https://x.com/" + expectedHandle + "/status/" + statusId });
+      } catch {}
+    }
+  }
+  return [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
+}
+
+export function extractGoogleMintStatusCandidates(html, handle, mint) {
+  const expectedHandle = String(handle || "").replace(/^@/, "").toLowerCase();
+  const expectedMint = String(mint || "").toLowerCase();
+  if (!expectedHandle || !expectedMint) return [];
+  const source = String(html || "");
+  const candidates = [];
+  // Google result cards place the destination link and indexed snippet in
+  // the same result container. Accept only a direct individual status URL
+  // whose surrounding indexed text includes the exact contract address.
+  const anchors = [...source.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
+  for (const match of anchors) {
+    let rawUrl = decodeHtml(match[1]);
+    try {
+      if (rawUrl.startsWith("//")) rawUrl = "https:" + rawUrl;
+      let parsed = new URL(rawUrl, "https://www.google.com");
+      if (/google\.[a-z.]+$/i.test(parsed.hostname)) {
+        const redirected = parsed.searchParams.get("q") || parsed.searchParams.get("url");
+        if (redirected) parsed = new URL(redirected);
+      }
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      const statusIndex = parts.findIndex(part => part.toLowerCase() === "status");
+      const statusId = statusIndex >= 0 ? parts[statusIndex + 1] : "";
+      const directX = /(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(parsed.hostname);
+      const mirror = ["teapawt.org", "www.teapawt.org", "xitter.gq", "www.xitter.gq"].includes(parsed.hostname.toLowerCase());
+      if ((!directX && !mirror) || (parts[0] || "").toLowerCase() !== expectedHandle ||
+          !/^\d{10,25}$/.test(statusId || "")) continue;
+      const start = Math.max(0, match.index - 1800);
+      const end = Math.min(source.length, match.index + match[0].length + 2200);
+      const evidence = stripHtml(source.slice(start, end)).toLowerCase();
+      if (!evidence.includes(expectedMint)) continue;
+      candidates.push({ id: statusId, url: "https://x.com/" + expectedHandle + "/status/" + statusId });
+    } catch {}
+  }
+  return [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
+}
+
+async function searchGooglePublicXForMint(handle, mint) {
+  const query = 'site:teapawt.org/' + handle + '/status "' + mint + '"';
+  try {
+    const endpoint = "https://www.google.com/search?num=20&q=" + encodeURIComponent(query);
+    const response = await fetch(endpoint, {
+      headers: { accept: "text/html,application/xhtml+xml", "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" },
+      signal: AbortSignal.timeout(6500)
+    });
+    if (!response.ok) {
+      console.warn("KEXIUM Google public X search returned HTTP", response.status);
+      return [];
+    }
+    return extractGoogleMintStatusCandidates(await response.text(), handle, mint);
+  } catch (error) {
+    console.warn("KEXIUM Google public X search failed:", error?.message || error);
+    return [];
+  }
+}
+
+async function searchRedditForXStatus(handle, mint) {
+  const expectedHandle = String(handle || "").replace(/^@/, "").toLowerCase();
+  const expectedMint = String(mint || "").toLowerCase();
+  if (!expectedHandle || !expectedMint) return [];
+  const queries = [
+    '"' + mint + '"',
+    '"' + mint + '" "' + handle + '"',
+    'Crypto of Thrones "' + mint + '"'
+  ];
+  const candidates = [];
+  for (const query of queries) {
+    try {
+      const endpoint = "https://www.reddit.com/search.json?" +
+        new URLSearchParams({ q: query, sort: "relevance", t: "all", limit: "50", raw_json: "1" }).toString();
+      const response = await fetch(endpoint, {
+        headers: { accept: "application/json", "user-agent": "KEXIUM/1.0 (public token narrative discovery)" },
+        signal: AbortSignal.timeout(6500)
+      });
+      if (!response.ok) {
+        console.warn("KEXIUM Reddit public search returned HTTP", response.status);
+        continue;
+      }
+      const payload = await response.json();
+      const posts = Array.isArray(payload?.data?.children) ? payload.data.children : [];
+      for (const item of posts) {
+        const post = item?.data || {};
+        const evidence = [post.title, post.selftext, post.url, post.permalink].join("\n").toLowerCase();
+        if (!evidence.includes(expectedMint)) continue;
+        const urls = [post.url, post.selftext, post.title].join("\n").match(/https?:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/[^\s<>"')]+/gi) || [];
+        for (const raw of urls) {
+          try {
+            const parsed = new URL(raw.replace(/[.,;!?]+$/, ""));
+            const parts = parsed.pathname.split("/").filter(Boolean);
+            const statusIndex = parts.findIndex(part => part.toLowerCase() === "status");
+            const statusId = statusIndex >= 0 ? parts[statusIndex + 1] : "";
+            if (!/^\d{10,25}$/.test(statusId || "") ||
+                (parts[0] || "").replace(/^@/, "").toLowerCase() !== expectedHandle) continue;
+            candidates.push({ id: statusId, url: "https://x.com/" + expectedHandle + "/status/" + statusId, source: "reddit-exact-mint-link" });
+          } catch {}
+        }
+      }
+    } catch (error) {
+      console.warn("KEXIUM Reddit public search failed:", error?.message || error);
+    }
+  }
+  return [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
+}
+
+async function searchPublicXForMint(handle, mint) {
+  const queries = [
+    'site:x.com/' + handle + '/status "' + mint + '"',
+    'site:twitter.com/' + handle + '/status "' + mint + '"',
+    'site:teapawt.org/' + handle + '/status "' + mint + '"',
+    'site:xitter.gq/' + handle + '/status "' + mint + '"'
+  ];
+  const candidates = [];
+  // Google may expose an individual Teapawt status URL even when the mirror's
+  // own search API is gated. Only exact-mint snippets and individual status
+  // URLs are accepted; no profile or timeline pages are crawled.
+  candidates.push(...await searchGooglePublicXForMint(handle, mint));
+  // Try DuckDuckGo's public HTML results as a second independent index.
+  // No profile/timeline crawling: only result URLs for individual status IDs
+  // whose indexed snippet contains the exact mint are eligible.
+  for (const query of queries) {
+    try {
+      const endpoint = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query);
+      const response = await fetch(endpoint, {
+        headers: { accept: "text/html,application/xhtml+xml", "user-agent": "Mozilla/5.0 KEXIUM contract-address X search" },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (!response.ok) {
+        console.warn("KEXIUM DuckDuckGo public X search returned HTTP", response.status);
+        continue;
+      }
+      candidates.push(...extractMintSearchHtmlCandidates(await response.text(), handle, mint));
+    } catch (error) {
+      console.warn("KEXIUM DuckDuckGo public X search failed:", error?.message || error);
+    }
+  }
+  // Keep Bing RSS as a fallback public index, not as the only discovery source.
+  for (const query of queries) {
+    try {
+      const endpoint = "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(query);
+      const response = await fetch(endpoint, {
+        headers: { accept: "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8", "user-agent": "Mozilla/5.0 KEXIUM contract-address X search" },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (!response.ok) {
+        console.warn("KEXIUM Bing public X search returned HTTP", response.status);
+        continue;
+      }
+      candidates.push(...extractMintSearchStatusCandidates(await response.text(), handle, mint));
+    } catch (error) {
+      console.warn("KEXIUM Bing public X search failed:", error?.message || error);
+    }
+  }
+  return [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
+}
+
 export default async function narrativePostHandler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
@@ -412,11 +636,22 @@ export default async function narrativePostHandler(req, res) {
   try {
     if (postId) {
       let media = requestedExactMedia && postId === requestedPostId &&
-        (!requestedExactMedia.author || requestedExactMedia.author.replace(/^@/, "").toLowerCase() === handle.toLowerCase())
+        (requestedExactMedia.author && requestedExactMedia.author.replace(/^@/, "").toLowerCase() === handle.toLowerCase())
         ? requestedExactMedia
         : await fetchTweetMedia(postId, handle);
       if (!media.found || (media.author && media.author.replace(/^@/, "").toLowerCase() !== handle.toLowerCase())) {
         return res.status(200).json({ found: false });
+      }
+      // COT proof run: an exact post ID is not enough. Require the retrieved
+      // official-account post itself to contain the exact token mint.
+      const COT_TEST_MINT = "5kqi4kDq56H9UfHq14jXtmy189zpyxaYdXCQ4qHvDtHW";
+      if (mint === COT_TEST_MINT && handle.toLowerCase() === "cot__gg" &&
+          !String(media.text || "").toLowerCase().includes(mint.toLowerCase())) {
+        return res.status(200).json({
+          found: false,
+          searchMode: "exact-post-id-verification",
+          reason: "The requested official-account post did not contain the exact COT mint."
+        });
       }
       const value = {
         found: true,
@@ -430,6 +665,37 @@ export default async function narrativePostHandler(req, res) {
         text: media.text || ""
       };
       cache.set(key, { value, expiresAt: Date.now() + 5 * 60 * 1000 });
+      return res.status(200).json(value);
+    }
+    // COT-only proof run: search public indexed X posts by the exact mint.
+    // Other tokens keep their current path until this isolated test is verified.
+    const COT_TEST_MINT = "5kqi4kDq56H9UfHq14jXtmy189zpyxaYdXCQ4qHvDtHW";
+    if (mint === COT_TEST_MINT && handle.toLowerCase() === "cot__gg") {
+      const candidates = await searchPublicXForMint(handle, mint);
+      if (!candidates.length) {
+        // Reddit is only a lead; the linked X post must pass exact author and mint checks below.
+        candidates.push(...await searchRedditForXStatus(handle, mint));
+      }
+      for (const candidate of candidates) {
+        const post = await fetchTweetMedia(candidate.id, handle);
+        if (!post.found || !post.author || post.author.replace(/^@/, "").toLowerCase() !== handle.toLowerCase()) continue;
+        if (!String(post.text || "").toLowerCase().includes(mint.toLowerCase())) continue;
+        const value = {
+          found: true,
+          url: candidate.url,
+          author: post.author,
+          published: post.published || "",
+          engagement: post.engagement,
+          engagementUpdatedAt: new Date().toISOString(),
+          image: post.image || "",
+          video: post.video || "",
+          text: post.text
+        };
+        cache.set(key, { value, expiresAt: Date.now() + 5 * 60 * 1000 });
+        return res.status(200).json(value);
+      }
+      const value = { found: false, searchMode: "exact-mint-public-x-search", reason: "No indexed X status passed exact mint and official-author verification." };
+      cache.set(key, { value, expiresAt: Date.now() + 60 * 1000 });
       return res.status(200).json(value);
     }
     // Use FxTwitter's structured profile timeline first. The old syndication
