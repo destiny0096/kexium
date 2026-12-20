@@ -83,52 +83,6 @@ function allowRequest(req) {
 }
 
 
-// Reuse Raydium SDK and stable token metadata for fast quote previews.
-// Pool reserves and epoch are refreshed on each request.
-let previewContextPromise = null;
-let previewContextExpiresAt = 0;
-let previewPoolInfoCache = null;
-async function getPreviewPoolInfo(raydium) {
-  if (previewPoolInfoCache && previewPoolInfoCache.expiresAt > Date.now()) return previewPoolInfoCache.promise;
-  const entry = { expiresAt: Date.now() + 2500, promise: null };
-  entry.promise = raydium.launchpad.getRpcPoolInfo({ poolId: POOL }).catch(error => {
-    if (previewPoolInfoCache === entry) previewPoolInfoCache = null;
-    throw error;
-  });
-  previewPoolInfoCache = entry;
-  return entry.promise;
-}
-async function getPreviewContext() {
-  if (previewContextPromise && (!previewContextExpiresAt || previewContextExpiresAt > Date.now())) return previewContextPromise;
-  previewContextExpiresAt = 0;
-  previewContextPromise = (async () => {
-    const raydium = await Raydium.load({
-      connection, owner: new PublicKey("HYKSfEPoDr3BbPpd8927t9Z8CCBV41evkuTJeKo1aXBM"),
-      cluster: "devnet", disableFeatureCheck: true, disableLoadToken: true,
-      blockhashCommitment: "confirmed", apiRequestTimeout: 8000,
-      urlConfigs: {
-        ...DEV_API_URLS, BASE_HOST: "https://api-v3-devnet.raydium.io",
-        OWNER_BASE_HOST: "https://owner-v1-devnet.raydium.io",
-        SWAP_HOST: "https://transaction-v1-devnet.raydium.io",
-        CPMM_LOCK: "https://dynamic-ipfs-devnet.raydium.io/lock/cpmm/position"
-      }
-    });
-    const [mintInfo, quoteInfo] = await Promise.all([
-      raydium.token.getTokenInfo(MINT), raydium.token.getTokenInfo(WSOL)
-    ]);
-    return { raydium, mintInfo, quoteInfo };
-  })();
-  try {
-    const context = await previewContextPromise;
-    previewContextExpiresAt = Date.now() + 30000;
-    return context;
-  } catch (error) {
-    previewContextPromise = null;
-    previewContextExpiresAt = 0;
-    throw error;
-  }
-}
-
 export default async function launchlabDevnetTradePrepareHandler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
