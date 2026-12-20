@@ -18,8 +18,6 @@ import latestTokenMetadataHandler from "./api/token-metadata-latest.js";
 import { startJ7Feed, getJ7FeedStatus } from "./api/j7-feed.js";
 
 const app = express();
-const curveEventClients = new Set();
-const CFX_LAUNCH_POOL = new PublicKey("B58Tp7EhSZHV4ANubh5ZqgxtBsQauhu577D7R1SMpiB");
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "8mb" }));
