@@ -211,4 +211,123 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
     } catch (e) { say("check-status", e?.message || "Could not verify the test pool."); }
     finally { $("check").disabled = false; }
   });
-})();
+
+  // Graduated CPMM test controls are isolated to the fixed KGT Devnet mint/pool.
+  let preparedCpmm = null;
+  async function refreshCpmmBalances() {
+    const p = provider();
+    if (p.publicKey.toString() !== walletAddress) throw new Error("Phantom account changed. Reconnect the wallet.");
+    const owner = new PublicKey(walletAddress);
+    const [solBalance, tokenAccounts] = await Promise.all([
+      connection.getBalance(owner, "confirmed"),
+      connection.getParsedTokenAccountsByOwner(owner, { mint: new PublicKey("ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN") }, "confirmed")
+    ]);
+    let raw = 0n, decimals = 6;
+    for (const item of tokenAccounts.value) {
+      const amount = item.account.data.parsed.info.tokenAmount;
+      raw += BigInt(amount.amount || "0");
+      decimals = Number(amount.decimals ?? decimals);
+    }
+    const scale = 10n ** BigInt(decimals);
+    const whole = raw / scale;
+    const fraction = (raw % scale).toString().padStart(decimals, "0").replace(/0+$/, "");
+    const kgt = fraction ? whole.toString() + "." + fraction : whole.toString();
+    say("cpmm-balance", "Wallet: " + walletAddress + "\\nDevnet SOL: " + (solBalance / 1e9).toFixed(6) + "\\nKGT balance: " + kgt);
+    return { sol: solBalance / 1e9, kgt: Number(kgt), kgtText: kgt };
+  }
+
+  $("cpmm-refresh").addEventListener("click", async () => {
+    try { await refreshCpmmBalances(); }
+    catch (e) { say("cpmm-balance", e?.message || "Could not read wallet balances."); }
+  });
+
+  async function prepareGraduatedCpmm(side) {
+    if (busy) return;
+    busy = true;
+    preparedCpmm = null;
+    $("cpmm-approve").disabled = true;
+    $("cpmm-prepare-buy").disabled = true;
+    $("cpmm-prepare-sell").disabled = true;
+    try {
+      const p = provider();
+      if (p.publicKey.toString() !== walletAddress) throw new Error("Phantom account changed. Reconnect before trading.");
+      const amount = $("cpmm-amount").value.trim();
+      if (!/^\\d+(\\.\\d+)?$/.test(amount) || Number(amount) <= 0) throw new Error("Enter a valid positive swap amount.");
+      say("cpmm-status", "Verifying KGT graduation and the CPMM pool, then calculating your " + side.toUpperCase() + " quote… No transaction will be sent yet.");
+      const response = await fetch("/api/launchlab-graduation-test-buy-prepare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ mode: "cpmm", walletAddress, side, amount }),
+        cache: "no-store"
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error || "Could not prepare the graduated CPMM swap.");
+      if (data.walletAddress !== walletAddress ||
+          data.mint !== "ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN" ||
+          data.poolId !== "HMmxQJFczpWiW6zPekSjj1GsbVoUoNU8MzcSBhteDF8U" ||
+          data.side !== side || data.inputAmount !== amount || !data.transaction) {
+        throw new Error("The prepared transaction did not match the fixed KGT CPMM pool, wallet and amount. Nothing was signed.");
+      }
+      preparedCpmm = data;
+      const fee = data.estimatedNetworkFeeLamports == null
+        ? "not available" : (Number(data.estimatedNetworkFeeLamports) / 1e9).toFixed(9) + " SOL";
+      say("cpmm-status",
+        "READY FOR PHANTOM REVIEW · DEVNET ONLY\\nRoute: Raydium CPMM\\nSide: " + side.toUpperCase() +
+        "\\nInput: " + amount + (side === "buy" ? " SOL" : " KGT") +
+        "\\nEstimated output: " + data.expectedOutput + (side === "buy" ? " KGT" : " SOL") +
+        "\\nSlippage limit: 1%\\nEstimated network fee: " + fee +
+        "\\nToken mint: " + data.mint + "\\nCPMM pool: " + data.poolId +
+        "\\n\\nNo transaction has been signed or sent. Check the exact amount and fee in Phantom before approving.");
+      $("cpmm-approve").disabled = false;
+    } catch (e) {
+      say("cpmm-status", (e?.message || "CPMM swap preparation failed.") + "\\nNo blockchain transaction was submitted.");
+    } finally {
+      busy = false;
+      $("cpmm-prepare-buy").disabled = false;
+      $("cpmm-prepare-sell").disabled = false;
+    }
+  }
+
+  $("cpmm-prepare-buy").addEventListener("click", () => prepareGraduatedCpmm("buy"));
+  $("cpmm-prepare-sell").addEventListener("click", () => prepareGraduatedCpmm("sell"));
+
+  $("cpmm-approve").addEventListener("click", async () => {
+    if (busy || !preparedCpmm) return;
+    busy = true;
+    $("cpmm-approve").disabled = true;
+    $("cpmm-prepare-buy").disabled = true;
+    $("cpmm-prepare-sell").disabled = true;
+    try {
+      const p = provider();
+      if (p.publicKey.toString() !== preparedCpmm.walletAddress) throw new Error("Phantom account changed. Stop and reconnect the original wallet.");
+      const tx = VersionedTransaction.deserialize(Uint8Array.from(atob(preparedCpmm.transaction), c => c.charCodeAt(0)));
+      const valid = await connection.isBlockhashValid(tx.message.recentBlockhash, "confirmed");
+      if (!valid.value) throw new Error("This prepared CPMM transaction expired. Prepare a fresh quote; nothing was sent.");
+      say("cpmm-status", "Opening Phantom. Review the " + preparedCpmm.side.toUpperCase() + " amount, output and network fee carefully.");
+      const signed = await p.signTransaction(tx);
+      const signature = await connection.sendRawTransaction(signed.serialize(), {
+        skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 3
+      });
+      say("cpmm-status", "Swap submitted to Devnet. Waiting for confirmation…\\n" + signature);
+      const confirmed = await connection.confirmTransaction(signature, "confirmed");
+      if (confirmed.value?.err) throw new Error("The CPMM swap failed on-chain. Signature: " + signature);
+      const completed = preparedCpmm;
+      preparedCpmm = null;
+      say("cpmm-status",
+        "KGT CPMM " + completed.side.toUpperCase() + " CONFIRMED ✓\\nInput: " + completed.inputAmount +
+        (completed.side === "buy" ? " SOL" : " KGT") + "\\nEstimated output: " + completed.expectedOutput +
+        (completed.side === "buy" ? " KGT" : " SOL") + "\\nSignature: " + signature +
+        "\\nExplorer: https://explorer.solana.com/tx/" + signature + "?cluster=devnet" +
+        "\\n\\nRefresh your balances below to verify the wallet change.");
+      await refreshCpmmBalances();
+    } catch (e) {
+      say("cpmm-status", (e?.message || "CPMM swap was not completed.") +
+        "\\nIf Phantom showed a confirmed transaction, do not retry; inspect its signature first.");
+    } finally {
+      busy = false;
+      $("cpmm-prepare-buy").disabled = false;
+      $("cpmm-prepare-sell").disabled = false;
+      $("cpmm-approve").disabled = !preparedCpmm;
+    }
+  });
+\n})();
