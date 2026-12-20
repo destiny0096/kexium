@@ -1090,6 +1090,19 @@ selectDataTab('TRADERS');
       return 0;
     }
   }
+  // Funding only: round to the nearest 0.01 percentage point.
+  // Keep pctFromRaw unchanged for the already-working curve-tokens-sold display.
+  function fundingPctFromRaw(raw, target) {
+    try {
+      const numerator = BigInt(String(raw ?? 0));
+      const denominator = BigInt(String(target ?? 0));
+      if (denominator <= 0n) return 0;
+      const hundredths = (numerator * 10000n + denominator / 2n) / denominator;
+      return Number(hundredths) / 100;
+    } catch (_) {
+      return 0;
+    }
+  }
   function fmt(raw, decimals = 9, maxFractionDigits = 6) {
     const value = Number(raw ?? 0) / (10 ** Number(decimals));
     return value.toLocaleString(undefined, { maximumFractionDigits: maxFractionDigits });
@@ -1116,7 +1129,7 @@ selectDataTab('TRADERS');
       const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" } });
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || "Status unavailable");
-      const funding = pctFromRaw(data.progress?.quoteRaisedRaw, data.progress?.quoteTargetRaw);
+      const funding = fundingPctFromRaw(data.progress?.quoteRaisedRaw, data.progress?.quoteTargetRaw);
       const sold = pctFromRaw(data.progress?.curveTokensSoldRaw, data.progress?.curveTokenTargetRaw);
       show("llFunding", funding.toFixed(2) + "%");
       show("llSold", sold.toFixed(2) + "%");
