@@ -134,6 +134,19 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (req.method === "GET") {
     try {
+      const supported = new Map([
+        ["C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE", {
+          poolId: "B58Tp7EhSZHV4ANubh5ZqgxtBsQauhu577ZD7R1SMpiB", symbol: "CFX", name: "KEXIUM CFX"
+        }],
+        ["ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN", {
+          poolId: "4UmrJgCA3Gxh85bA6uYiEsBB8mX7eiZsab3jTweDzN94", symbol: "KGT", name: "KEXIUM Graduation Test"
+        }]
+      ]);
+      const mintText = String(req.query?.mint || MINT.toBase58()).trim();
+      const token = supported.get(mintText);
+      if (!token) return res.status(400).json({ ok: false, network: "devnet", error: "This Devnet token is not enabled in the isolated KEXIUM trade integration." });
+      const selectedMint = new PublicKey(mintText);
+      const selectedPool = new PublicKey(token.poolId);
       const raydium = await Raydium.load({
         connection, owner: new PublicKey("HYKSfEPoDr3BbPpd8927t9Z8CCBV41evkuTJeKo1aXBM"),
         cluster: "devnet", disableFeatureCheck: true, disableLoadToken: true,
@@ -145,11 +158,11 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
           CPMM_LOCK: "https://dynamic-ipfs-devnet.raydium.io/lock/cpmm/position"
         }
       });
-      const poolInfo = await raydium.launchpad.getRpcPoolInfo({ poolId: POOL });
-      if (!poolInfo || !poolInfo.mintA.equals(MINT) || !poolInfo.mintB.equals(WSOL)) {
-        return res.status(503).json({ ok: false, network: "devnet", error: "The saved CFX LaunchLab pool could not be verified." });
+      const poolInfo = await raydium.launchpad.getRpcPoolInfo({ poolId: selectedPool });
+      if (!poolInfo || !poolInfo.mintA.equals(selectedMint) || !poolInfo.mintB.equals(WSOL)) {
+        return res.status(503).json({ ok: false, network: "devnet", error: "The selected KEXIUM LaunchLab pool could not be verified." });
       }
-      const supply = await connection.getTokenSupply(MINT, "confirmed");
+      const supply = await connection.getTokenSupply(selectedMint, "confirmed");
       const plain = {};
       for (const [key, value] of Object.entries(poolInfo)) {
         if (value == null || ["object", "function"].includes(typeof value) && typeof value.toBase58 !== "function" && typeof value.toString !== "function") continue;
@@ -158,13 +171,13 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
         else if (typeof value.toString === "function") plain[key] = value.toString();
       }
       return res.status(200).json({
-        ok: true, network: "devnet", mint: MINT.toBase58(), poolId: POOL.toBase58(),
-        symbol: "CFX", name: "KEXIUM CFX", supply: supply.value.uiAmountString,
+        ok: true, network: "devnet", mint: selectedMint.toBase58(), poolId: selectedPool.toBase58(),
+        symbol: token.symbol, name: token.name, supply: supply.value.uiAmountString,
         decimals: supply.value.decimals, pool: plain, checkedAt: new Date().toISOString()
       });
     } catch (error) {
       console.error("KEXIUM LaunchLab Devnet pool read failed:", error?.message || error);
-      return res.status(502).json({ ok: false, network: "devnet", error: error?.message || "Could not read the KEXIUM CFX Devnet pool." });
+      return res.status(502).json({ ok: false, network: "devnet", error: error?.message || "Could not read the KEXIUM Devnet pool." });
     }
   }
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "Method not allowed" });
