@@ -882,6 +882,13 @@ selectDataTab('TRADERS');
 (async()=>{
   const CFX_MINT="C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE";
   const CFX_POOL="B58Tp7EhSZHV4ANubh5ZqgxtBsQauhu577ZD7R1SMpiB";
+  const KGT_MINT="ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN";
+  const KGT_POOL="4UmrJgCA3Gxh85bA6uYiEsBB8mX7eiZsab3jTweDzN94";
+  const DEVNET_TEST_TOKENS=new Map([
+    [CFX_MINT,{symbol:"CFX",launchLabPoolId:CFX_POOL}],
+    [KGT_MINT,{symbol:"KGT",launchLabPoolId:KGT_POOL}]
+  ]);
+  let activeMint=CFX_MINT,activeSymbol="CFX";
   const DEVNET_RPC="https://api.devnet.solana.com";
   const $=id=>document.getElementById(id);
   const status=$("quoteStatus"),exec=$("exec"),amount=$("amountInput");
@@ -898,21 +905,23 @@ selectDataTab('TRADERS');
   }
   let cfxQuoteTimer=null, cfxQuoteGeneration=0, cfxQuoteController=null;
   const quoteFmt=(n,d=6)=>Number(n).toLocaleString(undefined,{maximumFractionDigits:d});
-  async function resolveCfxTradeRoute(){
-    const response=await fetch("/api/launchlab-devnet-graduation",{cache:"no-store",headers:{Accept:"application/json"}});
+  async function resolveCfxTradeRoute(mint=activeMint){
+    const token=DEVNET_TEST_TOKENS.get(mint);
+    if(!token)throw new Error("This token is not enabled for the isolated KEXIUM Devnet trading test.");
+    const response=await fetch("/api/launchlab-devnet-graduation?mint="+encodeURIComponent(mint),{cache:"no-store",headers:{Accept:"application/json"}});
     const status=await response.json().catch(()=>({}));
-    if(!response.ok||!status.ok||status.network!=="devnet"||status.mint!==CFX_MINT){
-      throw new Error(status.error||"Could not verify the live CFX graduation status. Trading is paused for safety.");
+    if(!response.ok||!status.ok||status.network!=="devnet"||status.mint!==mint||status.launchLabPoolId!==token.launchLabPoolId){
+      throw new Error(status.error||"Could not verify this token's on-chain graduation status. Trading is paused for safety.");
     }
     if(status.stage==="funding"&&Number(status.status)===0&&!status.graduated){
-      return {url:"/api/launchlab-devnet-trade-prepare",poolId:CFX_POOL,label:"Raydium LaunchLab · Devnet"};
+      return {url:"/api/launchlab-devnet-trade-prepare",poolId:token.launchLabPoolId,label:"Raydium LaunchLab · Devnet",mint};
     }
     if(status.graduated===true&&status.stage==="graduated"&&status.cpmmPool?.verified===true&&typeof status.cpmmPool.poolId==="string"){
-      return {url:"/api/cpmm-devnet-trade-prepare",poolId:status.cpmmPool.poolId,label:"Raydium CPMM · Devnet"};
+      return {url:"/api/cpmm-devnet-trade-prepare",poolId:status.cpmmPool.poolId,label:"Raydium CPMM · Devnet",mint};
     }
     throw new Error(status.graduationPending
-      ?"CFX is migrating from LaunchLab. Trading is temporarily paused until Raydium's CPMM pool is verified."
-      :"CFX's trading pool could not be safely verified. Trading is paused; no transaction was prepared.");
+      ?"Raydium is migrating this token from LaunchLab. Trading is paused until its CPMM pool is verified."
+      :"This token's trading pool could not be safely verified. Trading is paused; no transaction was prepared.");
   }
   async function walletBalance(){
     const provider=window.solana;
@@ -920,7 +929,7 @@ selectDataTab('TRADERS');
     const {Connection,PublicKey}=await import("https://esm.sh/@solana/web3.js@1.98.4?bundle");
     const connection=new Connection(DEVNET_RPC,"confirmed"),owner=new PublicKey(provider.publicKey.toString());
     if(side==="buy")return (await connection.getBalance(owner,"confirmed"))/1e9;
-    const rows=await connection.getParsedTokenAccountsByOwner(owner,{mint:new PublicKey(CFX_MINT)},{commitment:"confirmed"});
+    const rows=await connection.getParsedTokenAccountsByOwner(owner,{mint:new PublicKey(activeMint)},{commitment:"confirmed"});
     return rows.value.reduce((sum,row)=>sum+Number(row.account.data.parsed.info.tokenAmount.uiAmountString||0),0);
   }
   async function previewQuote(generation){
@@ -936,8 +945,8 @@ selectDataTab('TRADERS');
     const controller=new AbortController();
     cfxQuoteController=controller;
     try{
-      const route=await resolveCfxTradeRoute();
-      const response=await fetch(route.url,{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({walletAddress:provider.publicKey.toString(),mint:CFX_MINT,poolId:route.poolId,side:requestedSide,amount:requestedAmount,preview:true}),signal:controller.signal,cache:"no-store"});
+      const route=await resolveCfxTradeRoute(activeMint);
+      const response=await fetch(route.url,{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({walletAddress:provider.publicKey.toString(),mint:activeMint,poolId:route.poolId,side:requestedSide,amount:requestedAmount,preview:true}),signal:controller.signal,cache:"no-store"});
       const data=await response.json().catch(()=>({}));
       if(generation!==cfxQuoteGeneration)return;
       if(!response.ok||!data.ok)throw new Error(data.error||"LaunchLab quote unavailable.");
@@ -953,7 +962,7 @@ selectDataTab('TRADERS');
       const unitPrice=requestedSide==="buy"?inputNumber/outputNumber:outputNumber/inputNumber;
       const unitPriceText=Number.isFinite(unitPrice)&&unitPrice>0?unitPrice.toFixed(18).replace(/0+$/,"").replace(/\.$/,""):"";
       if(generation!==cfxQuoteGeneration)return;
-      $("received").textContent=quoteFmt(outputNumber,requestedSide==="buy"?4:9)+" "+(requestedSide==="buy"?"CFX":"SOL");
+      $("received").textContent=quoteFmt(outputNumber,requestedSide==="buy"?4:9)+" "+(requestedSide==="buy"?activeSymbol:"SOL");
       $("estPrice").textContent=unitPriceText?"~ "+unitPriceText+" SOL / CFX":"—";
       $("networkFee").textContent=data.estimatedNetworkFeeLamports!=null?(Number(data.estimatedNetworkFeeLamports)/1e9).toFixed(6)+" SOL (estimated)":"Shown in Phantom";
       $("quoteImpact").textContent="Not supplied by LaunchLab SDK";
@@ -987,24 +996,27 @@ selectDataTab('TRADERS');
       const balance=await walletBalance();
       const usable=side==="buy"?Math.max(0,balance-0.01):balance;
       const value=usable*percent/100;
-      if(value<=0)throw new Error(side==="buy"?"Not enough SOL after keeping a 0.01 SOL fee reserve.":"No CFX balance found in this Phantom wallet.");
+      if(value<=0)throw new Error(side==="buy"?"Not enough SOL after keeping a 0.01 SOL fee reserve.":"No "+activeSymbol+" balance found in this Phantom wallet.");
       amount.value=String(Number(value.toFixed(side==="buy"?6:6)));
       amount.dispatchEvent(new Event("input",{bubbles:true}));
       scheduleQuote();
     }catch(error){say(error.message||"Could not read wallet balance.","bad");}
   }
   function setTradeMode(){
-    if(selectedMint()!==CFX_MINT)return;
+    const selected=selectedMint();
+    const token=DEVNET_TEST_TOKENS.get(selected);
+    if(!token)return;
+    activeMint=selected;activeSymbol=token.symbol;
     enabled=true;
-    document.querySelectorAll(".orderTab").forEach(b=>{b.disabled=true;b.title="Limit and Stop are not available on this LaunchLab Devnet test.";});
+    document.querySelectorAll(".orderTab").forEach(b=>{b.disabled=true;b.title="Limit and Stop are not available on this Raydium Devnet test.";});
     document.querySelectorAll(".chip").forEach(b=>{b.textContent=b.dataset.pct+"%";b.onclick=()=>applyPercentage(Number(b.dataset.pct));});
     $("quoteRoute").textContent="Raydium LaunchLab · Devnet";
     $("quoteSlippage").textContent="1.00% maximum slippage";
     $("quoteFee").textContent="Included in LaunchLab quote";
     $("quoteImpact").textContent="Not supplied by LaunchLab SDK";
     $("networkFee").textContent="Shown in Phantom before approval";
-    say("CFX Devnet: BUY uses SOL; SELL uses CFX. Percentage shortcuts use your connected Phantom balance.", "good");
-    if(exec)exec.textContent=(side==="buy"?"BUY CFX":"SELL CFX");
+    say(activeSymbol+" Devnet: BUY uses SOL; SELL uses "+activeSymbol+". KEXIUM checks LaunchLab/CPMM state before each quote and swap.", "good");
+    if(exec)exec.textContent=(side==="buy"?"BUY "+activeSymbol:"SELL "+activeSymbol);
     scheduleQuote();
   }
   amount?.addEventListener("input",scheduleQuote);
@@ -1028,11 +1040,11 @@ selectDataTab('TRADERS');
       const connection=new Connection(DEVNET_RPC,"confirmed");
       const balance=await connection.getBalance(new PublicKey(connected),"confirmed");
       if(balance<10000)throw new Error("This wallet has insufficient Devnet SOL for a swap and network fee.");
-      const route=await resolveCfxTradeRoute();
+      const route=await resolveCfxTradeRoute(activeMint);
       say("Checking "+route.label+" and preparing an unsigned Devnet transaction…");
       const response=await fetch(route.url,{
         method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},
-        body:JSON.stringify({walletAddress:connected,mint:CFX_MINT,poolId:route.poolId,side,amount:amount.value.trim()})
+        body:JSON.stringify({walletAddress:connected,mint:activeMint,poolId:route.poolId,side,amount:amount.value.trim()})
       });
       const data=await response.json().catch(()=>({}));
       if(!response.ok||!data.ok)throw new Error(data.error||"KEXIUM could not prepare this Devnet swap.");
@@ -1050,13 +1062,13 @@ selectDataTab('TRADERS');
       $("quoteTime").textContent=new Date().toLocaleTimeString();
       $("networkFee").textContent="Paid in Devnet SOL";
       $("quoteImpact").textContent="Not supplied by LaunchLab SDK";
-      console.info("KEXIUM Devnet LaunchLab trade confirmed",{side,signature,mint:CFX_MINT,pool:CFX_POOL});
-      window.dispatchEvent(new CustomEvent("kexium-devnet-trade-confirmed",{detail:{side,signature,mint:CFX_MINT}}));
+      console.info("KEXIUM Devnet trade confirmed",{side,signature,mint:activeMint,pool:route.poolId,route:route.label});
+      window.dispatchEvent(new CustomEvent("kexium-devnet-trade-confirmed",{detail:{side,signature,mint:activeMint,route:route.label}}));
     }catch(error){
       console.warn("KEXIUM Devnet LaunchLab trade failed",error);
       say(error?.code===4001?"Phantom request was rejected. No approval was given.":(error?.message||"Devnet trade failed."),"bad");
     }finally{
-      busy=false;exec.disabled=false;exec.textContent=side==="buy"?"BUY CFX":"SELL CFX";
+      busy=false;exec.disabled=false;exec.textContent=side==="buy"?"BUY "+activeSymbol:"SELL "+activeSymbol;
     }
   }
   exec?.addEventListener("click",event=>{
@@ -1064,7 +1076,7 @@ selectDataTab('TRADERS');
     event.preventDefault();event.stopImmediatePropagation();
     void runTrade();
   },true);
-  window.addEventListener("kexium-token-loaded",event=>{if(event.detail?.mint===CFX_MINT)setTradeMode();});
+  window.addEventListener("kexium-token-loaded",event=>{if(DEVNET_TEST_TOKENS.has(event.detail?.mint))setTradeMode();});
   window.addEventListener("load",setTradeMode);
   setTradeMode();
 })();
