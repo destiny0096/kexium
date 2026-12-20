@@ -127,7 +127,7 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
     try {
       const p = provider();
       if (p.publicKey.toString() !== walletAddress) throw new Error("Phantom account changed. Reconnect the original wallet.");
-      say("buy-status", "Verifying the KGT Devnet pool and preparing a fixed 0.001 SOL buy. Nothing will be sent yet…");
+      say("buy-status", "Verifying the KGT Devnet pool and preparing a fixed 0.02 SOL buy. Nothing will be sent yet…");
       const response = await fetch("/api/launchlab-graduation-test-buy-prepare", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -139,14 +139,14 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
       if (data.walletAddress !== walletAddress ||
           data.mint !== "ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN" ||
           data.poolId !== "4UmrJgCA3Gxh85bA6uYiEsBB8mX7eiZsab3jTweDzN94" ||
-          data.inputAmountSol !== "0.001" || !data.transaction) {
-        throw new Error("The prepared transaction did not match the fixed KGT test pool and 0.001 SOL amount. Nothing was signed.");
+          data.inputAmountSol !== "0.02" || !data.transaction) {
+        throw new Error("The prepared transaction did not match the fixed KGT test pool and 0.02 SOL amount. Nothing was signed.");
       }
       preparedBuy = data;
       const fee = data.estimatedNetworkFeeLamports == null
         ? "not available" : (Number(data.estimatedNetworkFeeLamports) / 1e9).toFixed(9) + " SOL";
       say("buy-status",
-        "READY FOR REVIEW · DEVNET ONLY\nToken: KEXIUM Graduation Test (KGT)\nBuy amount: 0.001 SOL\nEstimated token output: " + data.expectedTokenOutput +
+        "READY FOR REVIEW · DEVNET ONLY\nToken: KEXIUM Graduation Test (KGT)\nBuy amount: 0.02 SOL\nEstimated token output: " + data.expectedTokenOutput +
         "\nEstimated network fee: " + fee +
         "\nWallet balance before buy: " + (await connection.getBalance(new PublicKey(walletAddress), "confirmed") / 1e9).toFixed(4) + " Devnet SOL" +
         "\nMint: " + data.mint + "\nPool: " + data.poolId +
@@ -170,8 +170,8 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
       if (p.publicKey.toString() !== preparedBuy.walletAddress) throw new Error("Phantom account changed. Stop and reconnect the original wallet.");
       const tx = VersionedTransaction.deserialize(Uint8Array.from(atob(preparedBuy.transaction), c => c.charCodeAt(0)));
       const valid = await connection.isBlockhashValid(tx.message.recentBlockhash, "confirmed");
-      if (!valid.value) throw new Error("The prepared buy expired. Prepare a fresh 0.001 SOL buy; no transaction was sent.");
-      say("buy-status", "Opening Phantom for your approval. Review the 0.001 SOL amount and network fee carefully.");
+      if (!valid.value) throw new Error("The prepared buy expired. Prepare a fresh 0.02 SOL buy; no transaction was sent.");
+      say("buy-status", "Opening Phantom for your approval. Review the 0.02 SOL amount and network fee carefully.");
       const signed = await p.signTransaction(tx);
       const signature = await connection.sendRawTransaction(signed.serialize(), {
         skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 3
@@ -180,7 +180,7 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
       const confirmed = await connection.confirmTransaction(signature, "confirmed");
       if (confirmed.value?.err) throw new Error("The KGT test buy failed on-chain. Signature: " + signature);
       preparedBuy = null;
-      say("buy-status", "KGT TEST BUY CONFIRMED ✓\nAmount: 0.001 SOL\nSignature: " + signature +
+      say("buy-status", "KGT TEST BUY CONFIRMED ✓\nAmount: 0.02 SOL\nSignature: " + signature +
         "\nExplorer: https://explorer.solana.com/tx/" + signature + "?cluster=devnet" +
         "\n\nNow check graduation progress below. The buy is a Devnet test only.");
       $("check").disabled = false;
