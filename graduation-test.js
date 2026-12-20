@@ -5,6 +5,7 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
   const connection = new Connection("https://api.devnet.solana.com", "confirmed");
   let walletAddress = null;
   let prepared = null;
+  let preparedBuy = null;
   let busy = false;
   const say = (id, message) => { $(id).textContent = message; };
   const provider = () => {
@@ -114,6 +115,85 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
       say("approve-status", (e?.message || "Phantom approval failed.") + (count ? "\n" + count + " earlier transaction(s) confirmed. Do not prepare another pool until we inspect the on-chain state." : "\nNo transaction was confirmed."));
       if (count) prepared = null;
     } finally { busy = false; $("prepare").disabled = false; $("approve").disabled = !prepared; }
+  });
+
+  $("prepare-buy").addEventListener("click", async () => {
+    if (busy) return;
+    busy = true;
+    $("prepare-buy").disabled = true;
+    $("approve-buy").disabled = true;
+    preparedBuy = null;
+    try {
+      const p = provider();
+      if (p.publicKey.toString() !== walletAddress) throw new Error("Phantom account changed. Reconnect the original wallet.");
+      say("buy-status", "Verifying the KGT Devnet pool and preparing a fixed 0.001 SOL buy. Nothing will be sent yet…");
+      const response = await fetch("/api/launchlab-graduation-test-buy-prepare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ walletAddress }),
+        cache: "no-store"
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error || "Could not prepare the KGT test buy.");
+      if (data.walletAddress !== walletAddress ||
+          data.mint !== "ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN" ||
+          data.poolId !== "4UmrJgCA3Gxh85bA6uYiEsBB8mX7eiZsab3jTweDzN94" ||
+          data.inputAmountSol !== "0.001" || !data.transaction) {
+        throw new Error("The prepared transaction did not match the fixed KGT test pool and 0.001 SOL amount. Nothing was signed.");
+      }
+      preparedBuy = data;
+      const fee = data.estimatedNetworkFeeLamports == null
+        ? "not available" : (Number(data.estimatedNetworkFeeLamports) / 1e9).toFixed(9) + " SOL";
+      say("buy-status",
+        "READY FOR REVIEW · DEVNET ONLY\nToken: KEXIUM Graduation Test (KGT)\nBuy amount: 0.001 SOL\nEstimated token output: " + data.expectedTokenOutput +
+        "\nEstimated network fee: " + fee +
+        "\nWallet balance before buy: " + (await connection.getBalance(new PublicKey(walletAddress), "confirmed") / 1e9).toFixed(4) + " Devnet SOL" +
+        "\nMint: " + data.mint + "\nPool: " + data.poolId +
+        "\n\nNo transaction has been signed or sent. Tap Review & sign only if you want to make this Devnet purchase.");
+      $("approve-buy").disabled = false;
+    } catch (e) {
+      say("buy-status", (e?.message || "Buy preparation failed.") + "\nNo transaction was submitted.");
+    } finally {
+      busy = false;
+      $("prepare-buy").disabled = false;
+    }
+  });
+
+  $("approve-buy").addEventListener("click", async () => {
+    if (busy || !preparedBuy) return;
+    busy = true;
+    $("approve-buy").disabled = true;
+    $("prepare-buy").disabled = true;
+    try {
+      const p = provider();
+      if (p.publicKey.toString() !== preparedBuy.walletAddress) throw new Error("Phantom account changed. Stop and reconnect the original wallet.");
+      const tx = VersionedTransaction.deserialize(Uint8Array.from(atob(preparedBuy.transaction), c => c.charCodeAt(0)));
+      const valid = await connection.isBlockhashValid(tx.message.recentBlockhash, "confirmed");
+      if (!valid.value) throw new Error("The prepared buy expired. Prepare a fresh 0.001 SOL buy; no transaction was sent.");
+      say("buy-status", "Opening Phantom for your approval. Review the 0.001 SOL amount and network fee carefully.");
+      const signed = await p.signTransaction(tx);
+      const signature = await connection.sendRawTransaction(signed.serialize(), {
+        skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 3
+      });
+      say("buy-status", "Buy submitted to Devnet. Waiting for confirmation…\n" + signature);
+      const confirmed = await connection.confirmTransaction({
+        signature,
+        blockhash: preparedBuy.blockhash,
+        lastValidBlockHeight: preparedBuy.lastValidBlockHeight
+      }, "confirmed");
+      if (confirmed.value?.err) throw new Error("The KGT test buy failed on-chain. Signature: " + signature);
+      preparedBuy = null;
+      say("buy-status", "KGT TEST BUY CONFIRMED ✓\nAmount: 0.001 SOL\nSignature: " + signature +
+        "\nExplorer: https://explorer.solana.com/tx/" + signature + "?cluster=devnet" +
+        "\n\nNow check graduation progress below. The buy is a Devnet test only.");
+      $("check").disabled = false;
+    } catch (e) {
+      say("buy-status", (e?.message || "The KGT test buy was not completed.") + "\nIf Phantom showed a confirmed transaction, do not retry; check its signature first.");
+    } finally {
+      busy = false;
+      $("prepare-buy").disabled = false;
+      $("approve-buy").disabled = !preparedBuy;
+    }
   });
 
   $("check").addEventListener("click", async () => {
