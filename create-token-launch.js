@@ -95,6 +95,7 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
         "READY FOR YOUR REVIEW · SOLANA DEVNET\n" +
         "Token: " + metadata.name + " ($" + metadata.symbol + ")\n" +
         "Supply: " + data.supply + " · 6 decimals\n" +
+        "Graduation target: " + (data.graduationTargetSol || "unknown") + " SOL\n" +
         "Initial buy: Not included\n" +
         "Transactions requiring Phantom approval: " + data.transactionCount + "\n" +
         "Wallet balance: " + data.walletBalanceSol + " Devnet SOL\n" +
