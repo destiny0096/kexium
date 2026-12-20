@@ -1,4 +1,5 @@
 import { Connection, PublicKey, VersionedTransaction } from "@solana/web3.js";
+import graduationTestCpmmPrepareHandler from "./launchlab-graduation-test-cpmm-prepare.js";
 import BN from "bn.js";
 import {
   DEV_API_URLS, DEVNET_PROGRAM_ID, PlatformConfig, Raydium, TxVersion, toTransferFeeConfig
@@ -25,6 +26,7 @@ export default async function launchlabGraduationTestBuyPrepareHandler(req, res)
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "Method not allowed" });
+  if (req.body?.mode === "cpmm") return graduationTestCpmmPrepareHandler(req, res);
   if (!allowRequest(req)) return res.status(429).json({ ok: false, error: "Too many test-buy preparations. Wait one minute." });
 
   try {
