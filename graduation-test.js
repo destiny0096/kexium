@@ -143,14 +143,16 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
         throw new Error("The prepared transaction did not match the fixed KGT test pool and 0.0193 SOL amount. Nothing was signed.");
       }
       preparedBuy = data;
-      const fee = data.estimatedNetworkFeeLamports == null
-        ? "not available" : (Number(data.estimatedNetworkFeeLamports) / 1e9).toFixed(9) + " SOL";
+      const feeLamports = data.estimatedNetworkFeeLamports;
+      const feeSol = feeLamports == null ? null : Number(feeLamports) / 1e9;
+      const totalCost = feeSol == null ? "unavailable until Phantom review" : (0.0193 + feeSol).toFixed(9) + " SOL";
       say("buy-status",
-        "READY FOR REVIEW · DEVNET ONLY\nToken: KEXIUM Graduation Test (KGT)\nBuy amount: 0.03 SOL\nEstimated token output: " + data.expectedTokenOutput +
-        "\nEstimated network fee: " + fee +
-        "\nWallet balance before buy: " + (await connection.getBalance(new PublicKey(walletAddress), "confirmed") / 1e9).toFixed(4) + " Devnet SOL" +
-        "\nMint: " + data.mint + "\nPool: " + data.poolId +
-        "\n\nNo transaction has been signed or sent. Estimated network fee: " + fee +\\nEstimated total wallet cost: " + (0.0193 + (data.estimatedNetworkFeeLamports == null ? 0 : Number(data.estimatedNetworkFeeLamports) / 1e9)).toFixed(9) + " SOL" +\\nThe network fee is additional to the 0.0193 SOL buy amount. Review the exact Phantom prompt before approving.");
+        "READY FOR REVIEW · DEVNET ONLY\\nToken: KEXIUM Graduation Test (KGT)\\nBuy amount: 0.0193 SOL\\nEstimated platform fee (based on prior confirmed buys): approximately 0.25%\\nEstimated funding credit: 0.01925175 SOL\\nEstimated funding after buy: 0.10004925 SOL\\nEstimated cushion above target: 0.00004925 SOL\\nEstimated token output: " + data.expectedTokenOutput +
+        "\\nEstimated network fee: " + (feeSol == null ? "not available" : feeSol.toFixed(9) + " SOL") +
+        "\\nEstimated total wallet cost: " + totalCost +
+        "\\nWallet balance before buy: " + (await connection.getBalance(new PublicKey(walletAddress), "confirmed") / 1e9).toFixed(4) + " Devnet SOL" +
+        "\\nMint: " + data.mint + "\\nPool: " + data.poolId +
+        "\\n\\nThe 0.0193 SOL buy amount is separate from the network fee. The platform-fee estimate is based on previous buys and may vary. Review the exact Phantom prompt before approving."); 
       $("approve-buy").disabled = false;
     } catch (e) {
       say("buy-status", (e?.message || "Buy preparation failed.") + "\nNo transaction was submitted.");
@@ -170,7 +172,7 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
       if (p.publicKey.toString() !== preparedBuy.walletAddress) throw new Error("Phantom account changed. Stop and reconnect the original wallet.");
       const tx = VersionedTransaction.deserialize(Uint8Array.from(atob(preparedBuy.transaction), c => c.charCodeAt(0)));
       const valid = await connection.isBlockhashValid(tx.message.recentBlockhash, "confirmed");
-      if (!valid.value) throw new Error("The prepared buy expired. Prepare a fresh 0.03 SOL buy; no transaction was sent.");
+      if (!valid.value) throw new Error("The prepared buy expired. Prepare a fresh 0.0193 SOL buy; no transaction was sent.");
       say("buy-status", "Opening Phantom for your approval. Review the 0.0193 SOL amount and network fee carefully.");
       const signed = await p.signTransaction(tx);
       const signature = await connection.sendRawTransaction(signed.serialize(), {
