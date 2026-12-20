@@ -1073,6 +1073,27 @@ selectDataTab('TRADERS');
 (() => {
   const CFX_MINT = "C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE";
   const STATUS_URL = "/api/launchlab-devnet-graduation";
+  // Keep these helpers inside this script: earlier trade-page scripts use separate scopes.
+  const card = document.getElementById("launchlabProgressCard");
+  const el = id => document.getElementById(id);
+  const show = (id, value) => {
+    const node = el(id);
+    if (node) node.textContent = String(value);
+  };
+  function pctFromRaw(raw, target) {
+    try {
+      const numerator = BigInt(String(raw ?? 0));
+      const denominator = BigInt(String(target ?? 0));
+      if (denominator <= 0n) return 0;
+      return Number((numerator * 10000n) / denominator) / 100;
+    } catch (_) {
+      return 0;
+    }
+  }
+  function fmt(raw, decimals = 9, maxFractionDigits = 6) {
+    const value = Number(raw ?? 0) / (10 ** Number(decimals));
+    return value.toLocaleString(undefined, { maximumFractionDigits: maxFractionDigits });
+  }
   let statusRequestInFlight = false;
   let refreshAfterCurrentRequest = false;
   async function refresh(forceAfterTrade = false) {
