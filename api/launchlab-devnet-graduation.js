@@ -32,24 +32,30 @@ function percent(numerator, denominator) {
 function amount(value) {
   return String(value?.toString?.() ?? value ?? "0");
 }
+let sdkPromise = null;
 async function loadRaydium() {
-  return Raydium.load({
-    connection,
-    owner: new PublicKey("HYKSfEPoDr3BbPpd8927t9Z8CCBV41evkuTJeKo1aXBM"),
-    cluster: "devnet",
-    disableFeatureCheck: true,
-    disableLoadToken: true,
-    blockhashCommitment: "confirmed",
-    apiRequestTimeout: 10000,
-    urlConfigs: {
-      ...DEV_API_URLS,
-      BASE_HOST: "https://api-v3-devnet.raydium.io",
-      OWNER_BASE_HOST: "https://owner-v1-devnet.raydium.io",
-      SWAP_HOST: "https://transaction-v1-devnet.raydium.io",
-      CPMM_LOCK: "https://dynamic-ipfs-devnet.raydium.io/lock/cpmm/position"
-    }
-  });
+  if (!sdkPromise) {
+    sdkPromise = Raydium.load({
+      connection,
+      owner: new PublicKey("HYKSfEPoDr3BbPpd8927t9Z8CCBV41evkuTJeKo1aXBM"),
+      cluster: "devnet",
+      disableFeatureCheck: true,
+      disableLoadToken: true,
+      blockhashCommitment: "confirmed",
+      apiRequestTimeout: 10000,
+      urlConfigs: {
+        ...DEV_API_URLS,
+        BASE_HOST: "https://api-v3-devnet.raydium.io",
+        OWNER_BASE_HOST: "https://owner-v1-devnet.raydium.io",
+        SWAP_HOST: "https://transaction-v1-devnet.raydium.io",
+        CPMM_LOCK: "https://dynamic-ipfs-devnet.raydium.io/lock/cpmm/position"
+      }
+    }).catch(error => { sdkPromise = null; throw error; });
+  }
+  return sdkPromise;
 }
+const statusCache = new Map();
+const STATUS_CACHE_MS = 2500;
 async function findGraduatedCpmmPool(raydium, mint) {
   const offsetA = CpmmPoolInfoLayout.offsetOf("mintA");
   const offsetB = CpmmPoolInfoLayout.offsetOf("mintB");
@@ -87,6 +93,9 @@ export default async function launchlabDevnetGraduationHandler(req, res) {
   const mintText = String(req.query?.mint || "C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE").trim();
   const config = TEST_POOLS.get(mintText);
   if (!config) return res.status(400).json({ ok: false, network: "devnet", error: "This Devnet lifecycle route is not enabled for the requested mint." });
+  const forceRefresh = req.query?.afterTrade === "1";
+  const cached = statusCache.get(mintText);
+  if (!forceRefresh && cached && Date.now() - cached.at < STATUS_CACHE_MS) return res.status(200).json(cached.payload);
 
   try {
     const mint = new PublicKey(config.mint);
@@ -108,7 +117,7 @@ export default async function launchlabDevnetGraduationHandler(req, res) {
     const graduated = Boolean(cpmmPool);
     const quoteDecimals = Number(pool.mintDecimalsB ?? 9);
     const tokenDecimals = Number(pool.mintDecimalsA ?? 6);
-    return res.status(200).json({
+    const payload = {
       ok: true,
       network: "devnet",
       mint: config.mint,
@@ -132,7 +141,9 @@ export default async function launchlabDevnetGraduationHandler(req, res) {
       },
       cpmmPool,
       checkedAt: new Date().toISOString()
-    });
+    };
+    statusCache.set(mintText, { at: Date.now(), payload });
+    return res.status(200).json(payload);
   } catch (error) {
     console.error("KEXIUM LaunchLab graduation status read failed:", error?.message || error);
     return res.status(502).json({ ok: false, network: "devnet", error: "Could not verify the LaunchLab graduation status on Devnet." });
