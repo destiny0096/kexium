@@ -1131,7 +1131,7 @@ selectDataTab('TRADERS');
   window.addEventListener("kexium-devnet-trade-confirmed", event => {
     if (event.detail?.mint === CFX_MINT) void refresh(true);
   });
-  window.setInterval(() => { void refresh(); }, 5000);
+  window.setInterval(() => { void refresh(); }, 3000);
 })();
 </script>
 
