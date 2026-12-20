@@ -10,7 +10,7 @@ const MINT = new PublicKey("ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN");
 const POOL = new PublicKey("4UmrJgCA3Gxh85bA6uYiEsBB8mX7eiZsab3jTweDzN94");
 const WSOL = new PublicKey("So11111111111111111111111111111111111111112");
 const PROGRAM = DEVNET_PROGRAM_ID.LAUNCHPAD_PROGRAM;
-const BUY_LAMPORTS = new BN("20000000"); // Fixed 0.02 SOL test purchase.
+const BUY_LAMPORTS = new BN("30000000"); // Fixed 0.03 SOL test purchase.
 const attempts = new Map();
 
 function allowRequest(req) {
@@ -36,7 +36,7 @@ export default async function launchlabGraduationTestBuyPrepareHandler(req, res)
 
     const balance = await connection.getBalance(wallet, "confirmed");
     if (balance < BUY_LAMPORTS.toNumber() + 10000) {
-      return res.status(400).json({ ok: false, error: "Wallet balance is too low for the 0.02 SOL test buy and network fee." });
+      return res.status(400).json({ ok: false, error: "Wallet balance is too low for the 0.03 SOL test buy and network fee." });
     }
 
     const raydium = await Raydium.load({
@@ -100,7 +100,7 @@ export default async function launchlabGraduationTestBuyPrepareHandler(req, res)
     return res.status(200).json({
       ok: true, network: "devnet", testOnly: true, side: "buy",
       mint: MINT.toBase58(), poolId: POOL.toBase58(), walletAddress: wallet.toBase58(),
-      inputAmountSol: "0.02", inputAmountLamports: BUY_LAMPORTS.toString(),
+      inputAmountSol: "0.03", inputAmountLamports: BUY_LAMPORTS.toString(),
       expectedTokenOutput: String(built.extInfo?.decimalOutAmount ?? ""),
       estimatedNetworkFeeLamports,
       transaction: Buffer.from(built.transaction.serialize()).toString("base64"),
