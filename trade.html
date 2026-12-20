@@ -106,7 +106,7 @@
   <div id="llPool" style="display:none;font-size:10px;color:#9eb6ca;overflow-wrap:anywhere;margin-top:6px"></div>
   <div id="llChecked" style="font-size:10px;color:#718397;margin-top:8px">Live Devnet status · updates automatically</div>
 </section>
-<section class="card quick"><h3>BUY / SELL</h3><div class="buySell"><button id="buy" class="bs buy active">BUY</button><button id="sell" class="bs sell">SELL</button></div><div class="orderTabs"><button class="orderTab active" data-order="Market">Market</button><button class="orderTab" data-order="Limit">Limit</button><button class="orderTab" data-order="Stop">Stop</button></div><label class="fieldLabel">Amount</label><div class="inputBox"><input id="amountInput" type="number" inputmode="decimal" step="any" min="0" placeholder="0.0"><span>◎ SOL</span></div><div id="triggerWrap" class="hiddenField"><label class="fieldLabel">Trigger Price</label><div class="inputBox"><span>$</span><input id="triggerInput" type="number" inputmode="decimal" step="any" min="0" placeholder="0.00245"><span>USD</span></div></div><div class="chips"><button class="chip" type="button" data-pct="25">25%</button><button class="chip" type="button" data-pct="50">50%</button><button class="chip" type="button" data-pct="75">75%</button><button class="chip" type="button" data-pct="100">100%</button></div><button id="exec" class="exec">BUY NOVA</button><div class="estimate"><div class="est"><span>Order Type</span><b id="orderSummary">Market</b></div><div class="est"><span>Est. Price</span><b id="estPrice">~ $0.00245</b></div><div class="est"><span>Est. Received</span><b id="received">~ 0 NOVA</b></div><div class="est"><span>Network Fee</span><b id="networkFee">Not calculated</b></div></div><div class="quotePanel"><div id="quoteStatus" class="quoteStatus">Quote preview only. No transaction will be created or sent.</div><div class="quoteDetail"><span>Route</span><b id="quoteRoute">—</b></div><div class="quoteDetail"><span>Price impact</span><b id="quoteImpact">—</b></div><div class="quoteDetail"><span>Slippage protection</span><b id="quoteSlippage">Jupiter RTSE</b></div><div class="quoteDetail"><span>Jupiter fee</span><b id="quoteFee">—</b></div><div class="quoteDetail"><span>Quote time</span><b id="quoteTime">—</b></div><div class="quoteNote">Indicative quote only. Prices can change. KEXIUM will not sign or submit transactions in this milestone.</div></div></section>
+<section class="card quick"><h3>BUY / SELL</h3><div class="buySell"><button id="buy" class="bs buy active">BUY</button><button id="sell" class="bs sell">SELL</button></div><div class="orderTabs"><button class="orderTab active" data-order="Market">Market</button><button class="orderTab" data-order="Limit">Limit</button><button class="orderTab" data-order="Stop">Stop</button></div><label class="fieldLabel">Amount</label><div class="inputBox"><input id="amountInput" type="number" inputmode="decimal" step="any" min="0" placeholder="0.0"><span>◎ SOL</span></div><div id="triggerWrap" class="hiddenField"><label class="fieldLabel">Trigger Price</label><div class="inputBox"><span>$</span><input id="triggerInput" type="number" inputmode="decimal" step="any" min="0" placeholder="0.00245"><span>USD</span></div></div><div class="chips"><button class="chip" type="button" data-pct="25">25%</button><button class="chip" type="button" data-pct="50">50%</button><button class="chip" type="button" data-pct="75">75%</button><button class="chip" type="button" data-pct="100">100%</button></div><button id="exec" class="exec">BUY NOVA</button><div class="estimate"><div class="est"><span>Order Type</span><b id="orderSummary">Market</b></div><div class="est"><span>Est. Price</span><b id="estPrice">~ $0.00245</b></div><div class="est"><span>Est. Received</span><b id="received">~ 0 NOVA</b></div><div class="est"><span>Network Fee</span><b id="networkFee">Not calculated</b></div></div><div class="quotePanel"><div id="quoteStatus" class="quoteStatus">Quote preview only. No transaction will be created or sent.</div><div class="quoteDetail"><span>Route</span><b id="quoteRoute">—</b></div><div class="quoteDetail"><span>Price impact</span><b id="quoteImpact">—</b></div><div class="quoteDetail"><span>Slippage protection</span><b id="quoteSlippage">Jupiter RTSE</b></div><div class="quoteDetail"><span>Pool / platform fee</span><b id="quoteFee">—</b></div><div class="quoteDetail"><span>Quote time</span><b id="quoteTime">—</b></div><div class="quoteNote">Indicative quote only. Prices can change. KEXIUM will not sign or submit transactions in this milestone.</div></div></section>
 <section class="card"><h3>Token Info</h3><div class="infoRow"><span>Price</span><b id="iPrice">—</b></div><div class="infoRow"><span>24H Change</span><b id="iChange" class="pos">—</b></div><div class="infoRow"><span>Market Cap</span><b id="iMcap">—</b></div><div class="infoRow"><span>FDV</span><b id="iFdv">—</b></div><div class="infoRow"><span>Liquidity</span><b id="iLiquidity">—</b></div><div class="infoRow"><span>Chart High</span><b id="iAth">—</b></div><div class="infoRow"><span>Holders</span><b id="iHolders">—</b></div><div class="contract"><span style="color:#8998a8;font-size:12px">Contract</span><b id="contractAddress" style="font-size:12px">7xK3…91Pq　<button class="copy">▣</button></b></div></section>
 <section class="card"><h3>Trading Stats</h3><div class="infoRow"><span>24H Volume</span><b id="sVolume">—</b></div><div class="infoRow"><span>5M Volume</span><b id="s5m">—</b></div><div class="infoRow"><span>1H Volume</span><b id="s1h">—</b></div><div class="infoRow"><span>Buys</span><b id="sBuys" class="pos">—</b></div><div class="infoRow"><span>Sells</span><b id="sSells">—</b></div><div class="infoRow"><span>Buy/Sell Ratio</span><b id="sRatio">—</b></div></section>
 <section class="card"><h3>Pool Information</h3><div class="infoRow"><span>DEX</span><b id="pDex">—</b></div><div class="infoRow"><span>Liquidity</span><b id="pLiquidity">—</b></div><div class="infoRow"><span>Pair</span><b id="pPair">—</b></div><div class="infoRow"><span>Pool Age</span><b id="pAge">—</b></div></section>
@@ -944,7 +944,7 @@ selectDataTab('TRADERS');
       return;
     }
     const provider=window.solana;
-    if(!provider?.publicKey){if(generation===cfxQuoteGeneration)say("Connect Phantom to preview your CFX balance and quote.");return;}
+    if(!provider?.publicKey){if(generation===cfxQuoteGeneration)say("Connect Phantom to preview your "+activeSymbol+" balance and quote.");return;}
     const controller=new AbortController();
     cfxQuoteController=controller;
     try{
@@ -966,14 +966,14 @@ selectDataTab('TRADERS');
       const unitPriceText=Number.isFinite(unitPrice)&&unitPrice>0?unitPrice.toFixed(18).replace(/0+$/,"").replace(/\.$/,""):"";
       if(generation!==cfxQuoteGeneration)return;
       $("received").textContent=quoteFmt(outputNumber,requestedSide==="buy"?4:9)+" "+(requestedSide==="buy"?activeSymbol:"SOL");
-      $("estPrice").textContent=unitPriceText?"~ "+unitPriceText+" SOL / CFX":"—";
+      $("estPrice").textContent=unitPriceText?"~ "+unitPriceText+" SOL / "+activeSymbol:"—";
       $("networkFee").textContent=data.estimatedNetworkFeeLamports!=null?(Number(data.estimatedNetworkFeeLamports)/1e9).toFixed(6)+" SOL (estimated)":"Shown in Phantom";
       $("quoteImpact").textContent="Not supplied by LaunchLab SDK";
       $("quoteFee").textContent="Included in LaunchLab quote";
       $("quoteTime").textContent=new Date().toLocaleTimeString();
       $("quoteRoute").textContent=route.label;
       $("quoteSlippage").textContent="1.00% maximum slippage";
-      say("Indicative "+route.label+" quote refreshed for "+requestedAmount+" "+(requestedSide==="buy"?"SOL":"CFX")+".","good");
+      say("Indicative "+route.label+" quote refreshed for "+requestedAmount+" "+(requestedSide==="buy"?"SOL":activeSymbol)+".","good");
     }catch(error){
       if(generation!==cfxQuoteGeneration||error?.name==="AbortError")return;
       $("received").textContent="Quote unavailable";$("estPrice").textContent="—";$("networkFee").textContent="Shown in Phantom";
@@ -1018,7 +1018,7 @@ selectDataTab('TRADERS');
     $("quoteFee").textContent="Included in LaunchLab quote";
     $("quoteImpact").textContent="Not supplied by LaunchLab SDK";
     $("networkFee").textContent="Shown in Phantom before approval";
-    say(activeSymbol+" Devnet: BUY uses SOL; SELL uses "+activeSymbol+". KEXIUM checks LaunchLab/CPMM state before each quote and swap.", "good");
+    say(activeSymbol+" Devnet: BUY uses SOL; SELL uses "+activeSymbol+". KEXIUM verifies the LaunchLab/CPMM route before each quote and swap.", "good");
     if(exec)exec.textContent=(side==="buy"?"BUY "+activeSymbol:"SELL "+activeSymbol);
     scheduleQuote();
   }
