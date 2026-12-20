@@ -6,8 +6,14 @@ import {
 
 const RPC = "https://api.devnet.solana.com";
 const connection = new Connection(RPC, "confirmed");
-const MINT = new PublicKey("C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE");
-const LAUNCH_POOL = new PublicKey("B58Tp7EhSZHV4ANubh5ZqgxtBsQauhu577ZD7R1SMpiB");
+const TEST_POOLS = new Map([
+  ["C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE", {
+    launchLabPoolId: "B58Tp7EhSZHV4ANubh5ZqgxtBsQauhu577ZD7R1SMpiB", symbol: "CFX"
+  }],
+  ["ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN", {
+    launchLabPoolId: "4UmrJgCA3Gxh85bA6uYiEsBB8mX7eiZsab3jTweDzN94", symbol: "KGT"
+  }]
+]);
 const WSOL = new PublicKey("So11111111111111111111111111111111111111112");
 const CPMM_PROGRAM = DEVNET_PROGRAM_ID.CREATE_CPMM_POOL_PROGRAM;
 const attempts = new Map();
@@ -64,7 +70,10 @@ export default async function cpmmDevnetTradePrepareHandler(req, res) {
     const mintText = String(req.body?.mint || "").trim();
     const poolText = String(req.body?.poolId || "").trim();
     const side = String(req.body?.side || "").toLowerCase();
-    if (mintText !== MINT.toBase58()) return res.status(400).json({ ok: false, error: "This route is restricted to the verified KEXIUM CFX mint." });
+    const tokenConfig = TEST_POOLS.get(mintText);
+    if (!tokenConfig) return res.status(400).json({ ok: false, error: "This Devnet CPMM route is restricted to verified KEXIUM test mints." });
+    const MINT = new PublicKey(mintText);
+    const LAUNCH_POOL = new PublicKey(tokenConfig.launchLabPoolId);
     if (![ "buy", "sell" ].includes(side)) return res.status(400).json({ ok: false, error: "Choose BUY or SELL." });
 
     let wallet;
@@ -76,7 +85,7 @@ export default async function cpmmDevnetTradePrepareHandler(req, res) {
     const raydium = await loadRaydium(wallet);
     const launchPool = await raydium.launchpad.getRpcPoolInfo({ poolId: LAUNCH_POOL });
     if (!launchPool || !launchPool.mintA.equals(MINT) || !launchPool.mintB.equals(WSOL)) {
-      throw new Error("The original CFX LaunchLab pool could not be verified. No transaction was prepared.");
+      throw new Error("The selected token LaunchLab pool could not be verified. No transaction was prepared.");
     }
     if (Number(launchPool.status) === 0) {
       return res.status(409).json({ ok: false, network: "devnet", transactionsSent: false, error: "CFX is still in LaunchLab funding. CPMM trading is not active; no transaction was prepared." });
@@ -93,7 +102,7 @@ export default async function cpmmDevnetTradePrepareHandler(req, res) {
     if (poolInfo.programId !== CPMM_PROGRAM.toBase58()) throw new Error("The pool is not owned by Raydium's Devnet CPMM program.");
     const pair = [poolInfo.mintA.address, poolInfo.mintB.address];
     if (!pair.includes(MINT.toBase58()) || !pair.includes(WSOL.toBase58())) {
-      throw new Error("The CPMM pool does not contain the verified CFX/SOL pair.");
+      throw new Error("The CPMM pool does not contain the verified " + tokenConfig.symbol + "/SOL pair.");
     }
 
     const inputMint = side === "buy" ? WSOL.toBase58() : MINT.toBase58();
@@ -136,7 +145,7 @@ export default async function cpmmDevnetTradePrepareHandler(req, res) {
     }
     const common = {
       ok: true, network: "devnet", route: "Raydium CPMM",
-      mint: MINT.toBase58(), poolId: poolId.toBase58(),
+      mint: MINT.toBase58(), symbol: tokenConfig.symbol, poolId: poolId.toBase58(),
       side, inputAmount: String(req.body?.amount ?? ""),
       inputRawAmount: inputAmount.toString(10),
       inputDecimals, expectedOutput: formatUnits(outputAmount, outputDecimals),
