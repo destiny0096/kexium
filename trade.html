@@ -396,6 +396,7 @@ async function loadLiveToken(query,remember=true,automaticRetry=false){
 
  const q=String(query||'').trim();if(!q)return;
  const searchTerm=q.replace(/^\$/,'').replace(/\s*\/\s*(SOL|USDC|USDT)$/i,'').trim();
+ window.KEXIUM_SELECTED_MINT=searchTerm;
  const generation=++tokenSelectionGeneration;
  if(['C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE','ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN'].includes(searchTerm)){
   if(tokenSearchBtn){tokenSearchBtn.disabled=true;tokenSearchBtn.textContent='Loading KEXIUM…';}
@@ -896,6 +897,7 @@ selectDataTab('TRADERS');
   const say=(message,state="")=>{if(status){status.textContent=message;status.className="quoteStatus"+(state?" "+state:"");}};
   function selectedMint(){
     const q=new URLSearchParams(location.search).get("token");
+    if(window.KEXIUM_SELECTED_MINT)return window.KEXIUM_SELECTED_MINT;
     if(q)return q;
     try{
       const saved=JSON.parse(localStorage.getItem("kexium_selected_token_v2")||"null");
@@ -934,6 +936,7 @@ selectDataTab('TRADERS');
   }
   async function previewQuote(generation){
     if(!enabled||generation!==cfxQuoteGeneration)return;
+    if(selectedMint()!==activeMint||!DEVNET_TEST_TOKENS.has(activeMint)){say("Select a supported KEXIUM Devnet test token before trading.","bad");return;}
     const requestedAmount=String(amount?.value??"").trim();
     const requestedSide=side;
     if(!requestedAmount||!/^\d+(\.\d+)?$/.test(requestedAmount)||Number(requestedAmount)<=0){
@@ -1005,7 +1008,7 @@ selectDataTab('TRADERS');
   function setTradeMode(){
     const selected=selectedMint();
     const token=DEVNET_TEST_TOKENS.get(selected);
-    if(!token)return;
+    if(!token){enabled=false;activeMint="";activeSymbol="TOKEN";return;}
     activeMint=selected;activeSymbol=token.symbol;
     enabled=true;
     document.querySelectorAll(".orderTab").forEach(b=>{b.disabled=true;b.title="Limit and Stop are not available on this Raydium Devnet test.";});
@@ -1025,6 +1028,7 @@ selectDataTab('TRADERS');
   sell?.addEventListener("click",()=>{side="sell";if(enabled)setTradeMode();},true);
   async function runTrade(){
     if(!enabled||busy)return;
+    if(selectedMint()!==activeMint||!DEVNET_TEST_TOKENS.has(activeMint)){say("Select a supported KEXIUM Devnet test token before trading.","bad");return;}
     if(!amount?.value?.trim()){say("Enter an amount first.","bad");return;}
     const provider=window.solana;
     if(!provider?.isPhantom||typeof provider.signTransaction!=="function"){
@@ -1131,7 +1135,7 @@ selectDataTab('TRADERS');
       savedMint = typeof saved === "string" ? saved : (saved?.mint || saved?.address || saved?.baseToken?.address || "");
     } catch (_) {}
     const mint = new URLSearchParams(location.search).get("token") || "";
-    const selected = mint || window.KEXIUM_SELECTED_MINT || savedMint;
+    const selected = window.KEXIUM_SELECTED_MINT || mint || savedMint;
     if (!SUPPORTED_MINTS.has(selected)) { card.style.display = "none"; return; }
     card.style.display = "";
     if (statusRequestInFlight) {
