@@ -13,6 +13,8 @@ import launchlabDevnetTradePrepareHandler from "./api/launchlab-devnet-trade-pre
 import launchlabDevnetGraduationHandler from "./api/launchlab-devnet-graduation.js";
 import cpmmDevnetTradePrepareHandler from "./api/cpmm-devnet-trade-prepare.js";
 import launchlabDevnetPlatformPrepareHandler from "./api/launchlab-devnet-platform-prepare.js";
+import launchlabGraduationTestPrepareHandler from "./api/launchlab-graduation-test-prepare.js";
+import launchlabGraduationTestStatusHandler from "./api/launchlab-graduation-test-status.js";
 import tokenMetadataUploadHandler from "./api/token-metadata-upload.js";
 import latestTokenMetadataHandler from "./api/token-metadata-latest.js";
 import { startJ7Feed, getJ7FeedStatus } from "./api/j7-feed.js";
@@ -33,6 +35,8 @@ app.all("/api/launchlab-devnet-trade-prepare", (req, res) => launchlabDevnetTrad
 app.all("/api/launchlab-devnet-graduation", (req, res) => launchlabDevnetGraduationHandler(req, res));
 app.all("/api/cpmm-devnet-trade-prepare", (req, res) => cpmmDevnetTradePrepareHandler(req, res));
 app.all("/api/launchlab-devnet-platform-prepare", (req, res) => launchlabDevnetPlatformPrepareHandler(req, res));
+app.all("/api/launchlab-graduation-test-prepare", (req, res) => launchlabGraduationTestPrepareHandler(req, res));
+app.all("/api/launchlab-graduation-test-status", (req, res) => launchlabGraduationTestStatusHandler(req, res));
 app.all("/api/token-metadata-upload", (req, res) => tokenMetadataUploadHandler(req, res));
 app.all("/api/token-metadata-latest", (req, res) => latestTokenMetadataHandler(req, res));
 app.get("/api/j7-feed-status", (_req, res) => res.setHeader("Cache-Control", "no-store").status(200).json(getJ7FeedStatus()));
