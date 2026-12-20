@@ -11,7 +11,6 @@ import launchlabDevnetHandler from "./api/launchlab-devnet.js";
 import launchlabDevnetPrepareHandler from "./api/launchlab-devnet-prepare.js";
 import launchlabDevnetTradePrepareHandler from "./api/launchlab-devnet-trade-prepare.js";
 import launchlabDevnetGraduationHandler from "./api/launchlab-devnet-graduation.js";
-import launchlabDevnetActivityHandler from "./api/launchlab-devnet-activity.js";
 import cpmmDevnetTradePrepareHandler from "./api/cpmm-devnet-trade-prepare.js";
 import launchlabDevnetPlatformPrepareHandler from "./api/launchlab-devnet-platform-prepare.js";
 import tokenMetadataUploadHandler from "./api/token-metadata-upload.js";
@@ -32,7 +31,6 @@ app.all("/api/launchlab-devnet", (req, res) => launchlabDevnetHandler(req, res))
 app.all("/api/launchlab-devnet-prepare", (req, res) => launchlabDevnetPrepareHandler(req, res));
 app.all("/api/launchlab-devnet-trade-prepare", (req, res) => launchlabDevnetTradePrepareHandler(req, res));
 app.all("/api/launchlab-devnet-graduation", (req, res) => launchlabDevnetGraduationHandler(req, res));
-app.all("/api/launchlab-devnet-activity", (req, res) => launchlabDevnetActivityHandler(req, res));
 app.all("/api/cpmm-devnet-trade-prepare", (req, res) => cpmmDevnetTradePrepareHandler(req, res));
 app.all("/api/launchlab-devnet-platform-prepare", (req, res) => launchlabDevnetPlatformPrepareHandler(req, res));
 app.all("/api/token-metadata-upload", (req, res) => tokenMetadataUploadHandler(req, res));
