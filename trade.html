@@ -360,7 +360,7 @@ async function showPreMarketToken(mint,query,generation){
  return true;
 }
 async function loadKexiumDevnetToken(mint,generation,remember=true){
- const r=await fetch('/api/launchlab-devnet-trade-prepare',{cache:'no-store',headers:{Accept:'application/json'}});
+ const r=await fetch('/api/launchlab-devnet-trade-prepare?mint='+encodeURIComponent(mint),{cache:'no-store',headers:{Accept:'application/json'}});
  const info=await r.json().catch(()=>({}));
  if(!r.ok||!info.ok||info.mint!==mint||info.network!=='devnet')throw new Error(info.error||'Could not verify KEXIUM CFX Devnet pool.');
  if(generation!==tokenSelectionGeneration)return;
@@ -369,22 +369,23 @@ async function loadKexiumDevnetToken(mint,generation,remember=true){
  quoteRequestGeneration++;resetQuote();LIVE_TOKEN=null;stopShortTf();stopOneMinuteTradeFeed();
  if(marketRefreshTimer){clearInterval(marketRefreshTimer);marketRefreshTimer=null;}
  if(pairStreamSocket){try{pairStreamSocket.close();}catch(e){}pairStreamSocket=null;}
- const sym=info.symbol||'CFX';
- setText('tokenName',info.name||'KEXIUM CFX');setText('tokenPair',sym+' / WSOL · RAYDIUM LAUNCHLAB · DEVNET');
- setText('chartTokenName',info.name||'KEXIUM CFX');setText('chartHudSymbol',sym+'/WSOL · DEVNET');
+ const sym=info.symbol||'KEXIUM';
+ window.KEXIUM_SELECTED_MINT=info.mint;
+ setText('tokenName',info.name||('KEXIUM '+sym));setText('tokenPair',sym+' / WSOL · RAYDIUM LAUNCHLAB / CPMM · DEVNET');
+ setText('chartTokenName',info.name||('KEXIUM '+sym));setText('chartHudSymbol',sym+'/WSOL · DEVNET');
  ['mPrice','mMcap','mLiquidity','mVolume','mHolders','mAth','iPrice','iChange','iMcap','iFdv','iLiquidity','iAth','iHolders','sVolume','s5m','s1h','sBuys','sSells','sRatio'].forEach(id=>setText(id,'Not available on Devnet'));
- setText('contractAddress',shortAddress(info.mint));setText('pDex','Raydium LaunchLab · Devnet');setText('pLiquidity','No real reserves');setText('pPair','CFX / WSOL');setText('pAge','Devnet test pool');
- setText('chartDex','Raydium LaunchLab · Devnet');setText('chartMcap','Not available');setText('chartVolume','Not available');setText('chartLivePrice','Bonding curve');setText('chartPair','CFX / WSOL · Devnet');
+ setText('contractAddress',shortAddress(info.mint));setText('pDex','Raydium LaunchLab / CPMM · Devnet');setText('pLiquidity','On-chain pool');setText('pPair',sym+' / WSOL');setText('pAge','Devnet test pool');
+ setText('chartDex','Raydium LaunchLab / CPMM · Devnet');setText('chartMcap','Not available');setText('chartVolume','Not available');setText('chartLivePrice','On-chain quote');setText('chartPair',sym+' / WSOL · Devnet');
  const canvas=document.getElementById('chart');if(canvas)canvas.style.display='none';
  document.querySelector('.chartInfo')?.classList.add('hudHidden');
  const wrap=document.querySelector('.chartWrap');let panel=document.getElementById('kexiumDevnetPoolPanel');
  if(!panel){panel=document.createElement('div');panel.id='kexiumDevnetPoolPanel';panel.style.cssText='position:absolute;inset:42px 10px 38px;z-index:5;overflow:auto;display:flex;align-items:center;justify-content:center;padding:12px';wrap.appendChild(panel);}
  const card=document.createElement('div');card.style.cssText='width:min(100%,560px);padding:20px;border:1px solid #49316d;border-radius:14px;background:linear-gradient(145deg,#19112c,#0a1420)';
- const h=document.createElement('h2');h.textContent='KEXIUM CFX · Solana Devnet';h.style.margin='0 0 8px';card.appendChild(h);
- const intro=document.createElement('p');intro.textContent='Verified Raydium LaunchLab bonding-curve pool. This is a test-network token, not a public mainnet market.';intro.style.cssText='color:#b4a5ca;font-size:13px;line-height:1.5';card.appendChild(intro);
- const rows=[['Pool status',String(info.pool.status)+' · Funding stage'],['Token supply',Number(info.supply).toLocaleString()+' CFX'],['Decimals',String(info.decimals)],['Virtual CFX reserve',formatUnits(info.pool.virtualA,info.decimals)+' CFX'],['Virtual SOL reserve',formatUnits(info.pool.virtualB,9)+' SOL'],['Real CFX reserve',formatUnits(info.pool.realA,info.decimals)+' CFX'],['Real SOL reserve',formatUnits(info.pool.realB,9)+' SOL'],['Pool address',info.poolId],['Token mint',info.mint]];
+ const h=document.createElement('h2');h.textContent='KEXIUM '+sym+' · Solana Devnet';h.style.margin='0 0 8px';card.appendChild(h);
+ const intro=document.createElement('p');intro.textContent='Verified Raydium LaunchLab pool and live graduation-aware trade route. This is a test-network token, not a public mainnet market.';intro.style.cssText='color:#b4a5ca;font-size:13px;line-height:1.5';card.appendChild(intro);
+ const rows=[['Pool status',String(info.pool.status)+' · On-chain'],['Token supply',Number(info.supply).toLocaleString()+' '+sym],['Decimals',String(info.decimals)],['Virtual '+sym+' reserve',formatUnits(info.pool.virtualA,info.decimals)+' '+sym],['Virtual SOL reserve',formatUnits(info.pool.virtualB,9)+' SOL'],['Real '+sym+' reserve',formatUnits(info.pool.realA,info.decimals)+' '+sym],['Real SOL reserve',formatUnits(info.pool.realB,9)+' SOL'],['LaunchLab pool',info.poolId],['Token mint',info.mint]];
  for(const [label,value] of rows){const row=document.createElement('div');row.style.cssText='display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid #302640;font-size:12px';const a=document.createElement('span');a.textContent=label;a.style.color='#a99abb';const b=document.createElement('b');b.textContent=value;b.style.cssText='text-align:right;overflow-wrap:anywhere;max-width:65%';row.append(a,b);card.appendChild(row);}
- const note=document.createElement('p');note.textContent='No real reserves are deposited yet. Virtual reserves are curve accounting values, not actual liquidity. No external chart, market cap, volume or market price is available.';note.style.cssText='margin:14px 0 0;padding:11px;border:1px solid #70552b;border-radius:8px;background:#241b10;color:#f1c47b;font-size:12px;line-height:1.5';card.appendChild(note);panel.replaceChildren(card);
+ const note=document.createElement('p');note.textContent='Devnet only. The bonding-curve status and any migrated CPMM pool are verified from Solana RPC. Quotes and swaps use the on-chain route shown in the trading ticket.';note.style.cssText='margin:14px 0 0;padding:11px;border:1px solid #70552b;border-radius:8px;background:#241b10;color:#f1c47b;font-size:12px;line-height:1.5';card.appendChild(note);panel.replaceChildren(card);
  setText('quoteRoute','Raydium LaunchLab · Devnet');setText('quoteSlippage','1.00% maximum slippage');setText('quoteFee','Raydium LaunchLab fees');setText('quoteImpact','Calculated from live curve state');setText('networkFee','Shown in Phantom before approval');
  if(remember){try{localStorage.setItem('kexium_selected_token_v2',JSON.stringify({mint:info.mint,name:info.name,symbol:sym}));}catch(e){}}
  window.dispatchEvent(new CustomEvent('kexium-token-loaded',{detail:{mint:info.mint}}));
@@ -396,8 +397,8 @@ async function loadLiveToken(query,remember=true,automaticRetry=false){
  const q=String(query||'').trim();if(!q)return;
  const searchTerm=q.replace(/^\$/,'').replace(/\s*\/\s*(SOL|USDC|USDT)$/i,'').trim();
  const generation=++tokenSelectionGeneration;
- if(searchTerm==='C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE'){
-  if(tokenSearchBtn){tokenSearchBtn.disabled=true;tokenSearchBtn.textContent='Loading CFX…';}
+ if(['C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE','ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN'].includes(searchTerm)){
+  if(tokenSearchBtn){tokenSearchBtn.disabled=true;tokenSearchBtn.textContent='Loading KEXIUM…';}
   try{await loadKexiumDevnetToken(searchTerm,generation,remember);}
   catch(error){if(generation===tokenSelectionGeneration){console.error('KEXIUM Devnet token load failed:',error);alert('KEXIUM could not load its verified Devnet token.\\n\\n'+error.message);}}
   finally{if(generation===tokenSelectionGeneration&&tokenSearchBtn){tokenSearchBtn.disabled=false;tokenSearchBtn.textContent='Search';}}
