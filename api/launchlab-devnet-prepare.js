@@ -13,6 +13,8 @@ import {
 
 const DEVNET_RPC = "https://api.devnet.solana.com";
 const WSOL_MINT = new PublicKey("So11111111111111111111111111111111111111112");
+// Isolated graduation integration test target: 0.01 SOL (10,000,000 lamports).
+const GRADUATION_TARGET_LAMPORTS = 10_000_000;
 const connection = new Connection(DEVNET_RPC, "confirmed");
 const attempts = new Map();
 const LIMIT = 3;
@@ -93,6 +95,10 @@ export default async function launchlabDevnetPrepareHandler(req, res) {
       return res.status(503).json({ ok: false, error: "Raydium LaunchLab Devnet GlobalConfig is unavailable or does not match the expected program. No transaction was prepared." });
     }
     const configInfo = LaunchpadConfig.decode(configAccount.data);
+    const graduationTarget = new BN(GRADUATION_TARGET_LAMPORTS);
+    if (graduationTarget.lt(configInfo.minFundRaisingB)) {
+      return res.status(409).json({ ok: false, error: "The 0.01 SOL test graduation target is below Raydium Devnet GlobalConfig minimum (" + configInfo.minFundRaisingB.toString() + " lamports). No transaction was prepared." });
+    }
     if (!configInfo.mintB.equals(WSOL_MINT)) {
       return res.status(503).json({ ok: false, error: "The verified Devnet GlobalConfig does not use wrapped SOL. No transaction was prepared." });
     }
@@ -143,6 +149,7 @@ export default async function launchlabDevnetPrepareHandler(req, res) {
       txVersion: TxVersion.V0,
       createOnly: true,
       buyAmount: new BN(0),
+      totalFundRaisingB: graduationTarget,
       slippage: new BN(100),
       extraSigners: [mintPair],
       feePayer: wallet
@@ -177,6 +184,8 @@ export default async function launchlabDevnetPrepareHandler(req, res) {
       supply: (Number(supplyRaw) / 1_000_000).toLocaleString("en-US", { maximumFractionDigits: 0 }),
       walletBalanceSol: (balance / 1_000_000_000).toFixed(4),
       initialBuyIncluded: false,
+      graduationTargetLamports: GRADUATION_TARGET_LAMPORTS,
+      graduationTargetSol: "0.01",
       programId: programId.toBase58(),
       globalConfig: configId.toBase58(),
       platformId: platformId.toBase58(),
