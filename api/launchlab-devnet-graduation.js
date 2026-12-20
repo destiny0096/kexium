@@ -5,6 +5,7 @@ import {
   DEV_API_URLS,
   Raydium
 } from "@raydium-io/raydium-sdk-v2";
+import { isVerifiedCpmmPair, resolveGraduationStage } from "./launchlab-devnet-route.js";
 
 const RPC = "https://api.devnet.solana.com";
 const WSOL = new PublicKey("So11111111111111111111111111111111111111112");
@@ -57,6 +58,7 @@ async function loadRaydium() {
 }
 const statusCache = new Map();
 const STATUS_CACHE_MS = 15000;
+const STATUS_ERROR_CACHE_MS = 20000;
 async function findGraduatedCpmmPool(raydium, mint, knownPoolId) {
   // Prefer the already-verified pool ID for graduated test tokens. This avoids
   // expensive program-wide scans against the public Devnet RPC.
@@ -65,8 +67,8 @@ async function findGraduatedCpmmPool(raydium, mint, knownPoolId) {
     const pool = found?.poolInfo;
     if (!pool) throw new Error("Known CPMM pool could not be loaded");
     const pair = [pool.mintA.address, pool.mintB.address];
-    if (!pair.includes(mint.toBase58()) || !pair.includes(WSOL.toBase58())) {
-      throw new Error("Known CPMM pool mint pair did not match");
+    if (!isVerifiedCpmmPair(pool, mint.toBase58(), WSOL.toBase58(), CPMM_PROGRAM.toBase58())) {
+      throw new Error("Known CPMM pool program or mint pair did not match");
     }
     return { poolId: knownPoolId, programId: CPMM_PROGRAM.toBase58(), mintA: pair[0], mintB: pair[1], verified: true };
   }
@@ -89,7 +91,7 @@ async function findGraduatedCpmmPool(raydium, mint, knownPoolId) {
       const pool = found?.poolInfo;
       if (!pool) continue;
       const pair = [pool.mintA.address, pool.mintB.address];
-      if (pair.includes(mint.toBase58()) && pair.includes(WSOL.toBase58())) {
+      if (isVerifiedCpmmPair(pool, mint.toBase58(), WSOL.toBase58(), CPMM_PROGRAM.toBase58())) {
         return { poolId: id, programId: CPMM_PROGRAM.toBase58(), mintA: pair[0], mintB: pair[1], verified: true };
       }
     } catch (error) {
@@ -108,7 +110,9 @@ export default async function launchlabDevnetGraduationHandler(req, res) {
   if (!config) return res.status(400).json({ ok: false, network: "devnet", error: "This Devnet lifecycle route is not enabled for the requested mint." });
   const forceRefresh = req.query?.afterTrade === "1";
   const cached = statusCache.get(mintText);
-  if (!forceRefresh && cached && Date.now() - cached.at < STATUS_CACHE_MS) return res.status(200).json(cached.payload);
+  if (!forceRefresh && cached && Date.now() - cached.at < (cached.ttl || STATUS_CACHE_MS)) {
+    return res.status(cached.httpStatus || 200).json(cached.payload);
+  }
 
   try {
     const mint = new PublicKey(config.mint);
@@ -127,7 +131,8 @@ export default async function launchlabDevnetGraduationHandler(req, res) {
 
     const status = Number(pool.status);
     const cpmmPool = status !== 0 ? await findGraduatedCpmmPool(raydium, mint, config.cpmmPoolId) : null;
-    const graduated = Boolean(cpmmPool);
+    const lifecycle = resolveGraduationStage(status, cpmmPool);
+    const graduated = lifecycle.graduated;
     const quoteDecimals = Number(pool.mintDecimalsB ?? 9);
     const tokenDecimals = Number(pool.mintDecimalsA ?? 6);
     const payload = {
@@ -139,9 +144,7 @@ export default async function launchlabDevnetGraduationHandler(req, res) {
       launchLabPoolId: config.launchLabPoolId,
       quoteMint: WSOL.toBase58(),
       status,
-      stage: graduated ? "graduated" : status === 0 ? "funding" : "graduation_pending",
-      graduated,
-      graduationPending: status !== 0 && !graduated,
+      ...lifecycle,
       progress: {
         quoteRaisedRaw: amount(pool.realB),
         quoteTargetRaw: amount(pool.totalFundRaisingB),
@@ -158,7 +161,21 @@ export default async function launchlabDevnetGraduationHandler(req, res) {
     statusCache.set(mintText, { at: Date.now(), payload });
     return res.status(200).json(payload);
   } catch (error) {
-    console.error("KEXIUM LaunchLab graduation status read failed:", error?.message || error);
-    return res.status(502).json({ ok: false, network: "devnet", error: "Could not verify the LaunchLab graduation status on Devnet." });
+    const message = String(error?.message || error || "");
+    const rateLimited = /429|too many requests|rate.?limit/i.test(message);
+    const httpStatus = rateLimited ? 429 : 502;
+    const payload = {
+      ok: false,
+      network: "devnet",
+      retryable: true,
+      error: rateLimited
+        ? "Devnet RPC is temporarily rate-limiting graduation verification. Trading is paused; retry shortly."
+        : "Could not verify the LaunchLab graduation status on Devnet."
+    };
+    // Cache transient failures too. This prevents repeated mobile polling and
+    // quote requests from hammering the public RPC while it is rate-limiting.
+    statusCache.set(mintText, { at: Date.now(), ttl: STATUS_ERROR_CACHE_MS, httpStatus, payload });
+    console.error("KEXIUM LaunchLab graduation status read failed:", message);
+    return res.status(httpStatus).json(payload);
   }
 }
