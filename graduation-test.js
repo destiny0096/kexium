@@ -23,6 +23,7 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
       if (!walletAddress) throw new Error("Phantom did not return a public wallet address.");
       $("connect").textContent = "Wallet connected ✓";
       $("prepare").disabled = false;
+      $("prepare-buy").disabled = false;
       say("prepare-status", "Connected wallet: " + walletAddress + "\nConfirm Phantom is set to Solana Devnet. No transaction has been requested.");
     } catch (e) { say("prepare-status", e?.message || "Wallet connection failed."); }
   });
@@ -176,11 +177,7 @@ import { Connection, PublicKey, VersionedTransaction } from "https://esm.sh/@sol
         skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 3
       });
       say("buy-status", "Buy submitted to Devnet. Waiting for confirmation…\n" + signature);
-      const confirmed = await connection.confirmTransaction({
-        signature,
-        blockhash: preparedBuy.blockhash,
-        lastValidBlockHeight: preparedBuy.lastValidBlockHeight
-      }, "confirmed");
+      const confirmed = await connection.confirmTransaction(signature, "confirmed");
       if (confirmed.value?.err) throw new Error("The KGT test buy failed on-chain. Signature: " + signature);
       preparedBuy = null;
       say("buy-status", "KGT TEST BUY CONFIRMED ✓\nAmount: 0.001 SOL\nSignature: " + signature +
