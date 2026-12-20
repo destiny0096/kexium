@@ -952,7 +952,7 @@ selectDataTab('TRADERS');
       const response=await fetch(route.url,{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({walletAddress:provider.publicKey.toString(),mint:activeMint,poolId:route.poolId,side:requestedSide,amount:requestedAmount,preview:true}),signal:controller.signal,cache:"no-store"});
       const data=await response.json().catch(()=>({}));
       if(generation!==cfxQuoteGeneration)return;
-      if(!response.ok||!data.ok)throw new Error(data.error||"LaunchLab quote unavailable.");
+      if(!response.ok||!data.ok)throw new Error(data.error||"Raydium Devnet quote unavailable.");
       if(String(data.inputAmount??"")!==requestedAmount||String(data.side??"")!==requestedSide)throw new Error("The quote response does not match the current order. Refresh the quote.");
       const outputDecimals=Number(data.outputDecimals);
       const rawOutputNumber=Number(data.rawOutput);
