@@ -398,7 +398,7 @@ async function loadLiveToken(query,remember=true,automaticRetry=false){
  const searchTerm=q.replace(/^\$/,'').replace(/\s*\/\s*(SOL|USDC|USDT)$/i,'').trim();
  window.KEXIUM_SELECTED_MINT=searchTerm;
  const generation=++tokenSelectionGeneration;
- if(['C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE','ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN'].includes(searchTerm)){
+ if(['C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE','ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN','AVa4vTzmMKGzLfK9CQiPWWNjCsYzTcsFMgaoMTaT7jBx'].includes(searchTerm)){
   if(tokenSearchBtn){tokenSearchBtn.disabled=true;tokenSearchBtn.textContent='Loading KEXIUM…';}
   try{await loadKexiumDevnetToken(searchTerm,generation,remember);}
   catch(error){if(generation===tokenSelectionGeneration){console.error('KEXIUM Devnet token load failed:',error);alert('KEXIUM could not load its verified Devnet token.\\n\\n'+error.message);}}
@@ -885,9 +885,12 @@ selectDataTab('TRADERS');
   const CFX_POOL="B58Tp7EhSZHV4ANubh5ZqgxtBsQauhu577ZD7R1SMpiB";
   const KGT_MINT="ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN";
   const KGT_POOL="4UmrJgCA3Gxh85bA6uYiEsBB8mX7eiZsab3jTweDzN94";
+  const KGT2_MINT="AVa4vTzmMKGzLfK9CQiPWWNjCsYzTcsFMgaoMTaT7jBx";
+  const KGT2_POOL="EW5SETa4HdNRt52sFFtH5eFid38WgrrZbumi9A4B5LNb";
   const DEVNET_TEST_TOKENS=new Map([
     [CFX_MINT,{symbol:"CFX",launchLabPoolId:CFX_POOL}],
-    [KGT_MINT,{symbol:"KGT",launchLabPoolId:KGT_POOL}]
+    [KGT_MINT,{symbol:"KGT",launchLabPoolId:KGT_POOL}],
+    [KGT2_MINT,{symbol:"KGT2",launchLabPoolId:KGT2_POOL}]
   ]);
   let activeMint=CFX_MINT,activeSymbol="CFX";
   const DEVNET_RPC="https://api.devnet.solana.com";
@@ -1090,7 +1093,8 @@ selectDataTab('TRADERS');
 (() => {
   const CFX_MINT = "C77hP7HRRnYwgYYi36mcia89ZWJCs4WsiuGtStG9kBdE";
   const KGT_MINT = "ANY99Loyy6nv3PZJmfewJXzPrY6EgMyps1tLCkj1d6wN";
-  const SUPPORTED_MINTS = new Set([CFX_MINT, KGT_MINT]);
+  const KGT2_MINT = "AVa4vTzmMKGzLfK9CQiPWWNjCsYzTcsFMgaoMTaT7jBx";
+  const SUPPORTED_MINTS = new Set([CFX_MINT, KGT_MINT, KGT2_MINT]);
   const STATUS_URL = "/api/launchlab-devnet-graduation";
   // Keep these helpers inside this script: earlier trade-page scripts use separate scopes.
   const card = document.getElementById("launchlabProgressCard");
