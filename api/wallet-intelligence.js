@@ -4,11 +4,37 @@ const TOKEN_PROGRAMS = [
   "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
   "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
 ];
+
+// Keep slow upstream providers from creating an unbounded burst of outbound
+// requests on the small Render instance.
+const RPC_TIMEOUT_MS = 8000;
+const DETAIL_LIMIT = 10;
+const DETAIL_CONCURRENCY = 3;
+const PRICE_CONCURRENCY = 3;
+const CACHE_TTL_MS = 12_000;
+const CACHE_MAX_ENTRIES = 100;
+const responseCache = new Map();
+const inFlight = new Map();
+
+async function mapLimit(items, limit, worker) {
+  const results = new Array(items.length);
+  let next = 0;
+  async function runWorker() {
+    while (true) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await worker(items[index], index);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, runWorker));
+  return results;
+}
+
 async function rpc(method, params) {
   const response = await fetch(RPC, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    signal: AbortSignal.timeout(12000)
+    signal: AbortSignal.timeout(RPC_TIMEOUT_MS)
   });
   if (!response.ok) throw new Error("Solana RPC HTTP " + response.status);
   const payload = await response.json();
@@ -20,10 +46,10 @@ function errorText(reason) {
 }
 async function pricesFor(mints) {
   const output = new Map();
-  await Promise.all(mints.map(async mint => {
+  await mapLimit([...new Set(mints)], PRICE_CONCURRENCY, async mint => {
     try {
       const response = await fetch("https://api.dexscreener.com/token-pairs/v1/solana/" + encodeURIComponent(mint), {
-        headers: { accept: "application/json" }, signal: AbortSignal.timeout(8000)
+        headers: { accept: "application/json" }, signal: AbortSignal.timeout(6000)
       });
       if (!response.ok) return;
       const pairs = await response.json();
@@ -36,7 +62,7 @@ async function pricesFor(mints) {
         source: "DexScreener", observedAt: new Date().toISOString()
       });
     } catch { /* Keep missing/illiquid assets unpriced. */ }
-  }));
+  });
   return output;
 }
 function ownerTokenDeltas(tx, owner) {
@@ -49,12 +75,8 @@ function ownerTokenDeltas(tx, owner) {
     mint, amountDelta: (post.get(mint) || 0) - (pre.get(mint) || 0)
   })).filter(x => Number.isFinite(x.amountDelta) && Math.abs(x.amountDelta) > 0);
 }
-export default async function walletIntelligence(req, res) {
-  res.setHeader("Cache-Control", "private, max-age=10, stale-while-revalidate=20");
-  if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
-  const address = String(req.query?.address || "").trim();
-  if (!BASE58.test(address)) return res.status(400).json({ error: "A valid Solana public address is required" });
 
+async function buildWalletResponse(address) {
   const [balanceResult, signatureResult, ...tokenResults] = await Promise.all([
     rpc("getBalance", [address, { commitment: "confirmed" }]).then(value => ({ status: "ok", value }))
       .catch(error => ({ status: "error", error: errorText(error) })),
@@ -88,7 +110,11 @@ export default async function walletIntelligence(req, res) {
       dexId: quote?.dexId ?? null, priceSource: quote?.source ?? null };
   }).sort((a,b) => (b.valueUsd || 0) - (a.valueUsd || 0));
 
-  const txResults = await Promise.all(signatures.slice(0, 20).map(async signature => {
+  // Parse only the newest ten transaction details, in small batches. The
+  // signature list remains at 30 for the activity UI; detailed parsing is a
+  // separate, deliberately bounded workload.
+  const detailSignatures = signatures.slice(0, DETAIL_LIMIT);
+  const txResults = await mapLimit(detailSignatures, DETAIL_CONCURRENCY, async signature => {
     try {
       const tx = await rpc("getTransaction", [signature.signature, {
         commitment: "confirmed", encoding: "jsonParsed", maxSupportedTransactionVersion: 0
@@ -102,7 +128,7 @@ export default async function walletIntelligence(req, res) {
         failed: !!tx.meta.err, solDelta: (postLamports - preLamports + Number(tx.meta.fee || 0)) / 1e9,
         feeSol: Number(tx.meta.fee || 0) / 1e9, tokenDeltas: ownerTokenDeltas(tx, address) };
     } catch { return null; }
-  }));
+  });
   const transactions = txResults.filter(Boolean);
   const balanceOk = balanceResult.status === "ok";
   const signaturesOk = signatureResult.status === "ok";
@@ -113,14 +139,16 @@ export default async function walletIntelligence(req, res) {
     signatures: { ok: signaturesOk, error: signatureResult.error || null },
     tokenAccounts: { ok: tokenProgramsOk, successfulPrograms: successfulTokenResults.length,
       totalPrograms: TOKEN_PROGRAMS.length, errors: tokenResults.filter(x => x.status === "error").map(x => x.error) },
-    transactionDetails: { ok: signaturesOk && transactions.length > 0, requested: Math.min(signatures.length, 20), parsed: transactions.length },
+    transactionDetails: { ok: signaturesOk && transactions.length > 0, requested: detailSignatures.length, parsed: transactions.length },
     pricing: { ok: prices.size > 0, provider: "DexScreener" }
   };
   if (!anyCoreSourceOk) {
-    console.error("KEXIUM wallet intelligence: all Solana data sources failed", sourceStatus);
-    return res.status(502).json({ error: "Solana data providers are temporarily unavailable. Your wallet is saved; please retry.", sourceStatus });
+    const error = new Error("Solana data providers are temporarily unavailable. Your wallet is saved; please retry.");
+    error.statusCode = 502;
+    error.payload = { error: error.message, sourceStatus };
+    throw error;
   }
-  return res.status(200).json({
+  return {
     ok: true, address, network: "mainnet-beta", readOnly: true,
     sol: balanceOk ? Number(balanceResult.value?.value || 0) / 1e9 : null,
     solPriceUsd: prices.get(WSOL)?.priceUsd ?? null,
@@ -128,8 +156,45 @@ export default async function walletIntelligence(req, res) {
     positions, transactions, sourceStatus,
     pricing: { provider: "DexScreener", type: "current spot quotes", historical: false,
       unpricedMints: positions.filter(p => p.priceUsd == null).length },
-    history: { provider: "Solana JSON-RPC", requested: Math.min(signatures.length, 20),
+    history: { provider: "Solana JSON-RPC", requested: detailSignatures.length,
       parsed: transactions.length, complete: false },
     generatedAt: new Date().toISOString()
-  });
+  };
+}
+
+export default async function walletIntelligence(req, res) {
+  res.setHeader("Cache-Control", "private, max-age=10, stale-while-revalidate=20");
+  if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
+  const address = String(req.query?.address || "").trim();
+  if (!BASE58.test(address)) return res.status(400).json({ error: "A valid Solana public address is required" });
+
+  const cached = responseCache.get(address);
+  if (cached && cached.expiresAt > Date.now()) {
+    responseCache.delete(address);
+    responseCache.set(address, cached);
+    return res.status(200).json(cached.data);
+  }
+  if (inFlight.has(address)) {
+    try { return res.status(200).json(await inFlight.get(address)); }
+    catch (error) {
+      return res.status(error.statusCode || 502).json(error.payload || { error: errorText(error) });
+    }
+  }
+
+  const pending = buildWalletResponse(address);
+  inFlight.set(address, pending);
+  try {
+    const data = await pending;
+    responseCache.set(address, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+    while (responseCache.size > CACHE_MAX_ENTRIES) responseCache.delete(responseCache.keys().next().value);
+    return res.status(200).json(data);
+  } catch (error) {
+    console.error("KEXIUM wallet intelligence provider failure:", error?.payload?.sourceStatus || errorText(error));
+    return res.status(error.statusCode || 502).json(error.payload || {
+      error: "Wallet data service encountered an internal error. Please retry.",
+      detail: errorText(error)
+    });
+  } finally {
+    inFlight.delete(address);
+  }
 }
