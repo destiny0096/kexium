@@ -106,6 +106,7 @@ function allowRequest(req) {
 
 
 export default async function launchlabDevnetTradePrepareHandler(req, res) {
+  let diagnosticPhase = "request validation";
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (req.method === "GET") {
@@ -153,7 +154,6 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "Method not allowed" });
   if (!allowRequest(req)) return res.status(429).json({ ok: false, error: "Too many trade preparations. Wait a minute and try again." });
 
-  let diagnosticPhase = "request validation";
   try {
     const walletText = String(req.body?.walletAddress || "").trim();
     const mintText = String(req.body?.mint || "").trim();
