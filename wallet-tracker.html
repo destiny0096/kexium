@@ -10,6 +10,64 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}.app{display:gri
 @media(max-width:1050px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:1fr}.dna-panel{display:grid;grid-template-columns:1fr 1fr;gap:15px}.dna-panel .panel-head{grid-column:1/-1}}
 @media(max-width:700px){.app{display:block}.sidebar{display:none}.topbar{height:58px;padding:0 13px}.mobile-menu{display:block;border:1px solid #423457;background:#1c172b;color:#e5d8ff;border-radius:8px;padding:7px 10px}.network{font-size:9px;padding:6px 8px}.readonly{display:none}.content{padding:20px 12px 35px}.hero{display:block}.hero .btn{margin-top:14px}.stats{gap:8px}.stat{padding:12px}.stat-value{font-size:20px}.grid{gap:10px}.section-grid{grid-template-columns:1fr;gap:10px}.dna-panel{display:block}.wallet-toolbar{flex-wrap:wrap}.wallet-toolbar .btn{flex:1}.wallet-row{align-items:flex-start}.wallet-actions{flex-wrap:wrap}.panel{padding:13px}.chart-wrap{height:145px}.top-right{gap:6px}}
 @media(max-width:380px){.stats{grid-template-columns:1fr 1fr}.stat-value{font-size:18px}.checks{grid-template-columns:1fr}}
+
+/* KEXIUM deep-purple visual refinement — CSS only; layout and behaviour unchanged */
+:root{--bg:#07040f;--panel:#10091d;--panel2:#180d2b;--line:#34204f;--muted:#a79abf;--text:#fbf8ff;--purple:#b58aff;--purple2:#7b3fe0}
+body{background:radial-gradient(ellipse at 16% -8%,#54258a 0,rgba(54,20,91,.48) 24%,transparent 48%),radial-gradient(ellipse at 92% 18%,#35145d 0,transparent 38%),linear-gradient(145deg,#080410 0%,#0d0718 48%,#080510 100%);background-attachment:fixed}
+.sidebar{background:linear-gradient(180deg,#0b0615f5,#090511f5);border-right-color:#382052}
+.brand-mark{background:linear-gradient(145deg,#d0aaff 0%,#9255ec 48%,#54249d 100%);box-shadow:0 0 0 1px #d3b2ff44,0 9px 30px #8d43e866}
+.brand small{color:#b69ad9}
+.nav-label{color:#8f78ad}
+.nav a{color:#c0b2d5}
+.nav a.active{background:linear-gradient(100deg,#51277f 0%,#2b1746 100%);border-color:#9664d4;color:#fff;box-shadow:inset 3px 0 #c69aff,0 7px 22px #6f36a52b}
+.side-bottom{border-color:#4a2b68;background:linear-gradient(145deg,#1b1030,#10091d);color:#b9a9ce}
+.side-bottom strong{color:#eadbff}
+.topbar{background:#0b0615e8;border-bottom-color:#382052}
+.crumb{color:#b9abc9}.crumb b{color:#fff}
+.network{border-color:#7547a9;color:#eadbff;background:linear-gradient(110deg,#30164c,#1b102c)}
+.avatar{background:linear-gradient(145deg,#7845b9,#321653);color:#fff;box-shadow:0 0 0 1px #a87bdd66}
+.eyebrow{color:#d0aaff}
+.btn{border-color:#a276e4;background:linear-gradient(110deg,#a66af0 0%,#793bd0 52%,#54249f 100%);box-shadow:0 8px 25px #873bd64a, inset 0 1px #ffffff26}
+.btn.secondary{background:linear-gradient(145deg,#25143b,#170d27);border-color:#593879;color:#eadcff}
+.btn.ghost{background:#130b20;border-color:#4b3263;color:#d8c7ec}
+.card{border-color:#3b2555;background:linear-gradient(145deg,rgba(31,17,49,.97),rgba(13,8,23,.99));box-shadow:0 16px 38px #0005,0 1px #ffffff08 inset}
+.stat-top{color:#c0b1d3}
+.stat-icon{border-color:#69438e;background:linear-gradient(145deg,#382052,#211331);color:#e7d5ff}
+.stat-note{color:#a99bbd}
+.panel-head p,.small-muted{color:#a99bbd}
+.pill{border-color:#69458b;color:#e0caff;background:#2a1740}
+.chart-legend{color:#b5a7c8}
+.dot{background:#bd8aff;box-shadow:0 0 10px #a66bff88}
+.empty-chart{color:#ad9dc1;border-color:#593c76;background:linear-gradient(145deg,#180e28,#10091c)}
+.empty-chart strong{color:#eee1ff}
+.dna-ring{background:conic-gradient(#d1a8ff 0 68%,#41265d 68%);filter:drop-shadow(0 0 12px #9c5be655)}
+.dna-ring:before{background:#1a0f2a}
+.trait{color:#c3b4d5}
+.bar{background:#39234f}
+.bar i{background:linear-gradient(90deg,#7538c7,#c99aff)}
+.searchbox{border-color:#51356d;background:#0c0716}
+.searchbox input{color:#fff}
+.wallet-row{border-color:#3b2852;background:linear-gradient(100deg,#1a1029,#100a1b)}
+.wallet-row[style*="border-color"]{background:linear-gradient(100deg,#2c1746,#171025)!important}
+.wallet-ident small{color:#a99bbd}
+.wallet-badge{background:linear-gradient(145deg,#43245f,#241332);color:#ead8ff}
+.icon-btn{border-color:#55376f;background:#211331;color:#e0cafa}
+.activity th{color:#a393b8;border-bottom-color:#49315f}
+.activity td{color:#e6dced;border-bottom-color:#30203f}
+.activity td small{color:#a293b5}
+.activity a{color:#c69aff}
+.form-row input,.form-row select,.modal input,.modal textarea,.modal select{background:#0d0718;border-color:#52356e;color:#f6edff}
+.chip{border-color:#5a3979;background:#251438;color:#e1ccfa}
+.chip.active{background:linear-gradient(110deg,#8147c8,#512b85);border-color:#bd91f0;color:#fff}
+.notice{border-color:#67458a;background:linear-gradient(110deg,#27153d,#170d27);color:#e1d0f5}
+.notice.warn{border-color:#735c3e;background:#21190f;color:#e5d1a8}
+.modal-backdrop{background:#05020be8}
+.modal{border-color:#704995;background:linear-gradient(145deg,#211331,#10091d);box-shadow:0 25px 90px #000b,0 0 35px #793bc422}
+.modal p{color:#b5a5c9}
+.modal label{color:#ddcfee}
+.toast{background:linear-gradient(110deg,#392052,#211331);border-color:#9c6bc9;color:#fff}
+.mobile-menu{border-color:#654286;background:#241438;color:#f0e3ff}
+@media(max-width:700px){body{background:radial-gradient(ellipse at 45% -10%,#4b2178 0,transparent 43%),linear-gradient(160deg,#080410,#0d0718 60%,#080510);background-attachment:fixed}}
 </style>
 </head>
 <body>
