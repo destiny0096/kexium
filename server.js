@@ -36,7 +36,16 @@ app.all("/api/cpmm-devnet-trade-prepare", (req, res) => cpmmDevnetTradePrepareHa
 app.all("/api/launchlab-devnet-platform-prepare", (req, res) => launchlabDevnetPlatformPrepareHandler(req, res));
 app.all("/api/token-metadata-upload", (req, res) => tokenMetadataUploadHandler(req, res));
 app.all("/api/token-metadata-latest", (req, res) => latestTokenMetadataHandler(req, res));
-app.all("/api/wallet-intelligence", (req, res) => walletIntelligenceHandler(req, res));
+app.all("/api/wallet-intelligence", async (req, res) => {
+  try {
+    await walletIntelligenceHandler(req, res);
+  } catch (error) {
+    console.error("KEXIUM wallet intelligence route failed:", error?.stack || error?.message || error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: "Wallet data service encountered an internal error. Please retry.", detail: String(error?.message || "Unknown server error").slice(0, 180) });
+    }
+  }
+});
 app.get("/api/j7-feed-status", (_req, res) => res.setHeader("Cache-Control", "no-store").status(200).json(getJ7FeedStatus()));
 
 // Proxy X-hosted post images through KEXIUM so mobile browsers do not lose
