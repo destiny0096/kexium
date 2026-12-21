@@ -26,7 +26,7 @@ async function getTradeContext(wallet, selectedMint = MINT) {
   entry.promise = (async () => {
     const raydium = await Raydium.load({
       connection, owner: wallet, cluster: "devnet", disableFeatureCheck: true,
-      disableLoadToken: true, blockhashCommitment: "confirmed", apiRequestTimeout: 10000,
+      disableLoadToken: false, blockhashCommitment: "confirmed", apiRequestTimeout: 10000,
       urlConfigs: {
         ...DEV_API_URLS, BASE_HOST: "https://api-v3-devnet.raydium.io",
         OWNER_BASE_HOST: "https://owner-v1-devnet.raydium.io",
