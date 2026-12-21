@@ -6,6 +6,13 @@ This branch contains documentation only. It is not a deployment branch.
 - [Source Architecture, API and Data Map](API_AND_DATA_MAP.md) — inspected server routes, handler map, discovery/lifecycle flow, observed database objects, source-observed environment-variable names and integrations.
 - [Deployment and Environment Runbook](DEPLOYMENT_RUNBOOK.md) — verified Render service configuration, branch bindings, build/start commands, health checks, safe release and rollback process.
 - [Operations and Acquisition Handover](OPERATIONS_AND_ACQUISITION_HANDOVER.md) — production protection rules, branch/service separation, ownership transfer and outstanding acquisition checks.
+- [Mainnet Readiness Gate](MAINNET_READINESS_CHECKLIST.md) — explicit Devnet-only status and the evidence required before any mainnet launch.
+
+## Network status — important
+
+**KEXIUM has NOT switched to Solana Mainnet. The work documented here, including the KGT2 create/trade/graduation/CPMM lifecycle, was performed on Solana Devnet.** No mainnet launch, mainnet token creation, mainnet liquidity deployment, or mainnet trading is claimed.
+
+Do not change RPC endpoints, cluster settings, program configuration, wallet flows, or production service settings to mainnet unless the owner explicitly authorizes a separately planned migration after the readiness gates are passed.
 
 ## Important limitations
 
