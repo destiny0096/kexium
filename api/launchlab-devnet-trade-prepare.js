@@ -235,7 +235,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
         );
         const walletTokenRaw = walletTokenAccounts.value.reduce((sum, row) => {
           const raw = row.account.data?.parsed?.info?.tokenAmount?.amount;
-          return sum + ( /^\\d+$/.test(String(raw ?? "")) ? BigInt(raw) : 0n );
+          return sum + ( /^\d+$/.test(String(raw ?? "")) ? BigInt(raw) : 0n );
         }, 0n);
         if (walletTokenRaw < BigInt(amount.toString(10))) {
           throw new Error("This Phantom wallet does not have enough KGT2 in its token accounts for this SELL. No transaction was prepared.");
