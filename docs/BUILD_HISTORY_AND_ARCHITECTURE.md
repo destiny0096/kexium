@@ -10,6 +10,8 @@
 
 ## 1. Executive summary
 
+**Network status: DEVNET ONLY. KEXIUM has not switched to Solana Mainnet.** All token creation, LaunchLab bonding-curve trading, graduation and CPMM trading evidence in this document refers to Solana Devnet. No mainnet launch or mainnet transaction is claimed. Mainnet migration requires a separate owner-approved readiness process; see [Mainnet Readiness Gate](MAINNET_READINESS_CHECKLIST.md).
+
 KEXIUM is a Solana-first token launch, discovery and trading platform. The current work has focused on creating tokens through Raydium LaunchLab, supporting bonding-curve trading, recognizing graduation, and routing graduated tokens to Raydium CPMM.
 
 The December 21, 2026 KGT2 Devnet exercise demonstrated the following user-confirmed lifecycle:
