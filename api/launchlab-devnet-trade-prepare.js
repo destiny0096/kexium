@@ -127,7 +127,8 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
           CPMM_LOCK: "https://dynamic-ipfs-devnet.raydium.io/lock/cpmm/position"
         }
       });
-      const poolInfo = await raydium.launchpad.getRpcPoolInfo({ poolId: selectedPool });
+      diagnosticPhase = "read and verify LaunchLab pool";
+    const poolInfo = await raydium.launchpad.getRpcPoolInfo({ poolId: selectedPool });
       if (!poolInfo || !poolInfo.mintA.equals(selectedMint) || !poolInfo.mintB.equals(WSOL)) {
         return res.status(503).json({ ok: false, network: "devnet", error: "The selected KEXIUM LaunchLab pool could not be verified." });
       }
@@ -152,6 +153,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "Method not allowed" });
   if (!allowRequest(req)) return res.status(429).json({ ok: false, error: "Too many trade preparations. Wait a minute and try again." });
 
+  let diagnosticPhase = "request validation";
   try {
     const walletText = String(req.body?.walletAddress || "").trim();
     const mintText = String(req.body?.mint || "").trim();
@@ -166,6 +168,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     try { wallet = new PublicKey(walletText); } catch { return res.status(400).json({ ok: false, error: "Connect a valid Solana wallet." }); }
     if (!PublicKey.isOnCurve(wallet.toBytes())) return res.status(400).json({ ok: false, error: "The wallet address is not a valid signing wallet." });
 
+    diagnosticPhase = "load Raydium wallet/token context";
     const isPreview = req.body?.preview === true;
     let raydium, mintInfo, quoteInfo;
     if (isPreview) {
@@ -180,6 +183,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     if (Number(poolInfo.status) !== 0) {
       throw new Error("The LaunchLab curve is not in the active funding stage. No transaction was prepared.");
     }
+    diagnosticPhase = "read platform config and epoch";
     const [platformAccount, epochInfo] = await Promise.all([
       connection.getAccountInfo(poolInfo.platformId, "confirmed"),
       connection.getEpochInfo()
@@ -196,6 +200,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
     if (quoteInfo.extensions?.feeConfig) common.transferFeeConfigB = toTransferFeeConfig(quoteInfo, epochInfo.epoch);
     let built;
     let sellCurveQuote = null;
+    diagnosticPhase = side === "sell" ? "calculate LaunchLab SELL quote" : "build LaunchLab BUY quote";
     if (side === "buy") {
       built = await raydium.launchpad.buyToken({ ...common, buyAmount: amount });
     } else {
@@ -253,6 +258,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
         throw new Error("The BUY quote exceeds the verified KGT/CFX token vault balance. No transaction was prepared.");
       }
     }
+    diagnosticPhase = "format quote response";
     if (req.body?.preview === true) {
       console.info("KEXIUM LaunchLab quote preview:", {
         side,
@@ -296,7 +302,7 @@ export default async function launchlabDevnetTradePrepareHandler(req, res) {
       transactionsSent: false
     });
   } catch (error) {
-    console.error("KEXIUM LaunchLab Devnet trade preparation failed:", error?.message || error);
+    console.error("KEXIUM LaunchLab Devnet trade preparation failed:", { phase: diagnosticPhase, message: error?.message || String(error), stack: error?.stack || null, mint: String(req.body?.mint || ""), side: String(req.body?.side || ""), preview: req.body?.preview === true });
     return res.status(400).json({ ok: false, network: "devnet", transactionsSent: false, error: error?.message || "Could not prepare the Devnet trade." });
   }
 }
