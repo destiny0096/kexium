@@ -15,6 +15,7 @@ import cpmmDevnetTradePrepareHandler from "./api/cpmm-devnet-trade-prepare.js";
 import launchlabDevnetPlatformPrepareHandler from "./api/launchlab-devnet-platform-prepare.js";
 import tokenMetadataUploadHandler from "./api/token-metadata-upload.js";
 import latestTokenMetadataHandler from "./api/token-metadata-latest.js";
+import walletIntelligenceHandler from "./api/wallet-intelligence.js";
 import { startJ7Feed, getJ7FeedStatus } from "./api/j7-feed.js";
 
 const app = express();
@@ -35,6 +36,7 @@ app.all("/api/cpmm-devnet-trade-prepare", (req, res) => cpmmDevnetTradePrepareHa
 app.all("/api/launchlab-devnet-platform-prepare", (req, res) => launchlabDevnetPlatformPrepareHandler(req, res));
 app.all("/api/token-metadata-upload", (req, res) => tokenMetadataUploadHandler(req, res));
 app.all("/api/token-metadata-latest", (req, res) => latestTokenMetadataHandler(req, res));
+app.all("/api/wallet-intelligence", (req, res) => walletIntelligenceHandler(req, res));
 app.get("/api/j7-feed-status", (_req, res) => res.setHeader("Cache-Control", "no-store").status(200).json(getJ7FeedStatus()));
 
 // Proxy X-hosted post images through KEXIUM so mobile browsers do not lose
