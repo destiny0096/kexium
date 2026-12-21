@@ -68,6 +68,72 @@ body{background:radial-gradient(ellipse at 16% -8%,#54258a 0,rgba(54,20,91,.48) 
 .toast{background:linear-gradient(110deg,#392052,#211331);border-color:#9c6bc9;color:#fff}
 .mobile-menu{border-color:#654286;background:#241438;color:#f0e3ff}
 @media(max-width:700px){body{background:radial-gradient(ellipse at 45% -10%,#4b2178 0,transparent 43%),linear-gradient(160deg,#080410,#0d0718 60%,#080510);background-attachment:fixed}}
+
+/* KEXIUM wallet tracker — refined compact typography and luminous purple finish */
+:root{
+  --bg:#06030d;--line:#40245e;--muted:#b8accb;--text:#fff;
+}
+body{font-size:12px;line-height:1.48;color:#fff;
+ background:
+  radial-gradient(ellipse at 18% 0%,rgba(112,49,174,.34),transparent 38%),
+  radial-gradient(ellipse at 88% 22%,rgba(74,42,151,.22),transparent 34%),
+  radial-gradient(ellipse at 50% 100%,rgba(64,24,104,.16),transparent 42%),
+  linear-gradient(145deg,#06030d 0%,#0b0615 48%,#080410 100%);
+}
+h1{color:#fff;text-shadow:0 0 26px rgba(180,125,255,.18)}
+.hero p,.crumb,.stat-top,.panel-head p,.small-muted,.nav a,.activity td,.wallet-ident strong,
+.modal label,.trait,.dna-copy strong{color:#f2edfa}
+.hero p,.panel-head p,.small-muted,.stat-note,.wallet-ident small,.activity th,.activity td small{font-size:10px}
+.nav a{font-size:11px}
+.nav-label{font-size:9px;color:#b69ad9}
+.brand{color:#fff}
+.topbar{box-shadow:0 1px 0 rgba(186,126,255,.08),0 10px 32px rgba(0,0,0,.18)}
+.content{position:relative}
+.eyebrow{letter-spacing:.18em;color:#d7b9ff}
+.hero h1{font-size:clamp(24px,2.7vw,30px)}
+.card{position:relative;overflow:hidden;border-color:#452960;
+ background:linear-gradient(145deg,rgba(30,15,49,.96),rgba(12,7,21,.985));
+ box-shadow:0 15px 38px rgba(0,0,0,.32),inset 0 1px rgba(255,255,255,.035);
+ transition:border-color .2s ease,transform .2s ease,box-shadow .2s ease;
+}
+.card:hover{border-color:#8053b0;box-shadow:0 17px 42px rgba(0,0,0,.38),0 0 22px rgba(145,79,211,.09),inset 0 1px rgba(255,255,255,.05)}
+.stat{padding:14px}
+.stat-top{font-size:10px;color:#eee7f8}
+.stat-value{font-size:22px;color:#fff}
+.stat-note{color:#c1b3d4}
+.panel{padding:16px}
+.panel-head h2{font-size:12px;color:#fff;letter-spacing:.01em}
+.panel-head p{color:#c3b5d7}
+.pill{font-size:8px;letter-spacing:.07em;color:#eadcff;border-color:#76509b;background:linear-gradient(110deg,#32194b,#21132f)}
+.btn{font-size:10px;letter-spacing:.015em}
+.btn.secondary,.btn.ghost,.icon-btn,.chip{font-size:10px}
+.wallet-row{box-shadow:inset 0 1px rgba(255,255,255,.025)}
+.wallet-ident strong{font-size:11px;color:#fff}
+.wallet-ident small{font-size:9px;color:#c1b2d4}
+.activity th{font-size:8px;letter-spacing:.09em;color:#b9a7ce}
+.activity td{font-size:10px;color:#f7f2fc}
+.activity td small{font-size:9px;color:#b9a9cc}
+.trait{font-size:9px;color:#e9e0f4}
+.dna-copy strong{font-size:12px;color:#fff}
+.dna-copy small{font-size:9px;color:#c5b5d8}
+.stat-icon,.wallet-badge{box-shadow:0 0 18px rgba(157,94,224,.12)}
+.chart-wrap svg text{font-family:inherit}
+.searchbox input,.form-row input,.form-row select,.modal input,.modal textarea,.modal select{font-size:10px;color:#fff}
+.searchbox input::placeholder,.form-row input::placeholder,.modal input::placeholder{color:#9d8caf}
+.notice{font-size:10px;color:#f0e8fa}
+.modal h3{font-size:15px;color:#fff}
+.modal p{font-size:10px;color:#c3b4d5}
+.side-bottom{font-size:10px}
+.side-bottom strong{font-size:11px;color:#fff}
+.toast{font-size:10px}
+@media(max-width:700px){
+ .content{padding-top:18px}
+ .hero h1{font-size:25px}
+ .stat-value{font-size:20px}
+ .panel{padding:13px}
+ .card:hover{transform:none}
+}
+
 </style>
 </head>
 <body>
