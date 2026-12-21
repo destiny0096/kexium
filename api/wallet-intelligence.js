@@ -67,6 +67,32 @@ async function pricesFor(mints) {
       }
     } catch { /* Try DexScreener for any token Jupiter does not price. */ }
   }
+  // Enrich holdings with Jupiter token metadata and its independent market estimate.
+  // Price V3 intentionally omits assets that fail its reliability heuristics; Tokens V2
+  // can still provide a name, symbol, icon and (when available) a USD price.
+  const metadata = new Map();
+  for (let offset = 0; offset < unique.length; offset += 100) {
+    const batch = unique.slice(offset, offset + 100);
+    try {
+      const response = await fetch("https://api.jup.ag/tokens/v2/search?query=" + encodeURIComponent(batch.join(",")), {
+        headers: { accept: "application/json" }, signal: AbortSignal.timeout(6000)
+      });
+      if (response.ok) {
+        const tokens = await response.json();
+        for (const token of Array.isArray(tokens) ? tokens : []) {
+          if (!token?.id) continue;
+          metadata.set(token.id, { name: token.name || null, symbol: token.symbol || null,
+            icon: token.icon || null, decimals: Number.isFinite(Number(token.decimals)) ? Number(token.decimals) : null,
+            isVerified: token.isVerified === true });
+          const priceUsd = Number(token.usdPrice);
+          if (!output.has(token.id) && Number.isFinite(priceUsd) && priceUsd > 0) {
+            output.set(token.id, { priceUsd, liquidityUsd: Number(token.liquidity || 0),
+              source: "Jupiter Tokens", observedAt: new Date().toISOString() });
+          }
+        }
+      }
+    } catch { /* Metadata is supplementary; keep other quote providers available. */ }
+  }
   const missing = unique.filter(mint => !output.has(mint));
   await mapLimit(missing, PRICE_CONCURRENCY, async mint => {
     try {
@@ -85,6 +111,10 @@ async function pricesFor(mints) {
       });
     } catch { /* Keep missing/illiquid assets unpriced. */ }
   });
+  for (const [mint, details] of metadata) {
+    const existing = output.get(mint) || {};
+    output.set(mint, { ...existing, ...details });
+  }
   return output;
 }
 function ownerTokenDeltas(tx, owner) {
@@ -127,9 +157,12 @@ async function buildWalletResponse(address) {
   const positions = mints.map(mint => {
     const amount = holdings.get(mint), quote = prices.get(mint) || null;
     return { mint, amount, priceUsd: quote?.priceUsd ?? null,
-      valueUsd: quote ? amount * quote.priceUsd : null,
+      valueUsd: quote?.priceUsd ? amount * quote.priceUsd : null,
       liquidityUsd: quote?.liquidityUsd ?? null, pairAddress: quote?.pairAddress ?? null,
-      dexId: quote?.dexId ?? null, priceSource: quote?.source ?? null };
+      dexId: quote?.dexId ?? null, priceSource: quote?.source ?? null,
+      tokenName: quote?.name ?? null, tokenSymbol: quote?.symbol ?? null,
+      tokenIcon: quote?.icon ?? null, tokenDecimals: quote?.decimals ?? null,
+      isVerified: quote?.isVerified ?? false };
   }).sort((a,b) => (b.valueUsd || 0) - (a.valueUsd || 0));
 
   // Parse only the newest ten transaction details, in small batches. The
