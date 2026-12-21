@@ -46,7 +46,29 @@ function errorText(reason) {
 }
 async function pricesFor(mints) {
   const output = new Map();
-  await mapLimit([...new Set(mints)], PRICE_CONCURRENCY, async mint => {
+  const unique = [...new Set(mints)];
+  // Jupiter Price API V3 provides a single batched lookup for up to 50 mints.
+  // Keyless access is rate-limited; DexScreener remains the fallback.
+  for (let offset = 0; offset < unique.length; offset += 50) {
+    const batch = unique.slice(offset, offset + 50);
+    try {
+      const response = await fetch("https://api.jup.ag/price/v3?ids=" + encodeURIComponent(batch.join(",")), {
+        headers: { accept: "application/json" }, signal: AbortSignal.timeout(6000)
+      });
+      if (response.ok) {
+        const payload = await response.json();
+        for (const [mint, quote] of Object.entries(payload || {})) {
+          const priceUsd = Number(quote?.usdPrice);
+          if (Number.isFinite(priceUsd) && priceUsd > 0) {
+            output.set(mint, { priceUsd, liquidityUsd: Number(quote?.liquidity || 0),
+              source: "Jupiter", observedAt: new Date().toISOString() });
+          }
+        }
+      }
+    } catch { /* Try DexScreener for any token Jupiter does not price. */ }
+  }
+  const missing = unique.filter(mint => !output.has(mint));
+  await mapLimit(missing, PRICE_CONCURRENCY, async mint => {
     try {
       const response = await fetch("https://api.dexscreener.com/token-pairs/v1/solana/" + encodeURIComponent(mint), {
         headers: { accept: "application/json" }, signal: AbortSignal.timeout(6000)
