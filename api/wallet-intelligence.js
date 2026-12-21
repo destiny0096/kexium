@@ -73,7 +73,8 @@ export default async function walletIntelligence(req, res) {
       holdings.set(mint, (holdings.get(mint) || 0) + amount);
     }
     const mints = [...holdings.keys()];
-    const prices = await pricesFor(mints);
+    const WSOL = "So11111111111111111111111111111111111111112";
+    const prices = await pricesFor([...mints, WSOL]);
     const positions = mints.map(mint => {
       const amount = holdings.get(mint), quote = prices.get(mint) || null;
       return { mint, amount, priceUsd: quote?.priceUsd ?? null,
@@ -99,7 +100,7 @@ export default async function walletIntelligence(req, res) {
     const transactions = txResults.filter(Boolean);
     return res.status(200).json({
       ok: true, address, network: "mainnet-beta", readOnly: true,
-      sol: Number(balance.value || 0) / 1e9, signatures, tokenAccountCount: tokenAccounts.length,
+      sol: Number(balance.value || 0) / 1e9, solPriceUsd: prices.get(WSOL)?.priceUsd ?? null, signatures, tokenAccountCount: tokenAccounts.length,
       positions, transactions,
       pricing: { provider: "DexScreener", type: "current spot quotes", historical: false,
         unpricedMints: positions.filter(p => p.priceUsd == null).length },
