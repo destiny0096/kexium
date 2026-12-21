@@ -117,6 +117,11 @@ The following need a source/configuration audit before this document can be call
 
 ## 8. Current status statement
 
+**Network status: DEVNET ONLY — KEXIUM has NOT switched to Solana Mainnet.** The KGT2 lifecycle and all signatures listed in this handover are Devnet evidence. There has been no authorized mainnet migration, no mainnet token launch, and no mainnet trading claim. Keep the platform on its current Devnet configuration until the owner explicitly approves a separately tested migration.
+
+See [Mainnet Readiness Gate](MAINNET_READINESS_CHECKLIST.md) for required pre-launch checks.
+
+
 As of the date above, the KGT2 Devnet test was reported by the user as successful through:
 - LaunchLab BUY and SELL.
 - Funding completion and graduation.
