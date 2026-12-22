@@ -134,6 +134,23 @@ h1{color:#fff;text-shadow:0 0 26px rgba(180,125,255,.18)}
  .card:hover{transform:none}
 }
 
+
+/* Performance panel — polished chart-led layout inspired by the approved KEXIUM concept */
+.performance-panel{padding:18px 19px 15px;}
+.performance-summary{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:2px 0 2px;}
+.performance-value{font-size:clamp(27px,3vw,36px);font-weight:850;letter-spacing:-.055em;line-height:1.05;color:#c99aff;text-shadow:0 0 24px #9d5be94a;font-variant-numeric:tabular-nums;}
+.performance-caption{font-size:10px;color:#b9a9ce;margin-top:5px;}
+.performance-period{font-size:9px;color:#c9b6df;border:1px solid #5c3c7a;background:#211331;border-radius:8px;padding:6px 9px;margin-bottom:3px;}
+.performance-chart{height:174px;margin-top:3px;}
+.performance-chart svg{overflow:visible;}
+.performance-axis{display:flex;justify-content:space-between;padding:0 4px 0 34px;margin-top:-2px;color:#a99ab9;font-size:9px;}
+.performance-metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;border-top:1px solid #3b2850;margin-top:14px;padding-top:13px;}
+.performance-metric{min-width:0;display:flex;flex-direction:column;gap:5px;}
+.performance-metric span{font-size:8px;color:#ad9cbe;line-height:1.35;}
+.performance-metric strong{font-size:12px;color:#f5edff;font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+.performance-metric strong.positive{color:#64dfae}.performance-metric strong.negative{color:#ff8ca5}
+.performance-footnote{margin-left:auto;color:#9485a7;font-size:8px;}
+@media(max-width:700px){.performance-panel{padding:14px 13px 13px}.performance-chart{height:150px}.performance-metrics{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:12px}.performance-metric:last-child{grid-column:1/-1}.performance-footnote{width:100%;margin:3px 0 0}.performance-summary{margin-top:5px}}
 </style>
 </head>
 <body>
@@ -166,7 +183,7 @@ h1{color:#fff;text-shadow:0 0 26px rgba(180,125,255,.18)}
  <div class="notice" style="margin-top:10px">Individual token holdings are hidden. Follow token activity and swaps in the Activity Timeline below.</div>
 </section>
 <section class="grid">
- <div class="card panel"><div class="panel-head"><div><h2>Wallet Performance</h2><p>Seven-day on-chain activity trend</p></div><span class="pill">7 DAY TREND</span></div><div class="chart-wrap" id="performanceChart"><div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its recent activity.</div></div></div><div class="chart-legend"><span><i class="dot"></i>Transactions per day</span></div></div>
+ <div class="card panel performance-panel"><div class="panel-head"><div><h2>Performance</h2><p>Verified on-chain wallet activity</p></div><span class="pill">7 DAY VIEW</span></div><div class="performance-summary"><div><div class="performance-value" id="performanceHeadline">—</div><div class="performance-caption">Recent transactions</div></div><div class="performance-period" id="performancePeriod">Last 7 days</div></div><div class="chart-wrap performance-chart" id="performanceChart"><div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its recent activity.</div></div></div><div class="performance-axis"><span>7 days ago</span><span>Today</span></div><div class="performance-metrics" id="performanceMetrics"><div class="performance-metric"><span>Parsed details</span><strong>—</strong></div><div class="performance-metric"><span>Successful</span><strong>—</strong></div><div class="performance-metric"><span>Failed</span><strong>—</strong></div><div class="performance-metric"><span>Net SOL movement</span><strong>—</strong></div><div class="performance-metric"><span>Active days</span><strong>—</strong></div></div><div class="chart-legend"><span><i class="dot"></i>Transactions per day</span><span class="performance-footnote">Historical USD profit and loss is not yet available.</span></div></div>
  <div class="card panel" id="dna"><div class="panel-head"><div><h2>Wallet DNA</h2></div><span class="pill">BETA</span></div><div id="dnaContent"><div class="empty-chart" style="height:145px"></div></div></div>
 </section>
 <section class="card panel" style="margin-bottom:13px"><div class="panel-head"><div><h2>Your Tracked Wallets</h2></div><span class="pill" id="walletCount">0 WALLETS</span></div><div class="wallet-toolbar"><div class="searchbox"><span>⌕</span><input id="walletSearch" placeholder="Search by name, address or label"></div><button class="btn secondary" id="refreshAll">↻ Refresh</button></div><div id="walletList" class="wallet-list"><div class="empty-chart" style="height:105px">No wallets tracked yet. Add a public Solana address to begin.</div></div></section>
@@ -245,41 +262,33 @@ function renderPortfolio(){
 }
 function renderChart(){
  const el=document.getElementById("performanceChart");
+ const headline=document.getElementById("performanceHeadline");
+ const metrics=document.getElementById("performanceMetrics");
  if(!currentData){
+  headline.textContent="—";
+  metrics.innerHTML='<div class="performance-metric"><span>Parsed details</span><strong>—</strong></div><div class="performance-metric"><span>Successful</span><strong>—</strong></div><div class="performance-metric"><span>Failed</span><strong>—</strong></div><div class="performance-metric"><span>Net SOL movement</span><strong>—</strong></div><div class="performance-metric"><span>Active days</span><strong>—</strong></div>';
   el.innerHTML='<div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its recent activity.</div></div>';
   return;
  }
- const days=Array.from({length:7},(_,i)=>{
-  const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(6-i));return d;
- });
- const counts=days.map(d=>currentData.signatures.filter(s=>{
-  const t=new Date((s.blockTime||0)*1000);return t.toDateString()===d.toDateString();
- }).length);
+ const signatures=currentData.signatures||[],parsed=currentData.transactions||[];
+ headline.textContent=String(signatures.length);
+ const days=Array.from({length:7},(_,i)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(6-i));return d;});
+ const counts=days.map(d=>signatures.filter(s=>{const t=new Date((s.blockTime||0)*1000);return t.toDateString()===d.toDateString();}).length);
+ const activeDays=counts.filter(v=>v>0).length;
+ const failed=signatures.filter(s=>!!s.err).length,successful=signatures.length-failed;
+ const netSol=parsed.reduce((sum,tx)=>sum+Number(tx.solDelta||0),0);
+ const fmtSol=(v)=>(v>0?"+":"")+v.toFixed(4)+" SOL";
+ metrics.innerHTML='<div class="performance-metric"><span>Parsed details</span><strong>'+parsed.length+'</strong></div><div class="performance-metric"><span>Successful</span><strong class="positive">'+successful+'</strong></div><div class="performance-metric"><span>Failed</span><strong class="'+(failed?'negative':'')+'">'+failed+'</strong></div><div class="performance-metric"><span>Net SOL movement*</span><strong class="'+(netSol>0?'positive':netSol<0?'negative':'')+'">'+fmtSol(netSol)+'</strong></div><div class="performance-metric"><span>Active days</span><strong>'+activeDays+'/7</strong></div>';
  const historyUnavailable=currentData.sourceStatus?.signatures?.ok===false;
- if(historyUnavailable){
-  el.innerHTML='<div class="empty-chart"><div><strong>Activity data unavailable</strong>'+esc(currentData.sourceStatus.signatures.error||"Solana RPC did not return transaction history.")+'</div></div>';
-  return;
- }
- const max=Math.max(1,...counts),top=24,bottom=137,left=48,right=560;
- const xAt=i=>left+(right-left)*i/6;
- const yAt=v=>bottom-(v/max)*(bottom-top);
- const pts=counts.map((v,i)=>({x:xAt(i),y:yAt(v),v}));
- const line=pts.map((p,i)=>(i?"L":"M")+p.x.toFixed(1)+" "+p.y.toFixed(1)).join(" ");
- const area=line+" L "+right+" "+bottom+" L "+left+" "+bottom+" Z";
- const smooth=pts.map((p,i)=>{
-  if(!i)return "M "+p.x.toFixed(1)+" "+p.y.toFixed(1);
-  const prev=pts[i-1],cx=(prev.x+p.x)/2;
-  return " C "+cx.toFixed(1)+" "+prev.y.toFixed(1)+", "+cx.toFixed(1)+" "+p.y.toFixed(1)+", "+p.x.toFixed(1)+" "+p.y.toFixed(1);
- }).join("");
- const grid=[0,.33,.66,1].map(r=>{
-  const y=bottom-(bottom-top)*r, label=Math.round(max*r);
-  return '<path d="M '+left+' '+y.toFixed(1)+' H '+right+'" stroke="#49365f" stroke-opacity="'+(r===0?".9":".48")+'" stroke-dasharray="'+(r===0?"0":"3 6")+'"/><text x="34" y="'+(y+3).toFixed(1)+'" text-anchor="end" fill="#9d8caf" font-size="9">'+label+'</text>';
- }).join("");
- const labels=pts.map((p,i)=>{
-  const label=p.v?'<text x="'+p.x+'" y="'+Math.max(15,p.y-13)+'" text-anchor="middle" fill="#eadcff" font-size="10" font-weight="700">'+p.v+'</text>':'';
-  return '<circle cx="'+p.x+'" cy="'+p.y+'" r="7" fill="#b98aff" opacity=".12"/><circle cx="'+p.x+'" cy="'+p.y+'" r="3.5" fill="#e4caff" stroke="#9b61e8" stroke-width="2"/>'+label+'<text x="'+p.x+'" y="160" text-anchor="middle" fill="#a99ab9" font-size="10">'+days[i].toLocaleDateString(undefined,{weekday:"short"})+'</text>';
- }).join("");
- el.innerHTML='<svg viewBox="0 0 600 176" role="img" aria-label="Seven-day line chart of verified wallet transactions per day" preserveAspectRatio="xMidYMid meet"><defs><linearGradient id="activityArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#b77aff" stop-opacity=".34"/><stop offset="1" stop-color="#7138bd" stop-opacity=".015"/></linearGradient><linearGradient id="activityLine" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#8c53df"/><stop offset=".52" stop-color="#c18aff"/><stop offset="1" stop-color="#e0baff"/></linearGradient><filter id="lineGlow" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="4" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'+grid+'<path d="'+area+'" fill="url(#activityArea)"/><path d="'+smooth+'" fill="none" stroke="#a66cf0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity=".2" filter="url(#lineGlow)"/><path d="'+smooth+'" fill="none" stroke="url(#activityLine)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>'+labels+'</svg>';
+ if(historyUnavailable){el.innerHTML='<div class="empty-chart"><div><strong>Activity data unavailable</strong>'+esc(currentData.sourceStatus.signatures.error||"Solana RPC did not return transaction history.")+'</div></div>';return;}
+ const max=Math.max(1,...counts),left=38,right=584,top=18,bottom=132;
+ const x=i=>left+(right-left)*i/6,y=v=>bottom-(v/max)*(bottom-top);
+ const pts=counts.map((v,i)=>({x:x(i),y:y(v),v}));
+ const smooth=pts.map((p,i)=>{if(!i)return "M "+p.x+" "+p.y;const prev=pts[i-1],cx=(prev.x+p.x)/2;return " C "+cx+" "+prev.y+", "+cx+" "+p.y+", "+p.x+" "+p.y;}).join("");
+ const area=smooth+" L "+right+" "+bottom+" L "+left+" "+bottom+" Z";
+ const grid=[0,.5,1].map(r=>{const yy=bottom-(bottom-top)*r;return '<path d="M '+left+' '+yy+' H '+right+'" stroke="#56396f" stroke-opacity="'+(r===0?".72":".38")+'" stroke-dasharray="'+(r===0?"0":"3 6")+'"/><text x="27" y="'+(yy+3)+'" text-anchor="end" fill="#a18eB5" font-size="9">'+Math.round(max*r)+'</text>';}).join("");
+ const dots=pts.map((p,i)=>'<circle cx="'+p.x+'" cy="'+p.y+'" r="8" fill="#b77aff" opacity=".12"/><circle cx="'+p.x+'" cy="'+p.y+'" r="3.2" fill="#ead7ff" stroke="#a56ce9" stroke-width="2"/>'+(p.v?'<text x="'+p.x+'" y="'+Math.max(12,p.y-12)+'" text-anchor="middle" fill="#e9d9ff" font-size="10" font-weight="700">'+p.v+'</text>':'')).join("");
+ el.innerHTML='<svg viewBox="0 0 600 150" role="img" aria-label="Seven-day verified wallet transaction activity line chart" preserveAspectRatio="none"><defs><linearGradient id="perfLine" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#8950d7"/><stop offset=".55" stop-color="#b779f0"/><stop offset="1" stop-color="#e0b9ff"/></linearGradient><linearGradient id="perfFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#b77aff" stop-opacity=".32"/><stop offset="1" stop-color="#7138bd" stop-opacity=".015"/></linearGradient><filter id="perfGlow" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'+grid+'<path d="'+area+'" fill="url(#perfFill)"/><path d="'+smooth+'" fill="none" stroke="#a66cf0" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity=".2" filter="url(#perfGlow)"/><path d="'+smooth+'" fill="none" stroke="url(#perfLine)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>'+dots+'</svg>';
 }
 async function loadWallet(id){const w=state.wallets.find(x=>x.id===id);if(!w)return;selectedId=id;currentData=null;renderAll();document.getElementById("performanceChart").innerHTML='<div class="empty-chart">Loading wallet balances, recent transactions and market quotes…</div>';try{let response=null,responseText="",data=null,lastError=null;for(let attempt=0;attempt<4;attempt++){try{response=await fetch("/api/wallet-intelligence?address="+encodeURIComponent(w.address),{headers:{accept:"application/json"},cache:"no-store"});responseText=await response.text();try{data=JSON.parse(responseText)}catch{data=null}if(response.ok&&data){lastError=null;break}const transient=[502,503,504].includes(response.status)||!data;if(transient&&attempt<3){lastError=new Error("Wallet service is waking up or temporarily unavailable (HTTP "+response.status+").");await new Promise(resolve=>setTimeout(resolve,[1500,3000,5000][attempt]));continue}const preview=responseText.replace(/\\s+/g," ").slice(0,180);throw new Error(data?.error||("Wallet API returned non-JSON or unavailable (HTTP "+response.status+", "+(response.headers.get("content-type")||"unknown content type")+"). "+(preview||"Empty response")))}catch(error){lastError=error;if(attempt<3&&(!response||[502,503,504].includes(response.status))){await new Promise(resolve=>setTimeout(resolve,[1500,3000,5000][attempt]));continue}throw error}}if(lastError||!response||!response.ok||!data)throw lastError||new Error("Wallet data provider unavailable");currentData={...data,tokens:data.positions||[],signatures:data.signatures||[]};renderAll();renderChart();const failed=Object.entries(data.sourceStatus||{}).filter(([,v])=>v&&v.ok===false).map(([k])=>k);if(failed.length)toast("Some wallet data sources are unavailable: "+failed.join(", "));}catch(e){document.getElementById("performanceChart").innerHTML='<div class="empty-chart"><div><strong>Could not load wallet data</strong>'+esc(e.message)+'<br>Try refreshing in a moment.</div></div>';toast("Wallet data could not be loaded")}}
 function openModal(title,desc,body,onSave){const root=document.getElementById("modalRoot");root.innerHTML='<div class="modal-backdrop"><div class="modal"><h3>'+title+'</h3><p>'+desc+'</p>'+body+'<div class="modal-actions"><button class="btn ghost" id="cancelModal">Cancel</button><button class="btn" id="saveModal">Save</button></div></div></div>';root.querySelector("#cancelModal").onclick=()=>root.innerHTML="";root.querySelector("#saveModal").onclick=()=>{const result=onSave(root.querySelector(".modal"));if(result!==false)root.innerHTML=""}}
