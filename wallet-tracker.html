@@ -271,7 +271,7 @@ function renderPortfolio(){
  txEl.textContent=String((currentData.transactions||[]).length);
  coverageEl.textContent=(currentData.history?.parsed||0)+"/"+(currentData.history?.requested||0);
 }
-let performancePeriod="7D", historyLoading=false, historyComplete=false;
+let performancePeriod="7D", historyLoading=false, historyComplete=false, historyPagerError="";
 function renderChart(){
  const el=document.getElementById("performanceChart"),headline=document.getElementById("performanceHeadline"),metrics=document.getElementById("performanceMetrics");
  const periodLabel={ "24H":"Last 24 hours","7D":"Last 7 days","30D":"Last 30 days","ALL":"All loaded history" }[performancePeriod];
@@ -317,26 +317,31 @@ function updateHistoryPager(){
  if(!button||!status)return;
  button.disabled=historyLoading||historyComplete||!currentData?.signatures?.length;
  button.textContent=historyLoading?"Loading older history…":historyComplete?"History fully loaded":"Load older history";
- status.textContent=historyComplete?"No older signatures remain":(currentData?.signatures?.length||0).toLocaleString()+" signatures loaded";
+ status.textContent=historyPagerError|| (historyComplete?"No older signatures remain":(currentData?.signatures?.length||0).toLocaleString()+" signatures loaded");
 }
 async function loadOlderHistory(){
  if(historyLoading||historyComplete||!currentData?.signatures?.length)return;
  const wallet=active();if(!wallet)return;
- const before=currentData.signatures[currentData.signatures.length-1]?.signature;if(!before)return;
- historyLoading=true;updateHistoryPager();
+ const before=currentData.signatures[currentData.signatures.length-1]?.signature;
+ if(!before){historyPagerError="The oldest loaded transaction has no usable cursor. Refresh this wallet and retry.";updateHistoryPager();return;}
+ historyLoading=true;historyPagerError="Requesting older transactions from Solana…";updateHistoryPager();
  try{
   const response=await fetch("/api/wallet-intelligence?address="+encodeURIComponent(wallet.address)+"&before="+encodeURIComponent(before),{headers:{accept:"application/json"},cache:"no-store"});
   const data=await response.json();
-  if(!response.ok||!data?.ok)throw new Error(data?.error||"Older history is temporarily unavailable");
+  if(!response.ok||!data?.ok)throw new Error(data?.error||("Older history request failed (HTTP "+response.status+")"));
   const known=new Set(currentData.signatures.map(s=>s.signature));
   const older=(data.signatures||[]).filter(s=>s&&typeof s.signature==="string"&&!known.has(s.signature));
   currentData.signatures=[...currentData.signatures,...older];
   historyComplete=data.history?.hasMore!==true||older.length===0;
+  historyPagerError="";
   currentData.history={...(currentData.history||{}),signaturesLoaded:currentData.signatures.length,complete:historyComplete};
   renderAll();renderChart();
-  if(!older.length&&!historyComplete)historyComplete=true;
- }catch(error){toast("Could not load older history: "+error.message);}
- finally{historyLoading=false;updateHistoryPager();}
+  if(older.length)historyPagerError="Loaded "+older.length.toLocaleString()+" older signatures · "+currentData.signatures.length.toLocaleString()+" total.";
+  else if(historyComplete)historyPagerError="No older signatures were returned by Solana for this wallet.";
+ }catch(error){
+  historyPagerError="Older history failed: "+error.message+" · Tap to retry.";
+  toast("Could not load older history: "+error.message);
+ }finally{historyLoading=false;updateHistoryPager();}
 }
 async function loadWallet(id){const w=state.wallets.find(x=>x.id===id);if(!w)return;selectedId=id;currentData=null;renderAll();document.getElementById("performanceChart").innerHTML='<div class="empty-chart">Loading wallet balances, recent transactions and market quotes…</div>';try{let response=null,responseText="",data=null,lastError=null;for(let attempt=0;attempt<4;attempt++){try{response=await fetch("/api/wallet-intelligence?address="+encodeURIComponent(w.address),{headers:{accept:"application/json"},cache:"no-store"});responseText=await response.text();try{data=JSON.parse(responseText)}catch{data=null}if(response.ok&&data){lastError=null;break}const transient=[502,503,504].includes(response.status)||!data;if(transient&&attempt<3){lastError=new Error("Wallet service is waking up or temporarily unavailable (HTTP "+response.status+").");await new Promise(resolve=>setTimeout(resolve,[1500,3000,5000][attempt]));continue}const preview=responseText.replace(/\\s+/g," ").slice(0,180);throw new Error(data?.error||("Wallet API returned non-JSON or unavailable (HTTP "+response.status+", "+(response.headers.get("content-type")||"unknown content type")+"). "+(preview||"Empty response")))}catch(error){lastError=error;if(attempt<3&&(!response||[502,503,504].includes(response.status))){await new Promise(resolve=>setTimeout(resolve,[1500,3000,5000][attempt]));continue}throw error}}if(lastError||!response||!response.ok||!data)throw lastError||new Error("Wallet data provider unavailable");currentData={...data,tokens:data.positions||[],signatures:data.signatures||[]};historyComplete=data.history?.complete===true;updateHistoryPager();renderAll();renderChart();const failed=Object.entries(data.sourceStatus||{}).filter(([,v])=>v&&v.ok===false).map(([k])=>k);if(failed.length)toast("Some wallet data sources are unavailable: "+failed.join(", "));}catch(e){document.getElementById("performanceChart").innerHTML='<div class="empty-chart"><div><strong>Could not load wallet data</strong>'+esc(e.message)+'<br>Try refreshing in a moment.</div></div>';toast("Wallet data could not be loaded")}}
 function openModal(title,desc,body,onSave){const root=document.getElementById("modalRoot");root.innerHTML='<div class="modal-backdrop"><div class="modal"><h3>'+title+'</h3><p>'+desc+'</p>'+body+'<div class="modal-actions"><button class="btn ghost" id="cancelModal">Cancel</button><button class="btn" id="saveModal">Save</button></div></div></div>';root.querySelector("#cancelModal").onclick=()=>root.innerHTML="";root.querySelector("#saveModal").onclick=()=>{const result=onSave(root.querySelector(".modal"));if(result!==false)root.innerHTML=""}}
