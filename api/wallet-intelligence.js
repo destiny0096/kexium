@@ -260,12 +260,14 @@ export default async function walletIntelligence(req, res) {
       return res.status(400).json({ error: "A valid older-history cursor is required" });
     }
     try {
+      const requestedLimit = Number(req.query?.limit || 250);
+      const pageLimit = Number.isInteger(requestedLimit) ? Math.max(50, Math.min(250, requestedLimit)) : 250;
       let signatures = null;
       let lastError = null;
       for (let attempt = 0; attempt < 4; attempt++) {
         try {
           signatures = await rpc("getSignaturesForAddress", [address, {
-            limit: 1000, before, commitment: "confirmed"
+            limit: pageLimit, before, commitment: "confirmed"
           }]);
           lastError = null;
           break;
@@ -279,11 +281,11 @@ export default async function walletIntelligence(req, res) {
       if (lastError) throw lastError;
       const rows = Array.isArray(signatures) ? signatures : [];
       console.info("KEXIUM older wallet history page returned", {
-        address, count: rows.length, hasMore: rows.length === 1000
+        address, count: rows.length, pageLimit, hasMore: rows.length === pageLimit
       });
       return res.status(200).json({
         ok: true, address, signatures: rows,
-        history: { pageSize: rows.length, hasMore: rows.length === 1000,
+        history: { pageSize: rows.length, hasMore: rows.length === pageLimit,
           nextBefore: rows.length ? rows[rows.length - 1].signature : null }
       });
     } catch (error) {
