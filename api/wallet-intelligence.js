@@ -7,9 +7,9 @@ const TOKEN_PROGRAMS = [
 
 // Keep slow upstream providers from creating an unbounded burst of outbound
 // requests on the small Render instance.
-const RPC_TIMEOUT_MS = 8000;
-const DETAIL_LIMIT = 100;
-const DETAIL_CONCURRENCY = 3;
+const RPC_TIMEOUT_MS = 12000;
+const DETAIL_LIMIT = 30;
+const DETAIL_CONCURRENCY = 1;
 const DETAIL_BATCH_SIZE = 10;
 const PRICE_CONCURRENCY = 3;
 const CACHE_TTL_MS = 12_000;
@@ -182,27 +182,16 @@ async function buildWalletResponse(address) {
   const detailSignatures = signatures.slice(0, DETAIL_LIMIT);
   // JSON-RPC batch requests reduce 100 individual round trips to ten bounded
   // requests. Each signature remains independently recoverable if one item fails.
-  const signatureBatches = [];
-  for (let i = 0; i < detailSignatures.length; i += DETAIL_BATCH_SIZE) {
-    signatureBatches.push(detailSignatures.slice(i, i + DETAIL_BATCH_SIZE));
-  }
-  const txBatches = await mapLimit(signatureBatches, DETAIL_CONCURRENCY, async batch => {
-    const requests = batch.map((signature, index) => ({
-      jsonrpc: "2.0", id: index + 1, method: "getTransaction",
-      params: [signature.signature, {
-        commitment: "confirmed", encoding: "jsonParsed", maxSupportedTransactionVersion: 0
-      }]
-    }));
-    try {
-      const response = await fetch(RPC, {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify(requests), signal: AbortSignal.timeout(RPC_TIMEOUT_MS)
-      });
-      if (!response.ok) throw new Error("Solana RPC batch HTTP " + response.status);
-      const payload = await response.json();
-      const byId = new Map((Array.isArray(payload) ? payload : [payload]).map(item => [item.id, item]));
-      return batch.map((signature, index) => {
-        const tx = byId.get(index + 1)?.result;
+  // Public mainnet RPC rate-limits multi-transaction bursts. Fetch a smaller
+  // sample sequentially and retry 429 responses with backoff instead of losing
+  // whole batches. This favours reliable parsed coverage over request volume.
+  const detailSignatures = signatures.slice(0, DETAIL_LIMIT);
+  const transactions = await mapLimit(detailSignatures, DETAIL_CONCURRENCY, async signature => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const tx = await rpc("getTransaction", [signature.signature, {
+          commitment: "confirmed", encoding: "jsonParsed", maxSupportedTransactionVersion: 0
+        }]);
         if (!tx?.meta) return null;
         const keys = tx.transaction?.message?.accountKeys || [];
         const ownerIndex = keys.findIndex(key => (typeof key === "string" ? key : key.pubkey) === address);
@@ -219,13 +208,18 @@ async function buildWalletResponse(address) {
           blockTime: tx.blockTime ?? signature.blockTime ?? null,
           failed: !!tx.meta.err, type, solDelta,
           feeSol: Number(tx.meta.fee || 0) / 1e9, tokenDeltas };
-      });
-    } catch (error) {
-      console.warn("KEXIUM wallet transaction batch failed:", errorText(error));
-      return batch.map(() => null);
+      } catch (error) {
+        const message = errorText(error);
+        if (/429|too many requests|rate limit/i.test(message) && attempt < 2) {
+          await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
+          continue;
+        }
+        console.warn("KEXIUM wallet transaction detail failed:", message);
+        return null;
+      }
     }
+    return null;
   });
-  const transactions = txBatches.flat().filter(Boolean);
   const balanceOk = balanceResult.status === "ok";
   const signaturesOk = signatureResult.status === "ok";
   const tokenProgramsOk = successfulTokenResults.length > 0;
