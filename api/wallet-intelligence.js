@@ -132,7 +132,7 @@ async function buildWalletResponse(address) {
   const [balanceResult, signatureResult, ...tokenResults] = await Promise.all([
     rpc("getBalance", [address, { commitment: "confirmed" }]).then(value => ({ status: "ok", value }))
       .catch(error => ({ status: "error", error: errorText(error) })),
-    rpc("getSignaturesForAddress", [address, { limit: 30, commitment: "confirmed" }]).then(value => ({ status: "ok", value }))
+    rpc("getSignaturesForAddress", [address, { limit: 1000, commitment: "confirmed" }]).then(value => ({ status: "ok", value }))
       .catch(error => ({ status: "error", error: errorText(error) })),
     ...TOKEN_PROGRAMS.map(programId => rpc("getTokenAccountsByOwner", [
       address, { programId }, { encoding: "jsonParsed", commitment: "confirmed" }
@@ -211,8 +211,8 @@ async function buildWalletResponse(address) {
     positions, transactions, sourceStatus,
     pricing: { provider: "DexScreener", type: "current spot quotes", historical: false,
       unpricedMints: positions.filter(p => p.priceUsd == null).length },
-    history: { provider: "Solana JSON-RPC", requested: detailSignatures.length,
-      parsed: transactions.length, complete: false },
+    history: { provider: "Solana JSON-RPC", signaturesLoaded: signatures.length, requested: detailSignatures.length,
+      parsed: transactions.length, complete: signatures.length < 1000 },
     generatedAt: new Date().toISOString()
   };
 }
