@@ -277,18 +277,20 @@ function renderChart(){
  document.getElementById("performanceRangeLabel").textContent=periodLabel;
  document.querySelectorAll("#performanceTabs button").forEach(b=>b.classList.toggle("active",b.dataset.period===performancePeriod));
  if(!currentData){headline.textContent="—";metrics.innerHTML='<div class="performance-metric"><span>Historical P&amp;L</span><strong class="pending">Not indexed</strong></div><div class="performance-metric"><span>Successful</span><strong>—</strong></div><div class="performance-metric"><span>Failed</span><strong>—</strong></div><div class="performance-metric"><span>Net SOL flow</span><strong>—</strong></div><div class="performance-metric"><span>Active days</span><strong>—</strong></div>';el.innerHTML='<div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its recent activity.</div></div>';return;}
- const all=currentData.signatures||[],now=Date.now(),cutoff=performancePeriod==="24H"?now-86400000:performancePeriod==="7D"?now-7*86400000:performancePeriod==="30D"?now-30*86400000:0;
+ const all=currentData.signatures||[],now=Date.now();
  const timestampOf=s=>{const value=Number(s.blockTime??s.timestamp??0);return Number.isFinite(value)&&value>0?(value<1e12?value*1000:value):0;};
- const selected=all.filter(s=>timestampOf(s)>=cutoff&&timestampOf(s)<=now+60000);
+ const allTimed=all.map(s=>({signature:s.signature,time:timestampOf(s),err:s.err})).filter(s=>s.time>0&&s.time<=now+60000);
+ const duration=performancePeriod==="24H"?86400000:performancePeriod==="7D"?7*86400000:performancePeriod==="30D"?30*86400000:null;
+ const oldest=allTimed.length?Math.min(...allTimed.map(s=>s.time)):now;
+ const rangeStart=duration?now-duration:oldest;
+ const selected=allTimed.filter(s=>s.time>=rangeStart);
  const selectedIds=new Set(selected.map(s=>s.signature));
  const parsed=(currentData.transactions||[]).filter(tx=>selectedIds.has(tx.signature));
  const failed=selected.filter(s=>s.err!=null).length,successful=selected.length-failed,netSol=parsed.reduce((sum,tx)=>sum+Number(tx.solDelta||0),0);
- const buckets=performancePeriod==="24H"?24:performancePeriod==="7D"?7:performancePeriod==="30D"?30:Math.max(1,Math.min(30,Math.ceil((now-Math.min(...all.map(timestampOf).filter(Boolean),now))/86400000)));
- const span=performancePeriod==="24H"?3600000:86400000;
- const anchor=new Date(now);if(performancePeriod==="24H")anchor.setMinutes(0,0,0);else anchor.setHours(0,0,0,0);
- const firstBucket=anchor.getTime()-(buckets-1)*span;
- const points=Array.from({length:buckets},(_,i)=>({time:firstBucket+i*span,count:0,signatures:[]}));
- selected.forEach(s=>{const t=timestampOf(s);if(!t)return;const idx=Math.floor((t-firstBucket)/span);if(idx>=0&&idx<points.length){points[idx].count++;points[idx].signatures.push(s.signature);}});
+ const buckets=performancePeriod==="24H"?24:performancePeriod==="7D"?7:performancePeriod==="30D"?30:30;
+ const rangeEnd=Math.max(now,rangeStart+1),rangeMs=Math.max(1,rangeEnd-rangeStart);
+ const points=Array.from({length:buckets},(_,i)=>({time:rangeStart+(rangeMs/buckets)*i,count:0,signatures:[]}));
+ selected.forEach(s=>{const raw=Math.floor(((s.time-rangeStart)/rangeMs)*buckets),idx=Math.max(0,Math.min(buckets-1,raw));points[idx].count++;points[idx].signatures.push(s.signature);});
  const activeDays=new Set(selected.map(s=>new Date(timestampOf(s)).toDateString()).filter(Boolean)).size;
  headline.textContent=String(selected.length);
  document.getElementById("performanceCaption").textContent="Verified transactions in selected period · "+selected.length+" signatures";
