@@ -179,7 +179,7 @@ async function buildWalletResponse(address) {
   // Parse a bounded sample of recent transaction details. Fetch sequentially
   // and retry rate limits with backoff to favour reliable coverage over bursts.
   const detailSignatures = signatures.slice(0, DETAIL_LIMIT);
-  const transactions = await mapLimit(detailSignatures, DETAIL_CONCURRENCY, async signature => {
+  const transactions = (await mapLimit(detailSignatures, DETAIL_CONCURRENCY, async signature => {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const tx = await rpc("getTransaction", [signature.signature, {
@@ -212,7 +212,7 @@ async function buildWalletResponse(address) {
       }
     }
     return null;
-  });
+  })).filter(tx => tx && typeof tx.signature === "string");
   const balanceOk = balanceResult.status === "ok";
   const signaturesOk = signatureResult.status === "ok";
   const tokenProgramsOk = successfulTokenResults.length > 0;
