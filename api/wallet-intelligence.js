@@ -157,14 +157,24 @@ async function buildWalletResponse(address) {
   const prices = await pricesFor([...mints, WSOL]);
   const positions = mints.map(mint => {
     const amount = holdings.get(mint), quote = prices.get(mint) || null;
+    const spotValueUsd = quote?.priceUsd ? amount * quote.priceUsd : null;
+    // A spot quote alone can exaggerate the value of a large or illiquid token
+    // position. Keep it visible as a mark, but only include positions with
+    // observed pool depth in the conservative portfolio estimate.
+    const liquidityUsd = Number(quote?.liquidityUsd || 0);
+    const estimatedExitValueUsd = spotValueUsd != null && liquidityUsd > 0
+      ? Math.min(spotValueUsd, liquidityUsd * 0.25) : null;
+    const valuationConfidence = liquidityUsd >= 100000 ? "high" :
+      liquidityUsd >= 10000 ? "medium" : liquidityUsd > 0 ? "low" : "unverified";
     return { mint, amount, priceUsd: quote?.priceUsd ?? null,
-      valueUsd: quote?.priceUsd ? amount * quote.priceUsd : null,
-      liquidityUsd: quote?.liquidityUsd ?? null, pairAddress: quote?.pairAddress ?? null,
-      dexId: quote?.dexId ?? null, priceSource: quote?.source ?? null,
-      tokenName: quote?.name ?? null, tokenSymbol: quote?.symbol ?? null,
-      tokenIcon: quote?.icon ?? null, tokenDecimals: quote?.decimals ?? null,
-      isVerified: quote?.isVerified ?? false };
-  }).sort((a,b) => (b.valueUsd || 0) - (a.valueUsd || 0));
+      valueUsd: spotValueUsd, spotValueUsd, estimatedExitValueUsd,
+      liquidityUsd: quote?.liquidityUsd ?? null, valuationConfidence,
+      pairAddress: quote?.pairAddress ?? null, dexId: quote?.dexId ?? null,
+      priceSource: quote?.source ?? null, tokenName: quote?.name ?? null,
+      tokenSymbol: quote?.symbol ?? null, tokenIcon: quote?.icon ?? null,
+      tokenDecimals: quote?.decimals ?? null, isVerified: quote?.isVerified ?? false };
+  }).sort((a,b) => (b.estimatedExitValueUsd || b.spotValueUsd || 0) -
+    (a.estimatedExitValueUsd || a.spotValueUsd || 0));
 
   // Parse only the newest ten transaction details, in small batches. The
   // signature list remains at 30 for the activity UI; detailed parsing is a
@@ -226,7 +236,7 @@ async function buildWalletResponse(address) {
     tokenAccounts: { ok: tokenProgramsOk, successfulPrograms: successfulTokenResults.length,
       totalPrograms: TOKEN_PROGRAMS.length, errors: tokenResults.filter(x => x.status === "error").map(x => x.error) },
     transactionDetails: { ok: signaturesOk && transactions.length > 0, requested: detailSignatures.length, parsed: transactions.length },
-    pricing: { ok: prices.size > 0, provider: "DexScreener" }
+    pricing: { ok: prices.size > 0, provider: "Jupiter Price API V3 + DexScreener fallback" }
   };
   if (!anyCoreSourceOk) {
     const error = new Error("Solana data providers are temporarily unavailable. Your wallet is saved; please retry.");
@@ -240,8 +250,10 @@ async function buildWalletResponse(address) {
     solPriceUsd: prices.get(WSOL)?.priceUsd ?? null,
     signatures, tokenAccountCount: tokenProgramsOk ? tokenAccounts.length : null,
     positions, transactions, sourceStatus,
-    pricing: { provider: "DexScreener", type: "current spot quotes", historical: false,
-      unpricedMints: positions.filter(p => p.priceUsd == null).length },
+    pricing: { provider: "Jupiter Price API V3 with DexScreener fallback",
+      type: "current spot quotes plus observed pool depth", historical: false,
+      unpricedMints: positions.filter(p => p.priceUsd == null).length,
+      positionsWithoutLiquidityDepth: positions.filter(p => p.estimatedExitValueUsd == null).length },
     history: { provider: "Solana JSON-RPC", signaturesLoaded: signatures.length, requested: detailSignatures.length,
       parsed: transactions.length, detailCoverage: detailSignatures.length ? transactions.length / detailSignatures.length : 0,
       complete: signatures.length < 1000 },
