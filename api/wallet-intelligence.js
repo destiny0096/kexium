@@ -8,8 +8,9 @@ const TOKEN_PROGRAMS = [
 // Keep slow upstream providers from creating an unbounded burst of outbound
 // requests on the small Render instance.
 const RPC_TIMEOUT_MS = 8000;
-const DETAIL_LIMIT = 10;
+const DETAIL_LIMIT = 100;
 const DETAIL_CONCURRENCY = 3;
+const DETAIL_BATCH_SIZE = 10;
 const PRICE_CONCURRENCY = 3;
 const CACHE_TTL_MS = 12_000;
 const CACHE_MAX_ENTRIES = 100;
@@ -169,22 +170,52 @@ async function buildWalletResponse(address) {
   // signature list remains at 30 for the activity UI; detailed parsing is a
   // separate, deliberately bounded workload.
   const detailSignatures = signatures.slice(0, DETAIL_LIMIT);
-  const txResults = await mapLimit(detailSignatures, DETAIL_CONCURRENCY, async signature => {
-    try {
-      const tx = await rpc("getTransaction", [signature.signature, {
+  // JSON-RPC batch requests reduce 100 individual round trips to ten bounded
+  // requests. Each signature remains independently recoverable if one item fails.
+  const signatureBatches = [];
+  for (let i = 0; i < detailSignatures.length; i += DETAIL_BATCH_SIZE) {
+    signatureBatches.push(detailSignatures.slice(i, i + DETAIL_BATCH_SIZE));
+  }
+  const txBatches = await mapLimit(signatureBatches, DETAIL_CONCURRENCY, async batch => {
+    const requests = batch.map((signature, index) => ({
+      jsonrpc: "2.0", id: index + 1, method: "getTransaction",
+      params: [signature.signature, {
         commitment: "confirmed", encoding: "jsonParsed", maxSupportedTransactionVersion: 0
-      }]);
-      if (!tx?.meta) return null;
-      const keys = tx.transaction?.message?.accountKeys || [];
-      const ownerIndex = keys.findIndex(key => (typeof key === "string" ? key : key.pubkey) === address);
-      const preLamports = ownerIndex >= 0 ? Number(tx.meta.preBalances?.[ownerIndex] || 0) : 0;
-      const postLamports = ownerIndex >= 0 ? Number(tx.meta.postBalances?.[ownerIndex] || 0) : 0;
-      return { signature: signature.signature, slot: signature.slot, blockTime: signature.blockTime,
-        failed: !!tx.meta.err, solDelta: (postLamports - preLamports + Number(tx.meta.fee || 0)) / 1e9,
-        feeSol: Number(tx.meta.fee || 0) / 1e9, tokenDeltas: ownerTokenDeltas(tx, address) };
-    } catch { return null; }
+      }]
+    }));
+    try {
+      const response = await fetch(RPC, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(requests), signal: AbortSignal.timeout(RPC_TIMEOUT_MS)
+      });
+      if (!response.ok) throw new Error("Solana RPC batch HTTP " + response.status);
+      const payload = await response.json();
+      const byId = new Map((Array.isArray(payload) ? payload : [payload]).map(item => [item.id, item]));
+      return batch.map((signature, index) => {
+        const tx = byId.get(index + 1)?.result;
+        if (!tx?.meta) return null;
+        const keys = tx.transaction?.message?.accountKeys || [];
+        const ownerIndex = keys.findIndex(key => (typeof key === "string" ? key : key.pubkey) === address);
+        const preLamports = ownerIndex >= 0 ? Number(tx.meta.preBalances?.[ownerIndex] || 0) : 0;
+        const postLamports = ownerIndex >= 0 ? Number(tx.meta.postBalances?.[ownerIndex] || 0) : 0;
+        const tokenDeltas = ownerTokenDeltas(tx, address);
+        const incoming = tokenDeltas.some(delta => delta.amountDelta > 0);
+        const outgoing = tokenDeltas.some(delta => delta.amountDelta < 0);
+        const solDelta = (postLamports - preLamports + Number(tx.meta.fee || 0)) / 1e9;
+        const type = tx.meta.err ? "failed" : incoming && outgoing ? "swap" :
+          incoming ? "received" : outgoing ? "sent" : solDelta > 0 ? "sol-received" :
+          solDelta < 0 ? "sol-sent" : "program";
+        return { signature: signature.signature, slot: signature.slot,
+          blockTime: tx.blockTime ?? signature.blockTime ?? null,
+          failed: !!tx.meta.err, type, solDelta,
+          feeSol: Number(tx.meta.fee || 0) / 1e9, tokenDeltas };
+      });
+    } catch (error) {
+      console.warn("KEXIUM wallet transaction batch failed:", errorText(error));
+      return batch.map(() => null);
+    }
   });
-  const transactions = txResults.filter(Boolean);
+  const transactions = txBatches.flat().filter(Boolean);
   const balanceOk = balanceResult.status === "ok";
   const signaturesOk = signatureResult.status === "ok";
   const tokenProgramsOk = successfulTokenResults.length > 0;
@@ -212,7 +243,8 @@ async function buildWalletResponse(address) {
     pricing: { provider: "DexScreener", type: "current spot quotes", historical: false,
       unpricedMints: positions.filter(p => p.priceUsd == null).length },
     history: { provider: "Solana JSON-RPC", signaturesLoaded: signatures.length, requested: detailSignatures.length,
-      parsed: transactions.length, complete: signatures.length < 1000 },
+      parsed: transactions.length, detailCoverage: detailSignatures.length ? transactions.length / detailSignatures.length : 0,
+      complete: signatures.length < 1000 },
     generatedAt: new Date().toISOString()
   };
 }
