@@ -254,6 +254,26 @@ export default async function walletIntelligence(req, res) {
   const address = String(req.query?.address || "").trim();
   if (!BASE58.test(address)) return res.status(400).json({ error: "A valid Solana public address is required" });
 
+  const before = String(req.query?.before || "").trim();
+  if (before) {
+    if (before.length > 100 || !/^[1-9A-HJ-NP-Za-km-z]+$/.test(before)) {
+      return res.status(400).json({ error: "A valid older-history cursor is required" });
+    }
+    try {
+      const signatures = await rpc("getSignaturesForAddress", [address, {
+        limit: 1000, before, commitment: "confirmed"
+      }]);
+      const rows = Array.isArray(signatures) ? signatures : [];
+      return res.status(200).json({
+        ok: true, address, signatures: rows,
+        history: { pageSize: rows.length, hasMore: rows.length === 1000,
+          nextBefore: rows.length ? rows[rows.length - 1].signature : null }
+      });
+    } catch (error) {
+      return res.status(502).json({ error: errorText(error) });
+    }
+  }
+
   const cached = responseCache.get(address);
   if (cached && cached.expiresAt > Date.now()) {
     responseCache.delete(address);
