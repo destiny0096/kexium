@@ -176,15 +176,8 @@ async function buildWalletResponse(address) {
   }).sort((a,b) => (b.estimatedExitValueUsd || b.spotValueUsd || 0) -
     (a.estimatedExitValueUsd || a.spotValueUsd || 0));
 
-  // Parse only the newest ten transaction details, in small batches. The
-  // signature list remains at 30 for the activity UI; detailed parsing is a
-  // separate, deliberately bounded workload.
-  const detailSignatures = signatures.slice(0, DETAIL_LIMIT);
-  // JSON-RPC batch requests reduce 100 individual round trips to ten bounded
-  // requests. Each signature remains independently recoverable if one item fails.
-  // Public mainnet RPC rate-limits multi-transaction bursts. Fetch a smaller
-  // sample sequentially and retry 429 responses with backoff instead of losing
-  // whole batches. This favours reliable parsed coverage over request volume.
+  // Parse a bounded sample of recent transaction details. Fetch sequentially
+  // and retry rate limits with backoff to favour reliable coverage over bursts.
   const detailSignatures = signatures.slice(0, DETAIL_LIMIT);
   const transactions = await mapLimit(detailSignatures, DETAIL_CONCURRENCY, async signature => {
     for (let attempt = 0; attempt < 3; attempt++) {
