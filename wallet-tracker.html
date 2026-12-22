@@ -235,7 +235,7 @@ function renderActivity(){
  if(currentData.sourceStatus?.signatures?.ok===false){rows.innerHTML='<tr><td colspan="4" style="text-align:center;padding:20px;color:#d8b8a2">Transaction history unavailable: '+esc(currentData.sourceStatus.signatures.error||"RPC request failed")+'</td></tr>';document.getElementById("activitySubtitle").textContent="History provider unavailable · "+short(currentData.address);toggle.classList.add("hidden");return}
  const list=currentData.signatures.filter(s=>activityFilter==="all"||(activityFilter==="success"?s.err==null:s.err!=null));
  const visible=activityExpanded?list:list.slice(0,7);
- const parsedBySignature=new Map((currentData.transactions||[]).map(tx=>[tx.signature,tx]));
+ const parsedBySignature=new Map((currentData.transactions||[]).filter(tx=>tx&&typeof tx.signature==="string").map(tx=>[tx.signature,tx]));
  const tokenName=mint=>{const p=(currentData.positions||[]).find(x=>x.mint===mint);return p?.tokenSymbol||p?.tokenName||short(mint)};
  rows.innerHTML=visible.length?visible.map(s=>{
    const tx=parsedBySignature.get(s.signature),deltas=(tx?.tokenDeltas||[]).filter(d=>Number(d.amountDelta)!==0);
