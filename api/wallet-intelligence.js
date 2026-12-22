@@ -260,16 +260,34 @@ export default async function walletIntelligence(req, res) {
       return res.status(400).json({ error: "A valid older-history cursor is required" });
     }
     try {
-      const signatures = await rpc("getSignaturesForAddress", [address, {
-        limit: 1000, before, commitment: "confirmed"
-      }]);
+      let signatures = null;
+      let lastError = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          signatures = await rpc("getSignaturesForAddress", [address, {
+            limit: 1000, before, commitment: "confirmed"
+          }]);
+          lastError = null;
+          break;
+        } catch (error) {
+          lastError = error;
+          const message = errorText(error);
+          if (!/429|too many requests|rate limit/i.test(message) || attempt === 3) break;
+          await new Promise(resolve => setTimeout(resolve, 1200 * (attempt + 1)));
+        }
+      }
+      if (lastError) throw lastError;
       const rows = Array.isArray(signatures) ? signatures : [];
+      console.info("KEXIUM older wallet history page returned", {
+        address, count: rows.length, hasMore: rows.length === 1000
+      });
       return res.status(200).json({
         ok: true, address, signatures: rows,
         history: { pageSize: rows.length, hasMore: rows.length === 1000,
           nextBefore: rows.length ? rows[rows.length - 1].signature : null }
       });
     } catch (error) {
+      console.warn("KEXIUM older wallet history request failed:", errorText(error));
       return res.status(502).json({ error: errorText(error) });
     }
   }
