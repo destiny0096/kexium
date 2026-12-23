@@ -314,7 +314,7 @@ export default async function walletIntelligence(req, res) {
 
   if (req.query?.pnl === "1") {
     const period = String(req.query?.period || "7D").toUpperCase();
-    const config = { "24H": { range: "24h", interval: "hourly" }, "7D": { range: "1w", interval: "daily" }, "30D": { interval: "daily", customDays: 30 } }[period];
+    const config = { "24H": { range: "24h", interval: "hourly" }, "7D": { interval: "daily", customDays: 7 }, "30D": { interval: "daily", customDays: 30 } }[period];
     if (!config) return res.status(400).json({ error: "Unsupported P&L period" });
     if (!process.env.COINSTATS_API_KEY) return res.status(503).json({ ok: false, pnlStatus: "unconfigured", error: "CoinStats API key is missing on the test service." });
     const cacheKey = address + ":" + period, cached = pnlCache.get(cacheKey);
@@ -331,7 +331,8 @@ export default async function walletIntelligence(req, res) {
         }
         return res.status(200).json({ ok: true, pnlStatus: "syncing", period, message: "CoinStats is indexing this wallet's transaction history." });
       }
-      if (!status.response.ok) return res.status(502).json({ ok: false, pnlStatus: "error", error: status.payload?.message || ("CoinStats status request failed (" + status.response.status + ").") });
+      if (!status.response.ok) console.warn("KEXIUM CoinStats wallet status rejected:", status.response.status, errorText(status.payload?.message || status.payload?.error));
+      return res.status(502).json({ ok: false, pnlStatus: "error", providerStatus: status.response.status, error: status.payload?.message || status.payload?.error || ("CoinStats status request failed (" + status.response.status + ").") });
       if (status.payload?.status === "error") return res.status(200).json({ ok: true, pnlStatus: "error", period, error: status.payload?.message || "CoinStats could not index this wallet." });
       if (status.payload?.status !== "synced") return res.status(200).json({ ok: true, pnlStatus: "syncing", period, message: "CoinStats is still indexing this wallet's transaction history." });
       const params = new URLSearchParams({ address, connectionId: "solana", interval: config.interval });
@@ -350,10 +351,13 @@ export default async function walletIntelligence(req, res) {
         }
         return res.status(200).json({ ok: true, pnlStatus: "syncing", period, message: "CoinStats is indexing this wallet's transaction history." });
       }
-      if (!history.response.ok) return res.status(502).json({ ok: false, pnlStatus: "error", error: history.payload?.message || ("CoinStats P&L request failed (" + history.response.status + ").") });
+      if (!history.response.ok) console.warn("KEXIUM CoinStats P&L history rejected:", history.response.status, errorText(history.payload?.message || history.payload?.error));
+      return res.status(502).json({ ok: false, pnlStatus: "error", providerStatus: history.response.status, error: history.payload?.message || history.payload?.error || ("CoinStats P&L request failed (" + history.response.status + ").") });
       const points = Array.isArray(history.payload?.result) ? history.payload.result : [];
       const data = { ok: true, pnlStatus: points.length ? "ready" : "empty", period, points, meta: history.payload?.meta || null,
-        message: points.length ? null : "No historical P&L points are available for this wallet and period yet." };
+        providerStatus: history.response.status, pointCount: points.length,
+        message: points.length ? null : "CoinStats reports no historical P&L points for this wallet and selected period. The wallet may not have enough indexed history for this range." };
+      console.info("KEXIUM CoinStats P&L history result:", { period, pointCount: points.length, providerStatus: history.response.status, meta: history.payload?.meta || null });
       pnlCache.set(cacheKey, { data, expiresAt: Date.now() + 60000 });
       return res.status(200).json(data);
     } catch (error) {
