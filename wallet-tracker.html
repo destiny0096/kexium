@@ -195,12 +195,12 @@ h1{color:#fff;text-shadow:0 0 26px rgba(180,125,255,.18)}
 <section class="card panel" id="portfolioPanel" style="margin-bottom:13px">
  <div class="panel-head"><div><h2>Live Portfolio Snapshot</h2><p>Liquidity-adjusted estimate using current quotes and observed pool depth</p></div><div style="display:flex;align-items:center;gap:8px"><button class="btn ghost hidden" id="holdingsViewToggle" type="button" style="padding:8px 12px;white-space:nowrap">View all</button><span class="pill">LIVE ESTIMATE</span></div></div>
  <div class="stats" style="margin-bottom:12px">
-  <div class="card stat"><div class="stat-top">Estimated portfolio value</div><div class="stat-value" id="portfolioValue">—</div></div>
+  <div class="card stat"><div class="stat-top">Partial estimated exit value</div><div class="stat-value" id="portfolioValue">—</div><div class="stat-note" id="valuationAsOf">Waiting for market quotes</div></div>
   <div class="card stat"><div class="stat-top">Priced positions</div><div class="stat-value" id="pricedPositions">—</div><div class="stat-note" id="unpricedPositions">Waiting for wallet data</div></div>
   <div class="card stat"><div class="stat-top">Parsed transactions</div><div class="stat-value" id="parsedTransactions">—</div></div>
   <div class="card stat"><div class="stat-top">Data coverage</div><div class="stat-value" id="historyCoverage">—</div></div>
  </div>
- <div class="notice" style="margin-top:10px">Individual token holdings are hidden. Illiquid positions are excluded from the estimate; displayed value is not a guaranteed sale price.</div>
+ <div class="notice" style="margin-top:10px">This is a partial liquidity-backed estimate, not the wallet's total portfolio value. Market price and liquidity quotes are held steady for up to 5 minutes to prevent refresh-to-refresh jumps. Wallet balances can still change with on-chain activity. Illiquid or unpriced positions are excluded; this is not a guaranteed sale price.</div>
 </section>
 <section class="performance-layout">
  <div class="card panel performance-panel"><div class="panel-head"><div><h2>Wallet Activity</h2><p>See how often this wallet transacts</p></div><span class="pill" id="performancePeriod">7D VIEW</span></div><div class="performance-tabs" id="performanceTabs" role="group" aria-label="Performance period"><button type="button" data-period="24H">24H</button><button type="button" data-period="7D" class="active">7D</button><button type="button" data-period="30D">30D</button></div><div class="performance-summary"><div><div class="performance-value" id="performanceHeadline">—</div><div class="performance-caption" id="performanceCaption">Verified transactions</div></div><div class="performance-period" id="performanceRangeLabel">Last 7 days</div></div><div class="chart-wrap performance-chart" id="performanceChart"><div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its recent activity.</div></div></div><div class="performance-axis" id="performanceAxis"><span>7 days ago</span><span>Today</span></div><div class="history-pager"><button class="btn secondary" id="loadOlderHistory" type="button">Load more activity</button><span class="small-muted" id="historyPagerStatus">Latest 1,000 records</span></div><div class="performance-metrics" id="performanceMetrics"><div class="performance-metric"><span>Profit &amp; Loss</span><strong>Unavailable</strong></div><div class="performance-metric"><span>Successful</span><strong>—</strong></div><div class="performance-metric"><span>Failed</span><strong>—</strong></div><div class="performance-metric"><span>Net SOL flow</span><strong>—</strong></div><div class="performance-metric"><span>Active days</span><strong>—</strong></div></div><div class="chart-legend"><span><i class="dot"></i>Wallet P&amp;L</span><span id="performanceFootnote" class="performance-footnote" id="performanceFootnote">Cash-flow-adjusted P&amp;L · CoinStats · Not trade-only realized profit.</span></div></div>
@@ -275,15 +275,18 @@ function renderActivity(){
  document.getElementById("activitySubtitle").textContent=currentData.summaryOnly?"Showing recent transactions · token details loading":"Latest "+currentData.signatures.length+" transactions · "+short(currentData.address);
 }
 function renderPortfolio(){
- const valueEl=document.getElementById("portfolioValue"),pricedEl=document.getElementById("pricedPositions"),unpricedEl=document.getElementById("unpricedPositions"),txEl=document.getElementById("parsedTransactions"),coverageEl=document.getElementById("historyCoverage");
- if(!currentData){valueEl.textContent=pricedEl.textContent=txEl.textContent=coverageEl.textContent="—";unpricedEl.textContent="Waiting for wallet data";return}
- if(currentData.summaryOnly){valueEl.textContent="Loading…";pricedEl.textContent="—";unpricedEl.textContent="Portfolio details are loading in the background";txEl.textContent="—";coverageEl.textContent="—";return}const positions=currentData.positions||[],priced=positions.filter(p=>p.estimatedExitValueUsd!=null);
- const solValue=currentData.solPriceUsd==null?null:currentData.sol*currentData.solPriceUsd;
+ const valueEl=document.getElementById("portfolioValue"),pricedEl=document.getElementById("pricedPositions"),unpricedEl=document.getElementById("unpricedPositions"),txEl=document.getElementById("parsedTransactions"),coverageEl=document.getElementById("historyCoverage"),asOfEl=document.getElementById("valuationAsOf");
+ if(!currentData){valueEl.textContent=pricedEl.textContent=txEl.textContent=coverageEl.textContent="—";unpricedEl.textContent="Waiting for wallet data";if(asOfEl)asOfEl.textContent="Waiting for market quotes";return}
+ if(currentData.summaryOnly){valueEl.textContent="Loading…";pricedEl.textContent="—";unpricedEl.textContent="Portfolio details are loading in the background";txEl.textContent="—";coverageEl.textContent="—";if(asOfEl)asOfEl.textContent="Loading valuation snapshot";return}
+ const positions=currentData.positions||[],priced=positions.filter(p=>p.estimatedExitValueUsd!=null);
+ const solValue=currentData.solPriceUsd==null||currentData.sol==null?null:currentData.sol*currentData.solPriceUsd;
  const total=priced.reduce((sum,p)=>sum+Number(p.estimatedExitValueUsd||0),0)+(solValue||0);
  valueEl.textContent=(priced.length||solValue!=null)?new Intl.NumberFormat(undefined,{style:"currency",currency:"USD",maximumFractionDigits:2}).format(total):"Unavailable";
  if(currentData.sol==null&&currentData.tokenAccountCount==null)valueEl.textContent="Data unavailable";
  pricedEl.textContent=String(priced.length+(solValue!=null?1:0));
- unpricedEl.textContent=currentData.tokenAccountCount==null?"Token-account provider unavailable":positions.length-priced.length+" position(s) excluded: no reliable pool-depth estimate";
+ const excluded=positions.length-priced.length;
+ unpricedEl.textContent=currentData.tokenAccountCount==null?"Token-account provider unavailable":priced.length+" of "+positions.length+" token positions priced · "+excluded+" excluded";
+ if(asOfEl){const stamp=currentData.valuationUpdatedAt;asOfEl.textContent=stamp?"Market quotes as of "+new Date(stamp).toLocaleTimeString():"Market quote time unavailable"}
  txEl.textContent=String((currentData.transactions||[]).length);
  coverageEl.textContent=(currentData.history?.parsed||0)+"/"+(currentData.history?.requested||0);
 }
