@@ -21,7 +21,7 @@ const rpcCooldownUntil = new Map();
 // Keep the first screen fast: the summary endpoint only requests balance + signatures.
 // Enrichment is deliberately bounded and runs after the summary is already visible.
 const DETAIL_LIMIT = 7;
-const DETAIL_CONCURRENCY = 1;
+const DETAIL_CONCURRENCY = 3;
 const PRICE_CONCURRENCY = 3;
 const PRICE_FALLBACK_LIMIT = 50;
 // Hold market quotes steady so repeated wallet visits do not create valuation jumps.
@@ -107,6 +107,7 @@ async function rpc(method, params) {
         continue;
       }
       rpcCooldownUntil.delete(endpoint);
+      if (elapsedMs >= 2500) console.info("KEXIUM slow Solana RPC response:", JSON.stringify({ method, host, elapsedMs }));
       return payload.result;
     } catch (error) {
       lastError = error;
