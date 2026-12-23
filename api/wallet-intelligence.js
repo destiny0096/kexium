@@ -1,7 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const RPC = process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
+
 const TOKEN_PROGRAMS = [
   "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
   "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
@@ -59,15 +59,50 @@ async function mapLimit(items, limit, worker) {
 }
 
 async function rpc(method, params) {
-  const response = await fetch(RPC, {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    signal: AbortSignal.timeout(RPC_TIMEOUT_MS)
-  });
-  if (!response.ok) throw new Error("Solana RPC HTTP " + response.status);
-  const payload = await response.json();
-  if (payload.error) throw new Error(payload.error.message || "Solana RPC error");
-  return payload.result;
+  let lastError = null;
+  const now = Date.now();
+  const ordered = [...RPC_ENDPOINTS].sort((a, b) =>
+    (rpcCooldownUntil.get(a) || 0) - (rpcCooldownUntil.get(b) || 0));
+  for (const endpoint of ordered) {
+    if ((rpcCooldownUntil.get(endpoint) || 0) > now) continue;
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(RPC_TIMEOUT_MS)
+      });
+      if (response.status === 429 || response.status >= 500) {
+        lastError = new Error("Solana RPC HTTP " + response.status);
+        rpcCooldownUntil.set(endpoint, Date.now() + (response.status === 429 ? 30000 : 8000));
+        continue;
+      }
+      if (!response.ok) throw new Error("Solana RPC HTTP " + response.status);
+      const payload = await response.json();
+      if (payload.error) {
+        const message = payload.error.message || "Solana RPC error";
+        if (/429|rate.?limit|too many requests/i.test(message)) {
+          lastError = new Error(message);
+          rpcCooldownUntil.set(endpoint, Date.now() + 30000);
+          continue;
+        }
+        throw new Error(message);
+      }
+      rpcCooldownUntil.delete(endpoint);
+      return payload.result;
+    } catch (error) {
+      lastError = error;
+      if (/429|rate.?limit|too many requests/i.test(errorText(error))) {
+        rpcCooldownUntil.set(endpoint, Date.now() + 30000);
+        continue;
+      }
+      if (/timeout|fetch failed|network|socket|HTTP 5\d\d/i.test(errorText(error))) {
+        rpcCooldownUntil.set(endpoint, Date.now() + 8000);
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastError || new Error("All configured Solana RPC providers are temporarily unavailable.");
 }
 function errorText(reason) {
   return String(reason?.message || reason || "Provider unavailable").slice(0, 180);
