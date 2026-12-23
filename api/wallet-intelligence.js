@@ -356,6 +356,34 @@ async function persistWalletSnapshot(data) {
 export default async function walletIntelligence(req, res) {
   res.setHeader("Cache-Control", "private, max-age=10, stale-while-revalidate=20");
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
+  if (req.query?.collector === "1") {
+    const expected = process.env.WALLET_SNAPSHOT_CRON_TOKEN;
+    const supplied = String(req.headers?.authorization || "").replace(/^Bearer\s+/i, "");
+    if (!expected || supplied !== expected) return res.status(401).json({ error: "Unauthorized" });
+    const db = getSnapshotDb();
+    if (!db) return res.status(503).json({ error: "Wallet snapshot database is not configured" });
+    try {
+      const wallets = await db`SELECT wallet_address FROM wallet_snapshot_registry
+        ORDER BY last_seen_at ASC LIMIT 10`;
+      const results = [];
+      for (const row of wallets) {
+        try {
+          const data = await buildWalletResponse(row.wallet_address);
+          await persistWalletSnapshot(data);
+          results.push({ address: row.wallet_address, status: "processed" });
+        } catch (error) {
+          results.push({ address: row.wallet_address, status: "error", error: errorText(error) });
+        }
+        await new Promise(resolve => setTimeout(resolve, 1200));
+      }
+      return res.status(200).json({ ok: true, processed: results.length, results,
+        note: "Background wallet snapshots are collected independently of user browsers." });
+    } catch (error) {
+      console.warn("KEXIUM scheduled wallet snapshot collection failed:", errorText(error));
+      return res.status(500).json({ error: "Snapshot collection failed" });
+    }
+  }
+
   const address = String(req.query?.address || "").trim();
   if (!BASE58.test(address)) return res.status(400).json({ error: "A valid Solana public address is required" });
 
