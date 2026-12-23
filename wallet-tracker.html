@@ -203,7 +203,7 @@ h1{color:#fff;text-shadow:0 0 26px rgba(180,125,255,.18)}
  <div class="notice" style="margin-top:10px">Individual token holdings are hidden. Illiquid positions are excluded from the estimate; displayed value is not a guaranteed sale price.</div>
 </section>
 <section class="performance-layout">
- <div class="card panel performance-panel"><div class="panel-head"><div><h2>Wallet Activity</h2><p>See how often this wallet transacts</p></div><span class="pill" id="performancePeriod">7D VIEW</span></div><div class="performance-tabs" id="performanceTabs" role="group" aria-label="Performance period"><button type="button" data-period="24H">24H</button><button type="button" data-period="7D" class="active">7D</button><button type="button" data-period="30D">30D</button></div><div class="performance-summary"><div><div class="performance-value" id="performanceHeadline">—</div><div class="performance-caption" id="performanceCaption">Verified transactions</div></div><div class="performance-period" id="performanceRangeLabel">Last 7 days</div></div><div class="chart-wrap performance-chart" id="performanceChart"><div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its recent activity.</div></div></div><div class="performance-axis" id="performanceAxis"><span>7 days ago</span><span>Today</span></div><div class="history-pager"><button class="btn secondary" id="loadOlderHistory" type="button">Load more activity</button><span class="small-muted" id="historyPagerStatus">Latest 1,000 records</span></div><div class="performance-metrics" id="performanceMetrics"><div class="performance-metric"><span>Profit &amp; Loss</span><strong>Unavailable</strong></div><div class="performance-metric"><span>Successful</span><strong>—</strong></div><div class="performance-metric"><span>Failed</span><strong>—</strong></div><div class="performance-metric"><span>Net SOL flow</span><strong>—</strong></div><div class="performance-metric"><span>Active days</span><strong>—</strong></div></div><div class="chart-legend"><span><i class="dot"></i>Wallet P&amp;L</span><span class="performance-footnote" id="performanceFootnote">Cash-flow-adjusted P&amp;L · CoinStats · Not trade-only realized profit.</span></div></div>
+ <div class="card panel performance-panel"><div class="panel-head"><div><h2>Wallet Activity</h2><p>See how often this wallet transacts</p></div><span class="pill" id="performancePeriod">7D VIEW</span></div><div class="performance-tabs" id="performanceTabs" role="group" aria-label="Performance period"><button type="button" data-period="24H">24H</button><button type="button" data-period="7D" class="active">7D</button><button type="button" data-period="30D">30D</button></div><div class="performance-summary"><div><div class="performance-value" id="performanceHeadline">—</div><div class="performance-caption" id="performanceCaption">Verified transactions</div></div><div class="performance-period" id="performanceRangeLabel">Last 7 days</div></div><div class="chart-wrap performance-chart" id="performanceChart"><div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its recent activity.</div></div></div><div class="performance-axis" id="performanceAxis"><span>7 days ago</span><span>Today</span></div><div class="history-pager"><button class="btn secondary" id="loadOlderHistory" type="button">Load more activity</button><span class="small-muted" id="historyPagerStatus">Latest 1,000 records</span></div><div class="performance-metrics" id="performanceMetrics"><div class="performance-metric"><span>Profit &amp; Loss</span><strong>Unavailable</strong></div><div class="performance-metric"><span>Successful</span><strong>—</strong></div><div class="performance-metric"><span>Failed</span><strong>—</strong></div><div class="performance-metric"><span>Net SOL flow</span><strong>—</strong></div><div class="performance-metric"><span>Active days</span><strong>—</strong></div></div><div class="chart-legend"><span><i class="dot"></i>Wallet P&amp;L</span><span id="performanceFootnote" class="performance-footnote" id="performanceFootnote">Cash-flow-adjusted P&amp;L · CoinStats · Not trade-only realized profit.</span></div></div>
  
 </section>
 <section class="card panel" style="margin-bottom:13px"><div class="panel-head"><div><h2>Your Tracked Wallets</h2></div><span class="pill" id="walletCount">0 WALLETS</span></div><div class="wallet-toolbar"><div class="searchbox"><span>⌕</span><input id="walletSearch" placeholder="Search by name, address or label"></div><button class="btn secondary" id="refreshAll">↻ Refresh</button></div><div id="walletList" class="wallet-list"><div class="empty-chart" style="height:105px">No wallets tracked yet. Add a public Solana address to begin.</div></div></section>
@@ -288,13 +288,16 @@ function renderPortfolio(){
  coverageEl.textContent=(currentData.history?.parsed||0)+"/"+(currentData.history?.requested||0);
 }
 let performancePeriod="7D", historyLoading=false, historyComplete=false, historyPagerError="";
-let pnlData=null,pnlLoading=false,pnlError="",pnlRequestId=0;
+let pnlData=null,pnlLoading=false,pnlError="",pnlRequestId=0,snapshotRefreshTimer=null;
 function money(value){return new Intl.NumberFormat(undefined,{style:"currency",currency:"USD",maximumFractionDigits:2}).format(value);}
 function renderChart(){
  const el=document.getElementById("performanceChart"),headline=document.getElementById("performanceHeadline"),metrics=document.getElementById("performanceMetrics");
  const periodLabel={"24H":"Last 24 hours","7D":"Last 7 days","30D":"Last 30 days"}[performancePeriod]||"Last 7 days";
  document.getElementById("performancePeriod").textContent=performancePeriod+" VIEW";
  document.getElementById("performanceRangeLabel").textContent=periodLabel;
+ const snapshotPeriod=performancePeriod!=="24H";
+ document.getElementById("performanceCaption").textContent=snapshotPeriod?"KEXIUM tracked portfolio change · "+periodLabel:"Cash-flow-adjusted wallet P&L · "+periodLabel;
+ const footnote=document.getElementById("performanceFootnote");if(footnote)footnote.textContent=snapshotPeriod?"KEXIUM snapshots · Change since first complete snapshot · External deposits and withdrawals are not yet adjusted.":"Cash-flow-adjusted P&L · CoinStats · Not trade-only realized profit.";
  document.querySelectorAll("#performanceTabs button").forEach(b=>b.classList.toggle("active",b.dataset.period===performancePeriod));
  if(!currentData){headline.textContent="—";metrics.innerHTML='<div class="performance-metric"><span>Profit &amp; Loss</span><strong class="pending">Unavailable</strong></div><div class="performance-metric"><span>Transactions</span><strong>—</strong></div><div class="performance-metric"><span>Success rate</span><strong>—</strong></div>';el.innerHTML='<div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its performance.</div></div>';return;}
  const now=Date.now(),all=currentData.signatures||[],timestampOf=s=>{const v=Number(s.blockTime??s.timestamp??0);return Number.isFinite(v)&&v>0?(v<1e12?v*1000:v):0;};
@@ -308,8 +311,8 @@ function renderChart(){
  headline.textContent=String(selected.length);
  document.getElementById("performanceCaption").textContent="Cash-flow-adjusted wallet P&L · "+periodLabel;
  document.getElementById("performanceAxis").innerHTML="<span>Start</span><span>Latest</span>";
- metrics.innerHTML='<div class="performance-metric"><span>Profit &amp; Loss</span><strong class="'+(latest?"":"pending")+'">'+esc(pnlLoading?"Indexing…":pnlValue+pnlPercent)+'</strong></div><div class="performance-metric"><span>Transactions</span><strong>'+selected.length.toLocaleString()+'</strong></div><div class="performance-metric"><span>Success rate</span><strong>'+successRate+'%</strong></div>';
- if(pnlLoading){el.innerHTML='<div class="empty-chart"><div><strong>Preparing wallet P&amp;L…</strong>CoinStats is syncing historical transactions and calculating cash-flow-adjusted performance.</div></div>';return;}
+ metrics.innerHTML='<div class="performance-metric"><span>'+(snapshotPeriod?"Portfolio change":"Profit &amp; Loss")+'</span><strong class="'+(latest?"":"pending")+'">'+esc(pnlLoading?"Indexing…":pnlValue+pnlPercent)+'</strong></div><div class="performance-metric"><span>Transactions</span><strong>'+selected.length.toLocaleString()+'</strong></div><div class="performance-metric"><span>Success rate</span><strong>'+successRate+'%</strong></div>';
+ if(pnlLoading){el.innerHTML='<div class="empty-chart"><div><strong>Preparing wallet performance…</strong>'+(snapshotPeriod?"KEXIUM is loading saved wallet snapshots.":"CoinStats is syncing historical transactions and calculating cash-flow-adjusted performance.")+'</div></div>';return;}
  if(!points.length){el.innerHTML='<div class="empty-chart"><div><strong>Wallet P&amp;L unavailable for this period</strong>'+esc(pnlError||pnlData?.message||"CoinStats returned no historical points for this selected period.")+'</div></div>';return;}
  const chartDate=value=>{const n=Number(value);if(Number.isFinite(n)&&n>0)return new Date(n<1e12?n*1000:n);return new Date(value);};
  const values=points.map(p=>Number(p.profitLoss)).filter(Number.isFinite);
@@ -390,6 +393,7 @@ async function loadOlderHistory(autoLoadAll=false){
  }finally{historyLoading=false;updateHistoryPager();renderChart();}
 }
 async function loadWallet(id){
+ if(snapshotRefreshTimer){clearInterval(snapshotRefreshTimer);snapshotRefreshTimer=null;}
  const w=state.wallets.find(x=>x.id===id);if(!w)return;
  selectedId=id;currentData=null;pnlData=null;pnlLoading=false;pnlError="";pnlRequestId++;renderAll();
  document.getElementById("performanceChart").innerHTML='<div class="empty-chart">Loading wallet activity…</div>';
@@ -407,7 +411,20 @@ async function loadWallet(id){
    if(!fullResponse.ok||!full?.ok)throw new Error(full?.error||"Wallet details are still unavailable");
    if(selectedId!==id)return;
    currentData={...full,sol:full.sol??summary.sol,signatures:(full.signatures&&full.signatures.length)?full.signatures:summary.signatures,tokens:full.positions||[]};
-   historyComplete=full.history?.complete===true;updateHistoryPager();renderAll();renderChart();
+   historyComplete=full.history?.complete===true;updateHistoryPager();renderAll();renderChart();loadPnl(performancePeriod);
+   // Keep collecting while this wallet is open. The server enforces a 15-minute
+   // per-wallet write throttle, so repeated refreshes cannot flood the database.
+   if(snapshotRefreshTimer)clearInterval(snapshotRefreshTimer);
+   snapshotRefreshTimer=setInterval(async()=>{
+    if(selectedId!==id)return;
+    try{
+     const freshResponse=await fetch(url,{headers:{accept:"application/json"},cache:"no-store"});
+     const fresh=await freshResponse.json();
+     if(!freshResponse.ok||!fresh?.ok||selectedId!==id)return;
+     currentData={...fresh,tokens:fresh.positions||[]};
+     historyComplete=fresh.history?.complete===true;updateHistoryPager();renderAll();loadPnl(performancePeriod);
+    }catch(error){console.warn("KEXIUM scheduled wallet snapshot refresh:",error.message)}
+   },15*60*1000);
   }).catch(error=>{if(selectedId===id)console.warn("KEXIUM wallet background enrichment:",error.message)});
  }catch(e){
   if(selectedId!==id)return;
