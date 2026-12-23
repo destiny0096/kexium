@@ -24,6 +24,10 @@ const DETAIL_LIMIT = 7;
 const DETAIL_CONCURRENCY = 1;
 const PRICE_CONCURRENCY = 3;
 const PRICE_FALLBACK_LIMIT = 50;
+// Hold market quotes steady so repeated wallet visits do not create valuation jumps.
+const PRICE_QUOTE_CACHE_TTL_MS = 5 * 60 * 1000;
+const PRICE_MISS_CACHE_TTL_MS = 60 * 1000;
+const priceQuoteCache = new Map();
 const CACHE_TTL_MS = 60_000;
 const SUMMARY_CACHE_TTL_MS = 10_000;
 const CACHE_MAX_ENTRIES = 100;
@@ -115,10 +119,19 @@ function errorText(reason) {
 async function pricesFor(mints) {
   const output = new Map();
   const unique = [...new Set(mints)];
+  const now = Date.now();
+  const toFetch = [];
+  for (const mint of unique) {
+    const cached = priceQuoteCache.get(mint);
+    if (cached && cached.expiresAt > now) {
+      if (cached.quote) output.set(mint, cached.quote);
+    } else toFetch.push(mint);
+  }
+  // Price and liquidity quotes stay fixed for five minutes. Balances still refresh from chain.
   // Jupiter Price API V3 provides a single batched lookup for up to 50 mints.
   // Keyless access is rate-limited; DexScreener remains the fallback.
-  for (let offset = 0; offset < unique.length; offset += 50) {
-    const batch = unique.slice(offset, offset + 50);
+  for (let offset = 0; offset < toFetch.length; offset += 50) {
+    const batch = toFetch.slice(offset, offset + 50);
     try {
       const response = await fetch("https://api.jup.ag/price/v3?ids=" + encodeURIComponent(batch.join(",")), {
         headers: { accept: "application/json" }, signal: AbortSignal.timeout(6000)
@@ -139,8 +152,8 @@ async function pricesFor(mints) {
   // Price V3 intentionally omits assets that fail its reliability heuristics; Tokens V2
   // can still provide a name, symbol, icon and (when available) a USD price.
   const metadata = new Map();
-  for (let offset = 0; offset < unique.length; offset += 100) {
-    const batch = unique.slice(offset, offset + 100);
+  for (let offset = 0; offset < toFetch.length; offset += 100) {
+    const batch = toFetch.slice(offset, offset + 100);
     try {
       const response = await fetch("https://api.jup.ag/tokens/v2/search?query=" + encodeURIComponent(batch.join(",")), {
         headers: { accept: "application/json" }, signal: AbortSignal.timeout(6000)
@@ -161,7 +174,7 @@ async function pricesFor(mints) {
       }
     } catch { /* Metadata is supplementary; keep other quote providers available. */ }
   }
-  const missing = unique.filter(mint => !output.has(mint));
+  const missing = toFetch.filter(mint => !output.has(mint));
   // Do not fan out hundreds/thousands of per-token DexScreener calls for large wallets.
   // Jupiter is queried in batches above; cap the secondary fallback to a small sample.
   const fallbackMints = missing.slice(0, PRICE_FALLBACK_LIMIT);
@@ -185,6 +198,13 @@ async function pricesFor(mints) {
   for (const [mint, details] of metadata) {
     const existing = output.get(mint) || {};
     output.set(mint, { ...existing, ...details });
+  }
+  for (const mint of toFetch) {
+    const quote = output.get(mint) || null;
+    priceQuoteCache.set(mint, {
+      quote,
+      expiresAt: Date.now() + (quote ? PRICE_QUOTE_CACHE_TTL_MS : PRICE_MISS_CACHE_TTL_MS)
+    });
   }
   return output;
 }
@@ -276,7 +296,8 @@ async function buildWalletResponse(address) {
       valueUsd: spotValueUsd, spotValueUsd, estimatedExitValueUsd,
       liquidityUsd: quote?.liquidityUsd ?? null, valuationConfidence,
       pairAddress: quote?.pairAddress ?? null, dexId: quote?.dexId ?? null,
-      priceSource: quote?.source ?? null, tokenName: quote?.name ?? null,
+      priceSource: quote?.source ?? null, priceObservedAt: quote?.observedAt ?? null,
+      tokenName: quote?.name ?? null,
       tokenSymbol: quote?.symbol ?? null, tokenIcon: quote?.icon ?? null,
       tokenDecimals: quote?.decimals ?? null, isVerified: quote?.isVerified ?? false };
   }).sort((a,b) => (b.estimatedExitValueUsd || b.spotValueUsd || 0) -
@@ -341,6 +362,7 @@ async function buildWalletResponse(address) {
     ok: true, address, network: "mainnet-beta", readOnly: true,
     sol: balanceOk ? Number(balanceResult.value?.value || 0) / 1e9 : null,
     solPriceUsd: prices.get(WSOL)?.priceUsd ?? null,
+    valuationUpdatedAt: [...prices.values()].map(q => q?.observedAt).filter(Boolean).sort().at(-1) || new Date().toISOString(),
     signatures, tokenAccountCount: tokenProgramsOk ? tokenAccounts.length : null,
     positions, transactions, sourceStatus,
     pricing: { provider: "Jupiter Price API V3 with DexScreener fallback",
