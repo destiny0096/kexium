@@ -21,6 +21,19 @@ const responseCache = new Map();
 const inFlight = new Map();
 const summaryCache = new Map();
 const summaryInFlight = new Map();
+const pnlCache = new Map();
+const pnlSyncRequested = new Map();
+async function coinStatsRequest(path, options = {}) {
+  const key = process.env.COINSTATS_API_KEY;
+  if (!key) throw new Error("CoinStats API key is not configured on the test service.");
+  const response = await fetch("https://api.coinstats.app/v1" + path, {
+    ...options, headers: { accept: "application/json", "X-API-KEY": key, ...(options.headers || {}) },
+    signal: AbortSignal.timeout(15000)
+  });
+  let payload = {};
+  try { payload = await response.json(); } catch { payload = {}; }
+  return { response, payload };
+}
 
 async function mapLimit(items, limit, worker) {
   const results = new Array(items.length);
@@ -297,6 +310,57 @@ export default async function walletIntelligence(req, res) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
   const address = String(req.query?.address || "").trim();
   if (!BASE58.test(address)) return res.status(400).json({ error: "A valid Solana public address is required" });
+
+
+  if (req.query?.pnl === "1") {
+    const period = String(req.query?.period || "7D").toUpperCase();
+    const config = { "24H": { range: "24h", interval: "hourly" }, "7D": { range: "1w", interval: "daily" }, "30D": { interval: "daily", customDays: 30 } }[period];
+    if (!config) return res.status(400).json({ error: "Unsupported P&L period" });
+    if (!process.env.COINSTATS_API_KEY) return res.status(503).json({ ok: false, pnlStatus: "unconfigured", error: "CoinStats API key is missing on the test service." });
+    const cacheKey = address + ":" + period, cached = pnlCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) return res.status(200).json(cached.data);
+    try {
+      const statusQuery = new URLSearchParams({ address, connectionId: "solana" });
+      const status = await coinStatsRequest("/wallet/status?" + statusQuery.toString());
+      if (status.response.status === 409) {
+        const until = pnlSyncRequested.get(address) || 0;
+        if (until <= Date.now()) {
+          const sync = await coinStatsRequest("/wallet/transactions?" + statusQuery.toString(), { method: "PATCH" });
+          if (!sync.response.ok) return res.status(502).json({ ok: false, pnlStatus: "error", error: sync.payload?.message || "CoinStats could not start wallet history indexing." });
+          pnlSyncRequested.set(address, Date.now() + 15 * 60 * 1000);
+        }
+        return res.status(200).json({ ok: true, pnlStatus: "syncing", period, message: "CoinStats is indexing this wallet's transaction history." });
+      }
+      if (!status.response.ok) return res.status(502).json({ ok: false, pnlStatus: "error", error: status.payload?.message || ("CoinStats status request failed (" + status.response.status + ").") });
+      if (status.payload?.status === "error") return res.status(200).json({ ok: true, pnlStatus: "error", period, error: status.payload?.message || "CoinStats could not index this wallet." });
+      if (status.payload?.status !== "synced") return res.status(200).json({ ok: true, pnlStatus: "syncing", period, message: "CoinStats is still indexing this wallet's transaction history." });
+      const params = new URLSearchParams({ address, connectionId: "solana", interval: config.interval });
+      if (config.range) params.set("range", config.range);
+      else {
+        const now = Date.now();
+        params.set("from", new Date(now - config.customDays * 86400000).toISOString());
+        params.set("to", new Date(now).toISOString());
+      }
+      const history = await coinStatsRequest("/wallet/pl/history?" + params.toString());
+      if (history.response.status === 409) {
+        const until = pnlSyncRequested.get(address) || 0;
+        if (until <= Date.now()) {
+          const sync = await coinStatsRequest("/wallet/transactions?" + statusQuery.toString(), { method: "PATCH" });
+          if (sync.response.ok) pnlSyncRequested.set(address, Date.now() + 15 * 60 * 1000);
+        }
+        return res.status(200).json({ ok: true, pnlStatus: "syncing", period, message: "CoinStats is indexing this wallet's transaction history." });
+      }
+      if (!history.response.ok) return res.status(502).json({ ok: false, pnlStatus: "error", error: history.payload?.message || ("CoinStats P&L request failed (" + history.response.status + ").") });
+      const points = Array.isArray(history.payload?.result) ? history.payload.result : [];
+      const data = { ok: true, pnlStatus: points.length ? "ready" : "empty", period, points, meta: history.payload?.meta || null,
+        message: points.length ? null : "No historical P&L points are available for this wallet and period yet." };
+      pnlCache.set(cacheKey, { data, expiresAt: Date.now() + 60000 });
+      return res.status(200).json(data);
+    } catch (error) {
+      console.warn("KEXIUM CoinStats P&L request failed:", errorText(error));
+      return res.status(502).json({ ok: false, pnlStatus: "error", error: errorText(error) });
+    }
+  }
 
   const before = String(req.query?.before || "").trim();
   if (before) {
