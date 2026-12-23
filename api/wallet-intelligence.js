@@ -668,6 +668,64 @@ async function reconstructSolscan24hPnl(address) {
   return result;
 }
 
+const memecoinPnlCache = new Map();
+async function memecoinPnlHandler(address, res) {
+  const cached = memecoinPnlCache.get(address);
+  if (cached && cached.expiresAt > Date.now()) return res.status(200).json(cached.data);
+  const apiKey = process.env.MEMECOIN_API_KEY;
+  if (!apiKey) return res.status(503).json({ ok:false, pnlStatus:"unconfigured",
+    provider:"Memecoin API", error:"MEMECOIN_API_KEY is not configured." });
+  try {
+    const response = await fetch("https://api.crypto2api.com/v1/crypto/wallet/" +
+      encodeURIComponent(address) + "/pnl?chain=solana&days=1", {
+      headers:{ accept:"application/json", authorization:"Bearer " + apiKey },
+      signal:AbortSignal.timeout(20000)
+    });
+    const payload = await response.json().catch(() => ({}));
+    const data = payload?.data;
+    if (!response.ok || !data || !Number.isFinite(Number(data.total_usd))) {
+      return res.status(response.status === 429 ? 429 : 502).json({
+        ok:false, pnlStatus:"error", provider:"Memecoin API",
+        providerStatus:response.status,
+        error:payload?.error?.message || payload?.message || "Memecoin API did not return a valid 24-hour P&L result."
+      });
+    }
+    const coverage = data.coverage || {};
+    const complete = coverage.complete === true;
+    const result = {
+      ok:true, pnlStatus:complete ? "ready" : "partial", period:"24H",
+      provider:"Memecoin API", source:"Memecoin API",
+      summary:{
+        realizedUsd:Number(data.realized_usd ?? 0),
+        unrealizedUsd:Number(data.unrealized_usd ?? 0),
+        totalUsd:Number(data.total_usd)
+      },
+      coverage:{
+        transactionsRead:Number(coverage.transactions_read || 0),
+        transactionsInWindow:Number(coverage.transactions_in_window || 0),
+        trades:Number(coverage.trades || 0),
+        complete, oldestReadAt:coverage.oldest_read_at || null
+      },
+      method:data.method || "Average cost",
+      note:data.note || null,
+      feesIncluded:false,
+      calculatedAt:new Date().toISOString(),
+      requestId:payload.request_id || null,
+      costUsd:payload.cost_usd ?? null,
+      cached:payload.cached === true,
+      message:complete
+        ? "24-hour trading P&L from Memecoin API. Average-cost calculation; fees are excluded."
+        : (data.note || "Memecoin API returned partial transaction coverage. Treat this P&L as an estimate.")
+    };
+    memecoinPnlCache.set(address,{data:result,expiresAt:Date.now()+60000});
+    return res.status(200).json(result);
+  } catch (error) {
+    console.warn("KEXIUM Memecoin API 24H P&L failed:",errorText(error));
+    return res.status(502).json({ok:false,pnlStatus:"error",provider:"Memecoin API",
+      error:"Memecoin API is temporarily unavailable. " + errorText(error)});
+  }
+}
+
 async function coinStatsPnlHandler(address, period, res) {
     const config = { "24H": { range: "24h", interval: "hourly" } }[period];
     if (!process.env.COINSTATS_API_KEY) return res.status(503).json({ ok: false, pnlStatus: "unconfigured", error: "CoinStats API key is not configured on the test service." });
@@ -994,6 +1052,7 @@ export default async function walletIntelligence(req, res) {
     if (!["24H","7D","30D"].includes(period))
       return res.status(400).json({ error: "Unsupported P&L period" });
     if (period === "24H") {
+      return await memecoinPnlHandler(address, res);
       if (String(req.query?.provider || "").toLowerCase() === "solscan") {
         try { return res.status(200).json(await reconstructSolscan24hPnl(address)); }
         catch (error) {
