@@ -324,8 +324,8 @@ function renderChart(){
  document.getElementById("performancePeriod").textContent=performancePeriod+" VIEW";
  document.getElementById("performanceRangeLabel").textContent=periodLabel;
  const snapshotPeriod=performancePeriod!=="24H";
- document.getElementById("performanceCaption").textContent=snapshotPeriod?"KEXIUM reconstructed wallet performance · "+periodLabel:"Cash-flow-adjusted wallet P&L · "+periodLabel;
- const footnote=document.getElementById("performanceFootnote");if(footnote)footnote.textContent=snapshotPeriod?"On-chain balance reconstruction + GeckoTerminal historical prices · External transfers included; not cash-flow adjusted.":(pnlData?.lastSyncedAt?"CoinStats sync verified "+new Date(pnlData.lastSyncedAt).toLocaleString()+" · Not trade-only realized profit.":"Cash-flow-adjusted P&L · CoinStats · Not trade-only realized profit.");
+ document.getElementById("performanceCaption").textContent=snapshotPeriod?"KEXIUM reconstructed wallet performance · "+periodLabel:(pnlData?.provider==="Memecoin API"?"Memecoin API trading P&L · "+periodLabel:"24-hour wallet P&L · "+periodLabel);
+ const footnote=document.getElementById("performanceFootnote");if(footnote)footnote.textContent=snapshotPeriod?"On-chain balance reconstruction + GeckoTerminal historical prices · External transfers included; not cash-flow adjusted.":(pnlData?.provider==="Memecoin API"?"Memecoin API · Average-cost method · SOL valued at current price · Fees excluded.":"24-hour wallet P&L provider.");
   if(!currentData){headline.textContent="—";metrics.innerHTML='<div class="performance-metric"><span>Profit &amp; Loss</span><strong class="pending">Unavailable</strong></div><div class="performance-metric"><span>Transactions</span><strong>—</strong></div><div class="performance-metric"><span>Success rate</span><strong>—</strong></div>';el.innerHTML='<div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its performance.</div></div>';return;}
  const now=Date.now(),all=currentData.signatures||[],timestampOf=s=>{const v=Number(s.blockTime??s.timestamp??0);return Number.isFinite(v)&&v>0?(v<1e12?v*1000:v):0;};
  const duration=86400000;
@@ -340,6 +340,14 @@ function renderChart(){
  document.getElementById("performanceAxis").innerHTML="<span>Start</span><span>Latest</span>";
  metrics.innerHTML='<div class="performance-metric"><span>'+(snapshotPeriod?"Portfolio change":"Profit &amp; Loss")+'</span><strong class="'+(latest?"":"pending")+'">'+esc(pnlLoading?"Indexing…":pnlValue+pnlPercent)+'</strong></div><div class="performance-metric"><span>Transactions</span><strong>'+selected.length.toLocaleString()+'</strong></div><div class="performance-metric"><span>Success rate</span><strong>'+successRate+'%</strong></div>';
  if(pnlLoading){el.innerHTML='<div class="empty-chart"><div><strong>Preparing wallet performance…</strong>'+(snapshotPeriod?"KEXIUM is reconstructing wallet balances and matching historical market prices.":"CoinStats is syncing historical transactions and calculating cash-flow-adjusted performance.")+'</div></div>';return;}
+ if(pnlData?.provider==="Memecoin API"&&pnlData.summary){
+  const s=pnlData.summary,c=pnlData.coverage||{},fmt=v=>(Number(v)>0?"+":"")+money(Number(v)||0);
+  const status=c.complete===true?"Coverage complete":"Partial transaction coverage";
+  metrics.innerHTML='<div class="performance-metric"><span>Total 24H P&amp;L</span><strong>'+esc(fmt(s.totalUsd))+'</strong></div><div class="performance-metric"><span>Realized</span><strong>'+esc(fmt(s.realizedUsd))+'</strong></div><div class="performance-metric"><span>Unrealized</span><strong>'+esc(fmt(s.unrealizedUsd))+'</strong></div>';
+  el.innerHTML='<div class="empty-chart"><div><strong>'+esc(status)+'</strong><div style="display:flex;justify-content:space-around;gap:12px;flex-wrap:wrap;margin:18px 0"><span>'+Number(c.trades||0)+' trades</span><span>'+Number(c.transactionsRead||0)+' transactions read</span><span>'+Number(c.transactionsInWindow||0)+' in 24H</span></div><div style="font-size:12px;opacity:.8">'+esc(pnlData.note||pnlData.message||"Average-cost P&amp;L; fees excluded.")+'</div></div></div>';
+  document.getElementById("performanceAxis").innerHTML="<span>24-hour summary</span><span>"+esc(new Date(pnlData.calculatedAt||Date.now()).toLocaleTimeString())+"</span>";
+  return;
+ }
  if(!points.length){el.innerHTML='<div class="empty-chart"><div><strong>'+(pnlData?.pnlStatus==="collecting"?"Building KEXIUM wallet history":"Wallet P&amp;L unavailable for this period")+'</strong>'+esc(pnlError||pnlData?.message||"No historical points are available for this selected period.")+'</div></div>';return;}
  const chartDate=value=>{const n=Number(value);if(Number.isFinite(n)&&n>0)return new Date(n<1e12?n*1000:n);return new Date(value);};
  const values=points.map(p=>Number(p.profitLoss)).filter(Number.isFinite);
@@ -369,10 +377,10 @@ async function loadPnl(period=performancePeriod,attempt=0,requestId=null){
   if(requestId!==pnlRequestId||period!==performancePeriod||active()?.id!==wallet.id)return;
   if(data.pnlStatus==="syncing"){
    if(attempt<6){pnlLoading=true;pnlError="";renderChart();setTimeout(()=>loadPnl(period,attempt+1,requestId),15000);return;}
-   pnlLoading=false;pnlData=null;pnlError=data.message||"CoinStats has not finished refreshing this wallet. P&L is hidden until fresh data is available.";renderChart();return;
+   pnlLoading=false;pnlData=null;pnlError=data.message||"Wallet P&L provider has not finished refreshing this wallet.";renderChart();return;
   }
   pnlLoading=false;
-  if(!response.ok||!data.ok||["error","unconfigured","stale"].includes(data.pnlStatus)){pnlError=data.error||data.message||"CoinStats could not verify fresh wallet P&L.";pnlData=null;}
+  if(!response.ok||!data.ok||["error","unconfigured","stale"].includes(data.pnlStatus)){pnlError=data.error||data.message||"Wallet P&L provider could not return a result.";pnlData=null;}
   else{pnlData={...data,period};pnlError=data.pnlStatus==="empty"?data.message:"";}
   renderChart();
  }catch(error){if(requestId!==pnlRequestId)return;pnlLoading=false;pnlData=null;pnlError="P&L provider request failed: "+error.message;renderChart();}
