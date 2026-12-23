@@ -578,7 +578,7 @@ async function reconstructSolscan24hPnl(address) {
   const transactions = [];
   for (; pages < 10; pages++) {
     const params = new URLSearchParams({ address, from_time:String(Math.floor(start/1000)),
-      to_time:String(Math.floor(now/1000)), limit:"100", encoding:"jsonParsed" });
+      to_time:String(Math.floor(now/1000)), limit:"40", encoding:"jsonParsed" });
     if (cursor) params.set("cursor", cursor);
     const response = await fetch("https://pro-api.solscan.io/playground/account/transactions/enhanced?" + params.toString(), {
       headers:{ accept:"application/json", token:apiKey }, signal:AbortSignal.timeout(15000)
