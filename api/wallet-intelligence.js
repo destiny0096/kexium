@@ -8,14 +8,19 @@ const TOKEN_PROGRAMS = [
 // Keep slow upstream providers from creating an unbounded burst of outbound
 // requests on the small Render instance.
 const RPC_TIMEOUT_MS = 12000;
-const DETAIL_LIMIT = 30;
+// Keep the first screen fast: the summary endpoint only requests balance + signatures.
+// Enrichment is deliberately bounded and runs after the summary is already visible.
+const DETAIL_LIMIT = 7;
 const DETAIL_CONCURRENCY = 1;
-const DETAIL_BATCH_SIZE = 10;
 const PRICE_CONCURRENCY = 3;
-const CACHE_TTL_MS = 12_000;
+const PRICE_FALLBACK_LIMIT = 50;
+const CACHE_TTL_MS = 60_000;
+const SUMMARY_CACHE_TTL_MS = 10_000;
 const CACHE_MAX_ENTRIES = 100;
 const responseCache = new Map();
 const inFlight = new Map();
+const summaryCache = new Map();
+const summaryInFlight = new Map();
 
 async function mapLimit(items, limit, worker) {
   const results = new Array(items.length);
@@ -95,7 +100,10 @@ async function pricesFor(mints) {
     } catch { /* Metadata is supplementary; keep other quote providers available. */ }
   }
   const missing = unique.filter(mint => !output.has(mint));
-  await mapLimit(missing, PRICE_CONCURRENCY, async mint => {
+  // Do not fan out hundreds/thousands of per-token DexScreener calls for large wallets.
+  // Jupiter is queried in batches above; cap the secondary fallback to a small sample.
+  const fallbackMints = missing.slice(0, PRICE_FALLBACK_LIMIT);
+  await mapLimit(fallbackMints, PRICE_CONCURRENCY, async mint => {
     try {
       const response = await fetch("https://api.dexscreener.com/token-pairs/v1/solana/" + encodeURIComponent(mint), {
         headers: { accept: "application/json" }, signal: AbortSignal.timeout(6000)
@@ -127,6 +135,42 @@ function ownerTokenDeltas(tx, owner) {
   return [...new Set([...pre.keys(), ...post.keys()])].map(mint => ({
     mint, amountDelta: (post.get(mint) || 0) - (pre.get(mint) || 0)
   })).filter(x => Number.isFinite(x.amountDelta) && Math.abs(x.amountDelta) > 0);
+}
+
+async function buildWalletSummary(address) {
+  const [balanceResult, signatureResult] = await Promise.all([
+    rpc("getBalance", [address, { commitment: "confirmed" }])
+      .then(value => ({ status: "ok", value })).catch(error => ({ status: "error", error: errorText(error) })),
+    rpc("getSignaturesForAddress", [address, { limit: 1000, commitment: "confirmed" }])
+      .then(value => ({ status: "ok", value })).catch(error => ({ status: "error", error: errorText(error) }))
+  ]);
+  const signatures = signatureResult.status === "ok" && Array.isArray(signatureResult.value)
+    ? signatureResult.value : [];
+  if (balanceResult.status !== "ok" && signatureResult.status !== "ok") {
+    const error = new Error("Wallet data providers are temporarily unavailable. Please retry.");
+    error.statusCode = 502;
+    error.payload = { error: error.message, sourceStatus: {
+      balance: { ok: false, error: balanceResult.error || null },
+      signatures: { ok: false, error: signatureResult.error || null }
+    }};
+    throw error;
+  }
+  return {
+    ok: true, summaryOnly: true, address, network: "mainnet-beta", readOnly: true,
+    sol: balanceResult.status === "ok" ? Number(balanceResult.value?.value || 0) / 1e9 : null,
+    solPriceUsd: null, signatures, tokenAccountCount: null, positions: [], transactions: [],
+    sourceStatus: {
+      balance: { ok: balanceResult.status === "ok", error: balanceResult.error || null },
+      signatures: { ok: signatureResult.status === "ok", error: signatureResult.error || null },
+      tokenAccounts: { ok: false, pending: true },
+      transactionDetails: { ok: false, pending: true, requested: 0, parsed: 0 },
+      pricing: { ok: false, pending: true }
+    },
+    pricing: { historical: false, pending: true },
+    history: { provider: "Solana JSON-RPC", signaturesLoaded: signatures.length,
+      requested: 0, parsed: 0, detailCoverage: 0, complete: signatures.length < 1000 },
+    generatedAt: new Date().toISOString()
+  };
 }
 
 async function buildWalletResponse(address) {
@@ -180,7 +224,7 @@ async function buildWalletResponse(address) {
   // and retry rate limits with backoff to favour reliable coverage over bursts.
   const detailSignatures = signatures.slice(0, DETAIL_LIMIT);
   const transactions = (await mapLimit(detailSignatures, DETAIL_CONCURRENCY, async signature => {
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const tx = await rpc("getTransaction", [signature.signature, {
           commitment: "confirmed", encoding: "jsonParsed", maxSupportedTransactionVersion: 0
@@ -203,8 +247,8 @@ async function buildWalletResponse(address) {
           feeSol: Number(tx.meta.fee || 0) / 1e9, tokenDeltas };
       } catch (error) {
         const message = errorText(error);
-        if (/429|too many requests|rate limit/i.test(message) && attempt < 2) {
-          await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
+        if (/429|too many requests|rate limit/i.test(message) && attempt < 1) {
+          await new Promise(resolve => setTimeout(resolve, 1200));
           continue;
         }
         console.warn("KEXIUM wallet transaction detail failed:", message);
@@ -291,6 +335,30 @@ export default async function walletIntelligence(req, res) {
     } catch (error) {
       console.warn("KEXIUM older wallet history request failed:", errorText(error));
       return res.status(502).json({ error: errorText(error) });
+    }
+  }
+
+  if (req.query?.summary === "1") {
+    const cachedSummary = summaryCache.get(address);
+    if (cachedSummary && cachedSummary.expiresAt > Date.now()) {
+      return res.status(200).json(cachedSummary.data);
+    }
+    if (summaryInFlight.has(address)) {
+      try { return res.status(200).json(await summaryInFlight.get(address)); }
+      catch (error) {
+        return res.status(error.statusCode || 502).json(error.payload || { error: errorText(error) });
+      }
+    }
+    const pendingSummary = buildWalletSummary(address);
+    summaryInFlight.set(address, pendingSummary);
+    try {
+      const data = await pendingSummary;
+      summaryCache.set(address, { data, expiresAt: Date.now() + SUMMARY_CACHE_TTL_MS });
+      return res.status(200).json(data);
+    } catch (error) {
+      return res.status(error.statusCode || 502).json(error.payload || { error: errorText(error) });
+    } finally {
+      summaryInFlight.delete(address);
     }
   }
 
