@@ -876,6 +876,39 @@ export default async function walletIntelligence(req, res) {
     return res.status(202).json({ ok: true, status: "started" });
   }
 
+  if (req.query?.zerionProbe === "1") {
+    res.setHeader("Cache-Control", "no-store");
+    const probeAddress = String(req.query?.address || "").trim();
+    if (probeAddress !== "F2SuErm4MviWJ2HzKXk2nuzBC6xe883CFWUDCPz6cyWm")
+      return res.status(403).json({ error: "This diagnostic is restricted to the selected test wallet." });
+    const apiKey = process.env.ZERION_API_KEY;
+    if (!apiKey) return res.status(503).json({ ok: false, provider: "Zerion", error: "ZERION_API_KEY is not configured" });
+    const till = Date.now();
+    const since = till - 24 * 60 * 60 * 1000;
+    try {
+      const response = await fetch("https://api.zerion.io/v1/wallets/" + encodeURIComponent(probeAddress) +
+        "/pnl?since=" + since + "&till=" + till + "&currency=usd", {
+        headers: { accept: "application/json", authorization: "Basic " + btoa(apiKey + ":") },
+        signal: AbortSignal.timeout(15000)
+      });
+      const payload = await response.json().catch(() => ({}));
+      const attributes = payload?.data?.attributes || payload?.data || null;
+      return res.status(200).json({
+        ok: response.ok, provider: "Zerion", httpStatus: response.status,
+        wallet: probeAddress, window: "24H", since, till,
+        trackedWalletRequirement: "Zerion PnL endpoint only supports wallets it tracks",
+        responseKeys: Object.keys(payload || {}).slice(0, 20),
+        dataType: Array.isArray(payload?.data) ? "array" : typeof payload?.data,
+        dataKeys: payload?.data && typeof payload.data === "object" ? Object.keys(payload.data).slice(0, 20) : [],
+        attributes,
+        providerError: payload?.errors || payload?.detail || payload?.message || null
+      });
+    } catch (error) {
+      console.warn("KEXIUM Zerion 24H P&L probe failed:", errorText(error));
+      return res.status(502).json({ ok: false, provider: "Zerion", error: errorText(error) });
+    }
+  }
+
   if (req.query?.solscanProbe === "1") {
     res.setHeader("Cache-Control", "no-store");
     const probeAddress = String(req.query?.address || "").trim();
