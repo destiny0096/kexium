@@ -686,6 +686,14 @@ async function coinStatsPnlHandler(address, period, res) {
     try {
       const statusQuery = new URLSearchParams({ address, connectionId: "solana" });
       const status = await coinStatsRequest("/wallet/status?" + statusQuery.toString());
+      if (status.response.status === 429) {
+        try { return res.status(200).json(await reconstructSolscan24hPnl(address)); }
+        catch (error) {
+          console.warn("KEXIUM Solscan fallback after CoinStats limit failed:", errorText(error));
+          return res.status(200).json({ ok:true, pnlStatus:"partial", period, points:[],
+            source:"Solscan fallback", message:"CoinStats rate limit reached and Solscan reconstruction is currently unavailable." });
+        }
+      }
       if (status.response.status === 409) {
         const until = pnlSyncRequested.get(address) || 0;
         if (until <= Date.now()) {
@@ -715,6 +723,14 @@ async function coinStatsPnlHandler(address, period, res) {
       const params = new URLSearchParams({ address, connectionId: "solana", interval: config.interval });
       params.set("range", config.range);
       const history = await coinStatsRequest("/wallet/pl/history?" + params.toString());
+      if (history.response.status === 429) {
+        try { return res.status(200).json(await reconstructSolscan24hPnl(address)); }
+        catch (error) {
+          console.warn("KEXIUM Solscan fallback after CoinStats history limit failed:", errorText(error));
+          return res.status(200).json({ ok:true, pnlStatus:"partial", period, points:[],
+            source:"Solscan fallback", message:"CoinStats rate limit reached and Solscan reconstruction is currently unavailable." });
+        }
+      }
       if (history.response.status === 409) {
         const until = pnlSyncRequested.get(address) || 0;
         if (until <= Date.now()) {
