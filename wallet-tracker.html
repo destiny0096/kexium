@@ -296,8 +296,8 @@ function renderChart(){
  document.getElementById("performancePeriod").textContent=performancePeriod+" VIEW";
  document.getElementById("performanceRangeLabel").textContent=periodLabel;
  const snapshotPeriod=performancePeriod!=="24H";
- document.getElementById("performanceCaption").textContent=snapshotPeriod?"KEXIUM tracked portfolio change · "+periodLabel:"Cash-flow-adjusted wallet P&L · "+periodLabel;
- const footnote=document.getElementById("performanceFootnote");if(footnote)footnote.textContent=snapshotPeriod?"KEXIUM snapshots · Change since first complete snapshot · External deposits and withdrawals are not yet adjusted.":"Cash-flow-adjusted P&L · CoinStats · Not trade-only realized profit.";
+ document.getElementById("performanceCaption").textContent=snapshotPeriod?"KEXIUM reconstructed wallet performance · "+periodLabel:"Cash-flow-adjusted wallet P&L · "+periodLabel;
+ const footnote=document.getElementById("performanceFootnote");if(footnote)footnote.textContent=snapshotPeriod?"On-chain balance reconstruction + GeckoTerminal historical prices · External transfers included; not cash-flow adjusted.":"Cash-flow-adjusted P&L · CoinStats · Not trade-only realized profit.";
  document.querySelectorAll("#performanceTabs button").forEach(b=>b.classList.toggle("active",b.dataset.period===performancePeriod));
  if(!currentData){headline.textContent="—";metrics.innerHTML='<div class="performance-metric"><span>Profit &amp; Loss</span><strong class="pending">Unavailable</strong></div><div class="performance-metric"><span>Transactions</span><strong>—</strong></div><div class="performance-metric"><span>Success rate</span><strong>—</strong></div>';el.innerHTML='<div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its performance.</div></div>';return;}
  const now=Date.now(),all=currentData.signatures||[],timestampOf=s=>{const v=Number(s.blockTime??s.timestamp??0);return Number.isFinite(v)&&v>0?(v<1e12?v*1000:v):0;};
@@ -309,14 +309,14 @@ function renderChart(){
  const pnlValue=latest&&Number.isFinite(Number(latest.profitLoss))?money(Number(latest.profitLoss)):"Unavailable";
  const pnlPercent=latest&&Number.isFinite(Number(latest.profitLossPercent))?" ("+(Number(latest.profitLossPercent)>0?"+":"")+Number(latest.profitLossPercent).toFixed(2)+"%)":"";
  headline.textContent=String(selected.length);
- document.getElementById("performanceCaption").textContent="Cash-flow-adjusted wallet P&L · "+periodLabel;
+ document.getElementById("performanceCaption").textContent=snapshotPeriod?"KEXIUM reconstructed wallet performance · "+periodLabel:"Cash-flow-adjusted wallet P&L · "+periodLabel;
  document.getElementById("performanceAxis").innerHTML="<span>Start</span><span>Latest</span>";
  metrics.innerHTML='<div class="performance-metric"><span>'+(snapshotPeriod?"Portfolio change":"Profit &amp; Loss")+'</span><strong class="'+(latest?"":"pending")+'">'+esc(pnlLoading?"Indexing…":pnlValue+pnlPercent)+'</strong></div><div class="performance-metric"><span>Transactions</span><strong>'+selected.length.toLocaleString()+'</strong></div><div class="performance-metric"><span>Success rate</span><strong>'+successRate+'%</strong></div>';
- if(pnlLoading){el.innerHTML='<div class="empty-chart"><div><strong>Preparing wallet performance…</strong>'+(snapshotPeriod?"KEXIUM is loading saved wallet snapshots.":"CoinStats is syncing historical transactions and calculating cash-flow-adjusted performance.")+'</div></div>';return;}
+ if(pnlLoading){el.innerHTML='<div class="empty-chart"><div><strong>Preparing wallet performance…</strong>'+(snapshotPeriod?"KEXIUM is reconstructing wallet balances and matching historical market prices.":"CoinStats is syncing historical transactions and calculating cash-flow-adjusted performance.")+'</div></div>';return;}
  if(!points.length){el.innerHTML='<div class="empty-chart"><div><strong>'+(pnlData?.pnlStatus==="collecting"?"Building KEXIUM wallet history":"Wallet P&amp;L unavailable for this period")+'</strong>'+esc(pnlError||pnlData?.message||"No historical points are available for this selected period.")+'</div></div>';return;}
  const chartDate=value=>{const n=Number(value);if(Number.isFinite(n)&&n>0)return new Date(n<1e12?n*1000:n);return new Date(value);};
  const values=points.map(p=>Number(p.profitLoss)).filter(Number.isFinite);
- if(!values.length){el.innerHTML='<div class="empty-chart"><div><strong>No chart values returned</strong>CoinStats has not returned usable P&amp;L values for this period.</div></div>';return;}
+ if(!values.length){el.innerHTML='<div class="empty-chart"><div><strong>No chart values returned</strong>Historical pricing has not returned usable P&amp;L values for this period.</div></div>';return;}
  const min=Math.min(0,...values),max=Math.max(0,...values),spread=Math.max(1,max-min),left=42,right=584,top=18,bottom=132;
  const x=i=>left+(right-left)*i/Math.max(1,points.length-1),y=v=>bottom-((v-min)/spread)*(bottom-top);
  const pts=points.map((p,i)=>({...p,value:Number(p.profitLoss),percent:Number(p.profitLossPercent),dateValue:chartDate(p.date),x:x(i),y:y(Number(p.profitLoss))})).filter(p=>Number.isFinite(p.value)&&Number.isFinite(p.dateValue.getTime()));
