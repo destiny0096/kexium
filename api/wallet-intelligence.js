@@ -26,6 +26,7 @@ const summaryInFlight = new Map();
 const pnlCache = new Map();
 const pnlSyncRequested = new Map();
 let snapshotDb = null;
+let snapshotCollectorRunning = false;
 function getSnapshotDb() {
   if (!process.env.WALLET_SNAPSHOT_DATABASE_URL) return null;
   if (!snapshotDb) snapshotDb = neon(process.env.WALLET_SNAPSHOT_DATABASE_URL);
@@ -362,26 +363,36 @@ export default async function walletIntelligence(req, res) {
     if (!expected || supplied !== expected) return res.status(401).json({ error: "Unauthorized" });
     const db = getSnapshotDb();
     if (!db) return res.status(503).json({ error: "Wallet snapshot database is not configured" });
-    try {
-      const wallets = await db`SELECT wallet_address FROM wallet_snapshot_registry
-        ORDER BY last_seen_at ASC LIMIT 10`;
-      const results = [];
-      for (const row of wallets) {
-        try {
-          const data = await buildWalletResponse(row.wallet_address);
-          await persistWalletSnapshot(data);
-          results.push({ address: row.wallet_address, status: "processed" });
-        } catch (error) {
-          results.push({ address: row.wallet_address, status: "error", error: errorText(error) });
+    if (snapshotCollectorRunning) return res.status(202).json({ ok: true, status: "already_running" });
+    snapshotCollectorRunning = true;
+    void (async () => {
+      try {
+        const wallets = await db`SELECT wallet_address FROM wallet_snapshot_registry
+          ORDER BY last_seen_at ASC LIMIT 10`;
+        let processed = 0, failed = 0;
+        for (const row of wallets) {
+          try {
+            const data = await buildWalletResponse(row.wallet_address);
+            await persistWalletSnapshot(data);
+            processed++;
+          } catch (error) {
+            failed++;
+            console.warn("KEXIUM scheduled wallet snapshot failed:", {
+              wallet: row.wallet_address, error: errorText(error)
+            });
+          }
+          await new Promise(resolve => setTimeout(resolve, 1200));
         }
-        await new Promise(resolve => setTimeout(resolve, 1200));
+        console.info("KEXIUM scheduled wallet snapshot batch completed:", {
+          wallets: wallets.length, processed, failed
+        });
+      } catch (error) {
+        console.warn("KEXIUM scheduled wallet snapshot collection failed:", errorText(error));
+      } finally {
+        snapshotCollectorRunning = false;
       }
-      return res.status(200).json({ ok: true, processed: results.length, results,
-        note: "Background wallet snapshots are collected independently of user browsers." });
-    } catch (error) {
-      console.warn("KEXIUM scheduled wallet snapshot collection failed:", errorText(error));
-      return res.status(500).json({ error: "Snapshot collection failed" });
-    }
+    })();
+    return res.status(202).json({ ok: true, status: "started" });
   }
 
   const address = String(req.query?.address || "").trim();
