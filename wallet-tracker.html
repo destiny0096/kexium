@@ -343,10 +343,22 @@ function renderChart(){
  if(pnlData?.provider==="Memecoin API"&&pnlData.summary){
   const s=pnlData.summary,c=pnlData.coverage||{},fmt=v=>(Number(v)>0?"+":"")+money(Number(v)||0);
   const status=c.complete===true?"Coverage complete":"Partial transaction coverage";
-  const total=Number(s.totalUsd)||0,barWidth=Math.max(2,Math.min(46,Math.abs(total)/(Math.abs(total)+100)*46)),positive=total>=0;
-  metrics.innerHTML='<div class="performance-metric"><span>Total 24H P&amp;L</span><strong>'+esc(fmt(s.totalUsd))+'</strong></div><div class="performance-metric"><span>Realized</span><strong>'+esc(fmt(s.realizedUsd))+'</strong></div><div class="performance-metric"><span>Unrealized</span><strong>'+esc(fmt(s.unrealizedUsd))+'</strong></div><div class="performance-metric"><span>Coverage</span><strong>'+esc(status)+'</strong></div>';
-  el.innerHTML='<div style="height:100%;min-height:150px;display:flex;flex-direction:column;justify-content:center;padding:18px 7%;gap:14px"><div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:13px">24H P&amp;L</strong><strong style="font-size:20px;color:'+(positive?'#b98aff':'#ff8b9a')+'">'+esc(fmt(total))+'</strong></div><div style="position:relative;height:18px;border-radius:20px;background:rgba(150,120,180,.12);overflow:hidden"><div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(220,205,240,.6)"></div><div style="position:absolute;top:3px;bottom:3px;width:'+barWidth+'%;'+(positive?'left:50%;':'right:50%;')+'border-radius:12px;background:'+(positive?'linear-gradient(90deg,#8050c8,#c99aff)':'linear-gradient(90deg,#d66b83,#f3a0ae)')+'"></div></div><div style="display:flex;justify-content:space-between;font-size:11px;opacity:.72"><span>Loss</span><span>Break-even</span><span>Profit</span></div><div style="font-size:11px;opacity:.72">Aggregate 24-hour result — this provider does not supply intraday chart points.</div></div>';
-  document.getElementById("performanceAxis").innerHTML="<span>"+Number(c.trades||0)+" trades</span><span>"+Number(c.transactionsRead||0)+" transactions read · "+esc(pnlData.note||"Fees excluded")+"</span>";
+  metrics.innerHTML='<div class="performance-metric"><span>Total 24H P&amp;L</span><strong class="'+(Number(s.totalUsd)>=0?"positive":"negative")+'">'+esc(fmt(s.totalUsd))+'</strong></div><div class="performance-metric"><span>Realized</span><strong>'+esc(fmt(s.realizedUsd))+'</strong></div><div class="performance-metric"><span>Unrealized</span><strong>'+esc(fmt(s.unrealizedUsd))+'</strong></div><div class="performance-metric"><span>Coverage</span><strong>'+esc(status)+'</strong></div>';
+  // The provider returns an aggregate P&L only. Plot actual on-chain transaction
+  // activity here rather than fabricating an intraday P&L curve.
+  const hourly=Array(24).fill(0),start=now-duration;
+  selected.forEach(tx=>{const t=timestampOf(tx);if(t>=start&&t<=now){const hour=Math.min(23,Math.floor((t-start)/3600000));hourly[hour]++;}});
+  const maxCount=Math.max(1,...hourly),left=42,right=584,top=18,bottom=132;
+  const x=i=>left+(right-left)*i/23,y=v=>bottom-(v/maxCount)*(bottom-top);
+  const pts=hourly.map((v,i)=>({x:x(i),y:y(v),v}));
+  const path=pts.map((p,i)=>i?" L "+p.x+" "+p.y:"M "+p.x+" "+p.y).join("");
+  const area=path+" L "+right+" "+bottom+" L "+left+" "+bottom+" Z";
+  const grid=[0,.5,1].map(r=>{const yy=bottom-r*(bottom-top),val=Math.round(maxCount*r);return '<path d="M '+left+' '+yy+' H '+right+'" stroke="#56396f" stroke-opacity=".38" stroke-dasharray="3 6"/><text x="34" y="'+(yy+3)+'" text-anchor="end" fill="#a18eb5" font-size="9">'+val+'</text>';}).join("");
+  const marks=pts.map(p=>'<circle cx="'+p.x+'" cy="'+p.y+'" r="2.5" fill="#ead7ff" stroke="#a56ce9" stroke-width="1.5"/>').join("");
+  el.innerHTML='<svg viewBox="0 0 600 150" role="img" aria-label="Hourly wallet transaction activity over the last 24 hours" preserveAspectRatio="none"><defs><linearGradient id="activityFill" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#b77aff" stop-opacity=".30"/><stop offset="1" stop-color="#7138bd" stop-opacity=".02"/></linearGradient><linearGradient id="activityLine" x1="0" x2="1"><stop stop-color="#8950d7"/><stop offset="1" stop-color="#e0b9ff"/></linearGradient></defs>'+grid+'<path d="'+area+'" fill="url(#activityFill)"/><path d="'+path+'" fill="none" stroke="url(#activityLine)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>'+marks+'</svg>';
+  document.getElementById("performanceAxis").innerHTML="<span>24h ago</span><span>Now · "+selected.length+" transactions</span>";
+  const caption=document.getElementById("performanceCaption");if(caption)caption.textContent="Hourly on-chain transaction activity · Last 24 hours";
+  if(footnote)footnote.textContent="24H P&L: "+fmt(s.totalUsd)+" · "+Number(c.trades||0)+" trades · "+Number(c.transactionsRead||0)+" transactions read · "+(pnlData.note||"Fees excluded");
   return;
  }
  if(!points.length){el.innerHTML='<div class="empty-chart"><div><strong>'+(pnlData?.pnlStatus==="collecting"?"Building KEXIUM wallet history":"Wallet P&amp;L unavailable for this period")+'</strong>'+esc(pnlError||pnlData?.message||"No historical points are available for this selected period.")+'</div></div>';return;}
