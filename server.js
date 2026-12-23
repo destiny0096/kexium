@@ -115,8 +115,8 @@ app.get("/healthz", (_req, res) => res.status(200).json({ ok: true, service: "ke
 // Shrine's free, keyless launch and migration streams provide a live fallback
 // while Helius is halted. One Socket.IO connection is used for both event types.
 function startShrineStreams() {
-  if (!process.env.DATABASE_URL) {
-    console.warn("KEXIUM Shrine stream not started: DATABASE_URL is missing");
+  if (!process.env.DATABASE_URL || process.env.DATABASE_URL === process.env.WALLET_SNAPSHOT_DATABASE_URL) {
+    console.warn("KEXIUM Shrine stream not started: no separate Shrine database is configured");
     return;
   }
   const db = neon(process.env.DATABASE_URL);
