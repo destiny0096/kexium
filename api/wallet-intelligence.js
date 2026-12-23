@@ -768,17 +768,20 @@ export default async function walletIntelligence(req, res) {
         signal: AbortSignal.timeout(12000)
       });
       const payload = await response.json().catch(() => ({}));
-      const rows = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : [];
+      const data = payload?.data;
+      const rows = Array.isArray(payload) ? payload :
+        Array.isArray(data) ? data :
+        Array.isArray(data?.transactions) ? data.transactions :
+        Array.isArray(payload?.transactions) ? payload.transactions : [];
       return res.status(200).json({
         ok: response.ok, provider: "Solscan", httpStatus: response.status,
-        wallet: probeAddress, window: "24H", returnedTransactions: rows.length,
-        hasCursor: !!(payload?.cursor || payload?.next || payload?.pagination?.cursor),
-        sample: rows.slice(0, 3).map(row => ({
-          signature: row?.txHash || row?.signature || row?.tx_hash || null,
-          blockTime: row?.blockTime || row?.block_time || null,
-          status: row?.status ?? row?.err ?? null,
-          fee: row?.fee ?? null
-        })),
+        wallet: probeAddress, window: "24H", providerSuccess: payload?.success ?? null,
+        topLevelKeys: Object.keys(payload || {}).slice(0, 12),
+        dataType: Array.isArray(data) ? "array" : data === null ? "null" : typeof data,
+        dataKeys: data && !Array.isArray(data) && typeof data === "object" ? Object.keys(data).slice(0, 12) : [],
+        returnedTransactions: rows.length,
+        hasCursor: !!(payload?.cursor || payload?.next || payload?.pagination?.cursor || data?.cursor),
+        providerErrors: payload?.errors || null,
         providerMessage: response.ok ? null : (payload?.message || payload?.error || "Solscan rejected the request")
       });
     } catch (error) {
