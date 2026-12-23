@@ -876,6 +876,43 @@ export default async function walletIntelligence(req, res) {
     return res.status(202).json({ ok: true, status: "started" });
   }
 
+  if (req.query?.memecoinProbe === "1") {
+    res.setHeader("Cache-Control", "no-store");
+    const probeAddress = String(req.query?.address || "").trim();
+    if (probeAddress !== "F2SuErm4MviWJ2HzKXk2nuzBC6xe883CFWUDCPz6cyWm")
+      return res.status(403).json({ error: "This diagnostic is restricted to the selected test wallet." });
+    const apiKey = process.env.MEMECOIN_API_KEY;
+    if (!apiKey) return res.status(503).json({ ok: false, provider: "Memecoin API", error: "MEMECOIN_API_KEY is not configured" });
+    try {
+      const response = await fetch("https://api.crypto2api.com/v1/crypto/wallet/" +
+        encodeURIComponent(probeAddress) + "/pnl?chain=solana&days=1", {
+        headers: { accept: "application/json", authorization: "Bearer " + apiKey },
+        signal: AbortSignal.timeout(20000)
+      });
+      const payload = await response.json().catch(() => ({}));
+      const data = payload?.data || null;
+      return res.status(200).json({
+        ok: response.ok, provider: "Memecoin API", httpStatus: response.status,
+        wallet: probeAddress, window: "24H", days: 1,
+        realized_usd: data?.realized_usd ?? null,
+        unrealized_usd: data?.unrealized_usd ?? null,
+        total_usd: data?.total_usd ?? null,
+        transactions_read: data?.coverage?.transactions_read ?? null,
+        transactions_in_window: data?.coverage?.transactions_in_window ?? null,
+        trades: data?.coverage?.trades ?? null,
+        coverageComplete: data?.coverage?.complete ?? null,
+        oldest_read_at: data?.coverage?.oldest_read_at ?? null,
+        method: data?.method ?? null, note: data?.note ?? null,
+        cost_usd: payload?.cost_usd ?? null, balance_usd: payload?.balance_usd ?? null,
+        cached: payload?.cached ?? null, request_id: payload?.request_id ?? null,
+        providerError: payload?.error || payload?.message || null
+      });
+    } catch (error) {
+      console.warn("KEXIUM Memecoin API 24H P&L probe failed:", errorText(error));
+      return res.status(502).json({ ok: false, provider: "Memecoin API", error: errorText(error) });
+    }
+  }
+
   if (req.query?.zerionProbe === "1") {
     res.setHeader("Cache-Control", "no-store");
     const probeAddress = String(req.query?.address || "").trim();
