@@ -13,7 +13,7 @@ const RPC_TIMEOUT_MS = 12000;
 // Rotate across public Solana RPC endpoints when one provider rate-limits.
 const RPC_ENDPOINTS = [...new Set([
   "https://solana-rpc.publicnode.com",
-  "https://api.mainnet-beta.solana.com",
+  "https://api.mainnet.solana.com",
   ...(process.env.SOLANA_RPC_URLS || "").split(",").map(value => value.trim()).filter(Boolean),
   process.env.SOLANA_RPC_URL
 ].filter(Boolean))];
@@ -72,26 +72,28 @@ async function mapLimit(items, limit, worker) {
 
 async function rpc(method, params) {
   let lastError = null;
+  const attempts = [];
   const now = Date.now();
   const ordered = [...RPC_ENDPOINTS].sort((a, b) =>
     (rpcCooldownUntil.get(a) || 0) - (rpcCooldownUntil.get(b) || 0));
   for (const endpoint of ordered) {
-    if ((rpcCooldownUntil.get(endpoint) || 0) > now) continue;
+    const host = (() => { try { return new URL(endpoint).host; } catch { return "configured-rpc"; } })();
+    const cooldownUntil = rpcCooldownUntil.get(endpoint) || 0;
+    if (cooldownUntil > Date.now()) {
+      attempts.push({ host, outcome: "cooldown", waitMs: cooldownUntil - Date.now() });
+      continue;
+    }
+    const startedAt = Date.now();
     try {
       const response = await fetch(endpoint, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
         signal: AbortSignal.timeout(RPC_TIMEOUT_MS)
       });
-      if (response.status === 429 || response.status >= 500) {
-        lastError = new Error("Solana RPC HTTP " + response.status);
-        rpcCooldownUntil.set(endpoint, Date.now() + (response.status === 429 ? 30000 : 8000));
-        continue;
-      }
+      const elapsedMs = Date.now() - startedAt;
       if (!response.ok) {
         lastError = new Error("Solana RPC HTTP " + response.status);
-        // Some providers reject heavier methods while still serving balances/history.
-        // Cool down this endpoint and try the next provider instead of failing the wallet.
+        attempts.push({ host, outcome: "http_error", status: response.status, elapsedMs });
         rpcCooldownUntil.set(endpoint, Date.now() + (response.status === 429 ? 30000 : 8000));
         continue;
       }
@@ -99,6 +101,8 @@ async function rpc(method, params) {
       if (payload.error) {
         lastError = new Error(payload.error.message || "Solana RPC error");
         const rateLimited = /429|rate.?limit|too many requests/i.test(errorText(lastError));
+        attempts.push({ host, outcome: "rpc_error", code: payload.error.code ?? null,
+          message: errorText(lastError), elapsedMs });
         rpcCooldownUntil.set(endpoint, Date.now() + (rateLimited ? 30000 : 8000));
         continue;
       }
@@ -107,10 +111,12 @@ async function rpc(method, params) {
     } catch (error) {
       lastError = error;
       const rateLimited = /429|rate.?limit|too many requests/i.test(errorText(error));
+      attempts.push({ host, outcome: "request_error", error: errorText(error), elapsedMs: Date.now() - startedAt });
       rpcCooldownUntil.set(endpoint, Date.now() + (rateLimited ? 30000 : 8000));
       continue;
     }
   }
+  console.warn("KEXIUM Solana RPC providers exhausted:", JSON.stringify({ method, attempts }));
   throw lastError || new Error("All configured Solana RPC providers are temporarily unavailable.");
 }
 function errorText(reason) {
