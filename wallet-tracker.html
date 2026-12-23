@@ -204,7 +204,7 @@ h1{color:#fff;text-shadow:0 0 26px rgba(180,125,255,.18)}
  </div>
 </section>
 <section class="performance-layout">
- <div class="card panel performance-panel"><div class="panel-head"><div><h2>Wallet Activity</h2><p>See how often this wallet transacts</p></div><span class="pill" id="performancePeriod">24H VIEW</span></div><div class="performance-summary"><div><div class="performance-value" id="performanceHeadline">—</div><div class="performance-caption" id="performanceCaption">Verified transactions</div></div><div class="performance-period" id="performanceRangeLabel">Last 24 hours</div></div><div class="chart-wrap performance-chart" id="performanceChart"><div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its recent activity.</div></div></div><div class="performance-axis" id="performanceAxis"><span>24 hours ago</span><span>Now</span></div><div class="history-pager"><button class="btn secondary" id="loadOlderHistory" type="button">Load more activity</button><span class="small-muted" id="historyPagerStatus">Latest 1,000 records</span></div><div class="performance-metrics" id="performanceMetrics"><div class="performance-metric"><span>Profit &amp; Loss</span><strong>Unavailable</strong></div><div class="performance-metric"><span>Successful</span><strong>—</strong></div><div class="performance-metric"><span>Failed</span><strong>—</strong></div><div class="performance-metric"><span>Net SOL flow</span><strong>—</strong></div><div class="performance-metric"><span>Active days</span><strong>—</strong></div></div><div class="chart-legend"><span><i class="dot"></i>Wallet P&amp;L</span><span id="performanceFootnote" class="performance-footnote" id="performanceFootnote">Cash-flow-adjusted P&amp;L · CoinStats · Not trade-only realized profit.</span></div></div>
+ <div class="card panel performance-panel"><div class="panel-head"><div><h2>Wallet P&amp;L</h2><p>See this wallet’s profit or loss over the last 24 hours</p></div><span class="pill" id="performancePeriod">24H VIEW</span></div><div class="performance-summary"><div><div class="performance-value" id="performanceHeadline">—</div><div class="performance-caption" id="performanceCaption">24-hour net P&amp;L</div></div><div class="performance-period" id="performanceRangeLabel">Last 24 hours</div></div><div class="chart-wrap performance-chart" id="performanceChart"><div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its recent activity.</div></div></div><div class="performance-axis" id="performanceAxis"><span>24 hours ago</span><span>Now</span></div><div class="history-pager"><button class="btn secondary" id="loadOlderHistory" type="button">Load more activity</button><span class="small-muted" id="historyPagerStatus">Latest 1,000 records</span></div><div class="performance-metrics" id="performanceMetrics"><div class="performance-metric"><span>Profit &amp; Loss</span><strong>Unavailable</strong></div><div class="performance-metric"><span>Successful</span><strong>—</strong></div><div class="performance-metric"><span>Failed</span><strong>—</strong></div><div class="performance-metric"><span>Net SOL flow</span><strong>—</strong></div><div class="performance-metric"><span>Active days</span><strong>—</strong></div></div><div class="chart-legend"><span><i class="dot"></i>Wallet P&amp;L</span><span id="performanceFootnote" class="performance-footnote" id="performanceFootnote">Cash-flow-adjusted P&amp;L · CoinStats · Not trade-only realized profit.</span></div></div>
  
 </section>
 <section class="card panel" style="margin-bottom:13px"><div class="panel-head"><div><h2>Your Tracked Wallets</h2></div><span class="pill" id="walletCount">0 WALLETS</span></div><div class="wallet-toolbar"><div class="searchbox"><span>⌕</span><input id="walletSearch" placeholder="Search by name, address or label"></div><button class="btn secondary" id="refreshAll">↻ Refresh</button></div><div id="walletList" class="wallet-list"><div class="empty-chart" style="height:105px">No wallets tracked yet. Add a public Solana address to begin.</div></div></section>
@@ -344,21 +344,22 @@ function renderChart(){
   const s=pnlData.summary,c=pnlData.coverage||{},fmt=v=>(Number(v)>0?"+":"")+money(Number(v)||0);
   const status=c.complete===true?"Coverage complete":"Partial transaction coverage";
   metrics.innerHTML='<div class="performance-metric"><span>Total 24H P&amp;L</span><strong class="'+(Number(s.totalUsd)>=0?"positive":"negative")+'">'+esc(fmt(s.totalUsd))+'</strong></div><div class="performance-metric"><span>Realized</span><strong>'+esc(fmt(s.realizedUsd))+'</strong></div><div class="performance-metric"><span>Unrealized</span><strong>'+esc(fmt(s.unrealizedUsd))+'</strong></div><div class="performance-metric"><span>Coverage</span><strong>'+esc(status)+'</strong></div>';
-  // The provider returns an aggregate P&L only. Plot actual on-chain transaction
-  // activity here rather than fabricating an intraday P&L curve.
-  const hourly=Array(24).fill(0),start=now-duration;
-  selected.forEach(tx=>{const t=timestampOf(tx);if(t>=start&&t<=now){const hour=Math.min(23,Math.floor((t-start)/3600000));hourly[hour]++;}});
-  const maxCount=Math.max(1,...hourly),left=42,right=584,top=18,bottom=132;
-  const x=i=>left+(right-left)*i/23,y=v=>bottom-(v/maxCount)*(bottom-top);
-  const pts=hourly.map((v,i)=>({x:x(i),y:y(v),v}));
-  const path=pts.map((p,i)=>i?" L "+p.x+" "+p.y:"M "+p.x+" "+p.y).join("");
-  const area=path+" L "+right+" "+bottom+" L "+left+" "+bottom+" Z";
-  const grid=[0,.5,1].map(r=>{const yy=bottom-r*(bottom-top),val=Math.round(maxCount*r);return '<path d="M '+left+' '+yy+' H '+right+'" stroke="#56396f" stroke-opacity=".38" stroke-dasharray="3 6"/><text x="34" y="'+(yy+3)+'" text-anchor="end" fill="#a18eb5" font-size="9">'+val+'</text>';}).join("");
-  const marks=pts.map(p=>'<circle cx="'+p.x+'" cy="'+p.y+'" r="2.5" fill="#ead7ff" stroke="#a56ce9" stroke-width="1.5"/>').join("");
-  el.innerHTML='<svg viewBox="0 0 600 150" role="img" aria-label="Hourly wallet transaction activity over the last 24 hours" preserveAspectRatio="none"><defs><linearGradient id="activityFill" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#b77aff" stop-opacity=".30"/><stop offset="1" stop-color="#7138bd" stop-opacity=".02"/></linearGradient><linearGradient id="activityLine" x1="0" x2="1"><stop stop-color="#8950d7"/><stop offset="1" stop-color="#e0b9ff"/></linearGradient></defs>'+grid+'<path d="'+area+'" fill="url(#activityFill)"/><path d="'+path+'" fill="none" stroke="url(#activityLine)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>'+marks+'</svg>';
-  document.getElementById("performanceAxis").innerHTML="<span>24h ago</span><span>Now · "+selected.length+" transactions</span>";
-  const caption=document.getElementById("performanceCaption");if(caption)caption.textContent="Hourly on-chain transaction activity · Last 24 hours";
-  if(footnote)footnote.textContent="24H P&L: "+fmt(s.totalUsd)+" · "+Number(c.trades||0)+" trades · "+Number(c.transactionsRead||0)+" transactions read · "+(pnlData.note||"Fees excluded");
+  // Memecoin API supplies a verified aggregate 24H result, not intraday samples.
+  // Draw the actual period change from the zero baseline to that verified endpoint;
+  // do not invent intermediate hourly P&L values.
+  const total=Number(s.totalUsd)||0,abs=Math.max(1,Math.abs(total)),left=48,right=584,top=18,bottom=132;
+  const y0=(top+bottom)/2,range=(bottom-top)/2;
+  const yEnd=total>=0?y0-(Math.abs(total)/abs)*range:y0+(Math.abs(total)/abs)*range;
+  const path="M "+left+" "+y0+" L "+right+" "+yEnd;
+  const area=path+" L "+right+" "+y0+" L "+left+" "+y0+" Z";
+  const positive=total>=0,stroke=positive?"#62dfad":"#ff829b";
+  const grid='<path d="M '+left+' '+y0+' H '+right+'" stroke="#8e78a5" stroke-opacity=".75" stroke-dasharray="4 5"/><path d="M '+left+' '+top+' H '+right+'" stroke="#56396f" stroke-opacity=".32" stroke-dasharray="3 6"/><path d="M '+left+' '+bottom+' H '+right+'" stroke="#56396f" stroke-opacity=".32" stroke-dasharray="3 6"/><text x="40" y="'+(y0+3)+'" text-anchor="end" fill="#a18eb5" font-size="9">$0</text><text x="40" y="'+(positive?top:bottom)+'" text-anchor="end" fill="#a18eb5" font-size="9">'+esc(fmt(total))+'</text>';
+  el.innerHTML='<svg viewBox="0 0 600 150" role="img" aria-label="24-hour net wallet profit and loss, '+esc(fmt(total))+'" preserveAspectRatio="none"><defs><linearGradient id="pnlFill" x1="0" x2="0" y1="0" y2="1"><stop stop-color="'+stroke+'" stop-opacity=".30"/><stop offset="1" stop-color="'+stroke+'" stop-opacity=".025"/></linearGradient></defs>'+grid+'<path d="'+area+'" fill="url(#pnlFill)"/><path d="'+path+'" fill="none" stroke="'+stroke+'" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="'+right+'" cy="'+yEnd+'" r="8" fill="'+stroke+'" opacity=".16"/><circle cx="'+right+'" cy="'+yEnd+'" r="4" fill="'+stroke+'" stroke="#f7eaff" stroke-width="1.5"/></svg>';
+  headline.textContent=fmt(total);
+  headline.style.color=positive?"#62dfad":"#ff829b";
+  const caption=document.getElementById("performanceCaption");if(caption)caption.textContent="Verified net P&L · 24-hour aggregate";
+  document.getElementById("performanceAxis").innerHTML="<span>24h ago · $0 baseline</span><span>Now · "+esc(fmt(total))+"</span>";
+  if(footnote)footnote.textContent="Aggregate 24H P&L · "+Number(c.trades||0)+" trades · "+Number(c.transactionsRead||0)+" transactions read · Intraday samples not supplied by provider · "+(pnlData.note||"Fees excluded");
   return;
  }
  if(!points.length){el.innerHTML='<div class="empty-chart"><div><strong>'+(pnlData?.pnlStatus==="collecting"?"Building KEXIUM wallet history":"Wallet P&amp;L unavailable for this period")+'</strong>'+esc(pnlError||pnlData?.message||"No historical points are available for this selected period.")+'</div></div>';return;}
@@ -500,3 +501,13 @@ document.getElementById("groupList").onclick=e=>{const b=e.target.closest("[data
 renderAll();if(active())loadWallet(active().id);else renderChart();
 </script>
 </body></html>
+
+<style>
+/* Mobile scrolling: keep the document as the vertical scroll container. */
+html{height:auto!important;min-height:100%;overflow-x:hidden!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch}
+body{height:auto!important;min-height:100%;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior-y:auto;touch-action:pan-y}
+.app{min-height:100dvh;height:auto!important;overflow:visible!important}
+.main,.content,.performance-layout{min-height:0;overflow:visible!important}
+.content{padding-bottom:calc(110px + env(safe-area-inset-bottom))!important}
+@media(max-width:700px){.topbar{position:sticky;top:0}.performance-panel{overflow:visible}.performance-chart{touch-action:pan-y}}
+</style>
