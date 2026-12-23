@@ -10,6 +10,14 @@ const TOKEN_PROGRAMS = [
 // Keep slow upstream providers from creating an unbounded burst of outbound
 // requests on the small Render instance.
 const RPC_TIMEOUT_MS = 12000;
+// Rotate across public Solana RPC endpoints when one provider rate-limits.
+const RPC_ENDPOINTS = [...new Set([
+  "https://solana-rpc.publicnode.com",
+  "https://api.mainnet-beta.solana.com",
+  ...(process.env.SOLANA_RPC_URLS || "").split(",").map(value => value.trim()).filter(Boolean),
+  process.env.SOLANA_RPC_URL
+].filter(Boolean))];
+const rpcCooldownUntil = new Map();
 // Keep the first screen fast: the summary endpoint only requests balance + signatures.
 // Enrichment is deliberately bounded and runs after the summary is already visible.
 const DETAIL_LIMIT = 7;
