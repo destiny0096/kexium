@@ -310,7 +310,7 @@ async function buildWalletResponse(address) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const tx = await rpc("getTransaction", [signature.signature, {
-          commitment: "confirmed", encoding: "jsonParsed", maxSupportedTransactionVersion: 0
+          commitment: "confirmed", encoding: "jsonParsed", maxSupportedTransactionVersion: 1
         }]);
         if (!tx?.meta) return null;
         const keys = tx.transaction?.message?.accountKeys || [];
@@ -454,7 +454,7 @@ async function reconstructHistoricalWalletPnl(address, period) {
   await mapLimit(inRange, 6, async row => {
     try {
       const tx = await rpc("getTransaction", [row.signature, {
-        commitment:"confirmed", encoding:"jsonParsed", maxSupportedTransactionVersion:0
+        commitment:"confirmed", encoding:"jsonParsed", maxSupportedTransactionVersion: 1
       }]);
       if (!tx?.meta || tx.meta.err) return;
       const tokenDeltas = ownerTokenDeltas(tx, address);
