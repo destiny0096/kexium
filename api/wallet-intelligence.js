@@ -615,6 +615,8 @@ async function coinStatsPnlHandler(address, period, res) {
             pnlSyncRequested.set(address, Date.now() + 15 * 60 * 1000);
             pnlSyncPendingUntil.set(address, Date.now() + 45000);
           }
+        } else {
+          pnlSyncPendingUntil.set(address, Math.min(until, Date.now() + 45000));
         }
         return res.status(200).json({ ok: true, pnlStatus: "syncing", period, message: "CoinStats is indexing this wallet's transaction history." });
       }
