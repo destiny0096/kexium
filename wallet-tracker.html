@@ -174,6 +174,15 @@ h1{color:#fff;text-shadow:0 0 26px rgba(180,125,255,.18)}
 
 .detail-load-btn{display:inline-flex;align-items:center;border:1px solid #76509a;border-radius:7px;background:#241532;color:#d8b8ff;padding:4px 8px;font:inherit;font-size:11px;cursor:pointer}.detail-load-btn:disabled{opacity:.65;cursor:wait}.detail-error{color:#ffb4a8!important}
 </style>
+<style>
+/* Mobile scrolling: keep the document as the vertical scroll container. */
+html{height:auto!important;min-height:100%;overflow-x:hidden!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch}
+body{height:auto!important;min-height:100%;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior-y:auto;touch-action:pan-y}
+.app{min-height:100dvh;height:auto!important;overflow:visible!important}
+.main,.content,.performance-layout{min-height:0;overflow:visible!important}
+.content{padding-bottom:calc(110px + env(safe-area-inset-bottom))!important}
+@media(max-width:700px){.topbar{position:sticky;top:0}.performance-panel{overflow:visible}.performance-chart{touch-action:pan-y}}
+</style>
 </head>
 <body>
 <div class="app">
@@ -501,13 +510,3 @@ document.getElementById("groupList").onclick=e=>{const b=e.target.closest("[data
 renderAll();if(active())loadWallet(active().id);else renderChart();
 </script>
 </body></html>
-
-<style>
-/* Mobile scrolling: keep the document as the vertical scroll container. */
-html{height:auto!important;min-height:100%;overflow-x:hidden!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch}
-body{height:auto!important;min-height:100%;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior-y:auto;touch-action:pan-y}
-.app{min-height:100dvh;height:auto!important;overflow:visible!important}
-.main,.content,.performance-layout{min-height:0;overflow:visible!important}
-.content{padding-bottom:calc(110px + env(safe-area-inset-bottom))!important}
-@media(max-width:700px){.topbar{position:sticky;top:0}.performance-panel{overflow:visible}.performance-chart{touch-action:pan-y}}
-</style>
