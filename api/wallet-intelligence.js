@@ -409,6 +409,7 @@ async function reconstructHistoricalWalletPnl(address, period) {
       parsed++;
     } catch { /* Keep the result explicitly partial when an RPC detail is missing. */ }
   });
+  events.sort((a,b) => a.time - b.time);
   const startHoldings = new Map(currentHoldings);
   for (const [mint, delta] of deltasByMint)
     startHoldings.set(mint, Math.max(0, (startHoldings.get(mint) || 0) - delta));
@@ -530,8 +531,6 @@ async function coinStatsPnlHandler(address, period, res) {
       return res.status(502).json({ ok: false, pnlStatus: "error", error: errorText(error) });
     }
   }
-
-}
 
 async function persistWalletSnapshot(data) {
   const db = getSnapshotDb();
