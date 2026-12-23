@@ -27,8 +27,8 @@ const pnlCache = new Map();
 const pnlSyncRequested = new Map();
 let snapshotDb = null;
 function getSnapshotDb() {
-  if (!process.env.DATABASE_URL) return null;
-  if (!snapshotDb) snapshotDb = neon(process.env.DATABASE_URL);
+  if (!process.env.WALLET_SNAPSHOT_DATABASE_URL) return null;
+  if (!snapshotDb) snapshotDb = neon(process.env.WALLET_SNAPSHOT_DATABASE_URL);
   return snapshotDb;
 }
 async function coinStatsRequest(path, options = {}) {
@@ -367,7 +367,7 @@ export default async function walletIntelligence(req, res) {
     // for these Solana wallets, while the 24h preset populated correctly.
     const config = { "24H": { range: "24h", interval: "hourly" }, "7D": { range: "1w", interval: "daily" }, "30D": { range: "1m", interval: "daily" } }[period];
     if (!config) return res.status(400).json({ error: "Unsupported P&L period" });
-    if (period !== "24H" && process.env.DATABASE_URL) {
+    if (period !== "24H" && process.env.WALLET_SNAPSHOT_DATABASE_URL) {
       try {
         const db = getSnapshotDb();
         const days = period === "7D" ? 7 : 30;
