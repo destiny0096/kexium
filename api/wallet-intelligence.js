@@ -84,30 +84,27 @@ async function rpc(method, params) {
         rpcCooldownUntil.set(endpoint, Date.now() + (response.status === 429 ? 30000 : 8000));
         continue;
       }
-      if (!response.ok) throw new Error("Solana RPC HTTP " + response.status);
+      if (!response.ok) {
+        lastError = new Error("Solana RPC HTTP " + response.status);
+        // Some providers reject heavier methods while still serving balances/history.
+        // Cool down this endpoint and try the next provider instead of failing the wallet.
+        rpcCooldownUntil.set(endpoint, Date.now() + (response.status === 429 ? 30000 : 8000));
+        continue;
+      }
       const payload = await response.json();
       if (payload.error) {
-        const message = payload.error.message || "Solana RPC error";
-        if (/429|rate.?limit|too many requests/i.test(message)) {
-          lastError = new Error(message);
-          rpcCooldownUntil.set(endpoint, Date.now() + 30000);
-          continue;
-        }
-        throw new Error(message);
+        lastError = new Error(payload.error.message || "Solana RPC error");
+        const rateLimited = /429|rate.?limit|too many requests/i.test(errorText(lastError));
+        rpcCooldownUntil.set(endpoint, Date.now() + (rateLimited ? 30000 : 8000));
+        continue;
       }
       rpcCooldownUntil.delete(endpoint);
       return payload.result;
     } catch (error) {
       lastError = error;
-      if (/429|rate.?limit|too many requests/i.test(errorText(error))) {
-        rpcCooldownUntil.set(endpoint, Date.now() + 30000);
-        continue;
-      }
-      if (/timeout|fetch failed|network|socket|HTTP 5\d\d/i.test(errorText(error))) {
-        rpcCooldownUntil.set(endpoint, Date.now() + 8000);
-        continue;
-      }
-      throw error;
+      const rateLimited = /429|rate.?limit|too many requests/i.test(errorText(error));
+      rpcCooldownUntil.set(endpoint, Date.now() + (rateLimited ? 30000 : 8000));
+      continue;
     }
   }
   throw lastError || new Error("All configured Solana RPC providers are temporarily unavailable.");
