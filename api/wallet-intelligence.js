@@ -717,7 +717,7 @@ async function memecoinPnlHandler(address, res) {
         ? "24-hour trading P&L from Memecoin API. Average-cost calculation; fees are excluded."
         : (data.note || "Memecoin API returned partial transaction coverage. Treat this P&L as an estimate.")
     };
-    memecoinPnlCache.set(address,{data:result,expiresAt:Date.now()+60000});
+    memecoinPnlCache.set(address,{data:result,expiresAt:Date.now()+5000});
     return res.status(200).json(result);
   } catch (error) {
     console.warn("KEXIUM Memecoin API 24H P&L failed:",errorText(error));
