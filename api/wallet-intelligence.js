@@ -754,11 +754,10 @@ export default async function walletIntelligence(req, res) {
 
   if (req.query?.solscanProbe === "1") {
     res.setHeader("Cache-Control", "no-store");
-    const expected = process.env.WALLET_SNAPSHOT_CRON_TOKEN;
-    const supplied = String(req.headers?.authorization || "").replace(/^Bearer\\s+/i, "");
-    if (!expected || supplied !== expected) return res.status(401).json({ error: "Unauthorized" });
     const probeAddress = String(req.query?.address || "").trim();
-    if (!BASE58.test(probeAddress)) return res.status(400).json({ error: "A valid Solana public address is required" });
+    // Public, read-only test is restricted to the explicitly selected public test wallet.
+    if (probeAddress !== "F2SuErm4MviWJ2HzKXk2nuzBC6xe883CFWUDCPz6cyWm")
+      return res.status(403).json({ error: "This diagnostic is restricted to the selected test wallet." });
     const apiKey = process.env.SOLSCAN_API_KEY;
     if (!apiKey) return res.status(503).json({ ok: false, error: "Solscan API key is not configured" });
     const now = Math.floor(Date.now() / 1000);
