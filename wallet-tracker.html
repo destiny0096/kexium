@@ -171,6 +171,8 @@ h1{color:#fff;text-shadow:0 0 26px rgba(180,125,255,.18)}
 .advanced-tools[open]>summary:after{content:"−"}
 .advanced-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
 @media(max-width:700px){.advanced-grid{grid-template-columns:1fr}}
+
+.detail-load-btn{display:inline-flex;align-items:center;border:1px solid #76509a;border-radius:7px;background:#241532;color:#d8b8ff;padding:4px 8px;font:inherit;font-size:11px;cursor:pointer}.detail-load-btn:disabled{opacity:.65;cursor:wait}.detail-error{color:#ffb4a8!important}
 </style>
 </head>
 <body>
@@ -246,6 +248,7 @@ function renderAlerts(){const w=active();const n=w?(w.alerts||[]).length:0;docum
 function renderNotes(){const w=active();document.getElementById("notesPanel").innerHTML=w?'<b>'+esc(w.name)+'</b><p>'+esc(w.notes||"No notes yet.")+'</p><div class="group-chips">'+(w.labels||[]).map(l=>'<span class="chip">'+esc(l)+'</span>').join("")+'</div>':'Select a wallet to add private notes and labels.'}
 function renderCompare(){document.getElementById("comparePanel").textContent=state.wallets.length>=2?"Ready to compare "+state.wallets.length+" tracked wallets using available activity and DNA metrics.":"Add another wallet to compare."}
 function renderDna(){const box=document.getElementById("dnaContent");if(!currentData){box.innerHTML='<div class="empty-chart" style="height:145px"></div>';return}const n=currentData.signatures.length;if(currentData.sourceStatus?.signatures?.ok===false){box.innerHTML='<div class="empty-chart" style="height:145px"><strong>Transaction history unavailable</strong>'+esc(currentData.sourceStatus.signatures.error||"Solana RPC did not return signatures.")+'</div>';return}const success=currentData.signatures.filter(s=>s.err==null).length;const score=n?Math.round(success/n*100):0;const trait1=Math.min(100,Math.round(n/25*100));const trait2=n?Math.round(success/n*100):0;const type=n>=18?"Active Operator":n>=7?"Regular Trader":"Low-Frequency Wallet";box.innerHTML='<div class="dna-score"><div class="dna-ring"><strong>'+score+'</strong></div><div class="dna-copy"><strong>'+type+'</strong><small>Success rate from latest '+n.toLocaleString()+' loaded signatures · sample only</small></div></div><div class="traits"><div class="trait"><span>Activity level</span><div class="bar"><i style="width:'+trait1+'%"></i></div><b>'+trait1+'%</b></div><div class="trait"><span>Sample success</span><div class="bar"><i style="width:'+trait2+'%"></i></div><b>'+trait2+'%</b></div></div>'}
+let transactionDetailLoading=new Set(),transactionDetailErrors=new Map();
 function renderActivity(){
  const rows=document.getElementById("activityRows"),toggle=document.getElementById("activityViewToggle");
  if(!currentData){rows.innerHTML='<tr><td colspan="4" style="color:#8d849e;text-align:center;padding:25px"></td></tr>';toggle.classList.add("hidden");return}
@@ -258,20 +261,39 @@ function renderActivity(){
    const tx=parsedBySignature.get(s.signature),deltas=(tx?.tokenDeltas||[]).filter(d=>Number(d.amountDelta)!==0);
    const incoming=deltas.filter(d=>d.amountDelta>0),outgoing=deltas.filter(d=>d.amountDelta<0);
    let summary="On-chain transaction";
-   if(deltas.length>1&&incoming.length&&outgoing.length){
-     summary="Swap";
-   }else if(incoming.length){summary="Received "+tokenName(incoming[0].mint)}
-   else if(outgoing.length){summary="Sent "+tokenName(outgoing[0].mint)}
+   if(deltas.length>1&&incoming.length&&outgoing.length)summary="Swap";
+   else if(incoming.length)summary="Received "+tokenName(incoming[0].mint);
+   else if(outgoing.length)summary="Sent "+tokenName(outgoing[0].mint);
    const involved=[...new Map(deltas.map(d=>[d.mint,d])).values()];
    const txUrl='https://solscan.io/tx/'+encodeURIComponent(s.signature);
-   const tokenLinks=involved.length?involved.slice(0,3).map(d=>'<a class="token-link" target="_blank" rel="noopener noreferrer" href="https://solscan.io/token/'+encodeURIComponent(d.mint)+'" title="View '+esc(tokenName(d.mint))+' on Solscan">'+esc(tokenName(d.mint))+'</a>').join(' · '):(currentData.summaryOnly?'<span>Loading token details…</span>':'<a class="token-link" target="_blank" rel="noopener noreferrer" href="'+txUrl+'" title="View transaction on Solscan">Token details unavailable · View transaction</a>');
+   const loading=transactionDetailLoading.has(s.signature),detailError=transactionDetailErrors.get(s.signature);
+   const loadAction=currentData.summaryOnly?'<span>Loading transaction details…</span>':
+     '<button type="button" class="detail-load-btn" data-load-transaction="'+s.signature+'" '+(loading?'disabled':'')+'>'+(loading?'Loading…':detailError?'Retry details':'Load details')+'</button>';
+   const tokenLinks=involved.length?involved.slice(0,3).map(d=>'<a class="token-link" target="_blank" rel="noopener noreferrer" href="https://solscan.io/token/'+encodeURIComponent(d.mint)+'" title="View '+esc(tokenName(d.mint))+' on Solscan">'+esc(tokenName(d.mint))+'</a>').join(' · '):loadAction;
    const amounts=involved.slice(0,2).map(d=>(d.amountDelta>0?'+':'')+Number(d.amountDelta).toLocaleString(undefined,{maximumFractionDigits:6})+' '+esc(tokenName(d.mint))).join(' / ');
-   const summaryMarkup=involved.length?'<strong>'+esc(summary)+'</strong>':'<a class="token-link" target="_blank" rel="noopener noreferrer" href="'+txUrl+'" title="View transaction on Solscan">'+esc(summary)+'</a>';
-   return '<tr><td>'+summaryMarkup+'<small>'+tokenLinks+'</small>'+(amounts?'<small>'+amounts+'</small>':'')+'<small>Slot '+s.slot+'</small></td><td style="color:'+(s.err==null?'#58d5a3':'#ff8196')+'">'+(s.err==null?'Success':'Failed')+'</td><td>'+new Date((s.blockTime||0)*1000).toLocaleString()+'</td><td><a target="_blank" rel="noopener noreferrer" href="'+txUrl+'">'+short(s.signature)+'</a></td></tr>';
+   const summaryMarkup=involved.length?'<strong>'+esc(summary)+'</strong>':'<a class="token-link" target="_blank" rel="noopener noreferrer" href="'+txUrl+'" title="View transaction on Solscan">'+esc(tx?.type==="failed"?"Failed transaction":summary)+'</a>';
+   return '<tr><td>'+summaryMarkup+'<small>'+tokenLinks+'</small>'+(detailError?'<small class="detail-error">'+esc(detailError)+'</small>':'')+(amounts?'<small>'+amounts+'</small>':'')+'<small>Slot '+s.slot+'</small></td><td style="color:'+(s.err==null?'#58d5a3':'#ff8196')+'">'+(s.err==null?'Success':'Failed')+'</td><td>'+new Date((s.blockTime||0)*1000).toLocaleString()+'</td><td><a target="_blank" rel="noopener noreferrer" href="'+txUrl+'">'+short(s.signature)+'</a></td></tr>';
  }).join(""):'<tr><td colspan="4" style="text-align:center;padding:20px;color:#8d849e">No transactions in this filter.</td></tr>';
  toggle.classList.toggle("hidden",list.length<=7);
  toggle.textContent=activityExpanded?"Show 7":"View all ("+list.length+")";
- document.getElementById("activitySubtitle").textContent=currentData.summaryOnly?"Showing recent transactions · token details loading":"Latest "+currentData.signatures.length+" transactions · "+short(currentData.address);
+ document.getElementById("activitySubtitle").textContent=currentData.summaryOnly?"Showing recent transactions · token details loading":"Latest "+currentData.signatures.length+" transactions · details load on demand";
+}
+async function loadTransactionDetails(signature){
+ const wallet=active();if(!wallet||!currentData||transactionDetailLoading.has(signature))return;
+ transactionDetailLoading.add(signature);transactionDetailErrors.delete(signature);renderActivity();
+ try{
+  const url="/api/wallet-intelligence?address="+encodeURIComponent(wallet.address)+"&transaction=1&signature="+encodeURIComponent(signature);
+  const response=await fetch(url,{headers:{accept:"application/json"},cache:"no-store"}),data=await response.json();
+  if(selectedId!==wallet.id)return;
+  if(!response.ok||!data?.ok||!data.transaction)throw new Error(data?.error||"Transaction details could not be loaded.");
+  const known=new Set((currentData.transactions||[]).map(tx=>tx.signature));
+  if(!known.has(signature))currentData.transactions=[...(currentData.transactions||[]),data.transaction];
+ }catch(error){
+  if(selectedId===wallet.id)transactionDetailErrors.set(signature,error.message||"Transaction details unavailable. Retry.");
+ }finally{
+  transactionDetailLoading.delete(signature);
+  if(selectedId===wallet.id)renderAll();
+ }
 }
 function renderPortfolio(){
  const valueEl=document.getElementById("portfolioValue"),pricedEl=document.getElementById("pricedPositions"),unpricedEl=document.getElementById("unpricedPositions"),txEl=document.getElementById("parsedTransactions"),coverageEl=document.getElementById("historyCoverage"),asOfEl=document.getElementById("valuationAsOf");
@@ -299,7 +321,7 @@ function renderChart(){
  document.getElementById("performanceRangeLabel").textContent=periodLabel;
  const snapshotPeriod=performancePeriod!=="24H";
  document.getElementById("performanceCaption").textContent=snapshotPeriod?"KEXIUM reconstructed wallet performance · "+periodLabel:"Cash-flow-adjusted wallet P&L · "+periodLabel;
- const footnote=document.getElementById("performanceFootnote");if(footnote)footnote.textContent=snapshotPeriod?"On-chain balance reconstruction + GeckoTerminal historical prices · External transfers included; not cash-flow adjusted.":"Cash-flow-adjusted P&L · CoinStats · Not trade-only realized profit.";
+ const footnote=document.getElementById("performanceFootnote");if(footnote)footnote.textContent=snapshotPeriod?"On-chain balance reconstruction + GeckoTerminal historical prices · External transfers included; not cash-flow adjusted.":(pnlData?.lastSyncedAt?"CoinStats sync verified "+new Date(pnlData.lastSyncedAt).toLocaleString()+" · Not trade-only realized profit.":"Cash-flow-adjusted P&L · CoinStats · Not trade-only realized profit.");
   if(!currentData){headline.textContent="—";metrics.innerHTML='<div class="performance-metric"><span>Profit &amp; Loss</span><strong class="pending">Unavailable</strong></div><div class="performance-metric"><span>Transactions</span><strong>—</strong></div><div class="performance-metric"><span>Success rate</span><strong>—</strong></div>';el.innerHTML='<div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its performance.</div></div>';return;}
  const now=Date.now(),all=currentData.signatures||[],timestampOf=s=>{const v=Number(s.blockTime??s.timestamp??0);return Number.isFinite(v)&&v>0?(v<1e12?v*1000:v):0;};
  const duration=86400000;
@@ -341,9 +363,12 @@ async function loadPnl(period=performancePeriod,attempt=0,requestId=null){
   const url="/api/wallet-intelligence?address="+encodeURIComponent(wallet.address)+"&pnl=1&period="+encodeURIComponent(period);
   const response=await fetch(url,{headers:{accept:"application/json"},cache:"no-store"}),data=await response.json();
   if(requestId!==pnlRequestId||period!==performancePeriod||active()?.id!==wallet.id)return;
-  if(data.pnlStatus==="syncing"&&attempt<10){pnlLoading=true;pnlError="";renderChart();setTimeout(()=>loadPnl(period,attempt+1,requestId),5000);return;}
+  if(data.pnlStatus==="syncing"){
+   if(attempt<6){pnlLoading=true;pnlError="";renderChart();setTimeout(()=>loadPnl(period,attempt+1,requestId),15000);return;}
+   pnlLoading=false;pnlData=null;pnlError=data.message||"CoinStats has not finished refreshing this wallet. P&L is hidden until fresh data is available.";renderChart();return;
+  }
   pnlLoading=false;
-  if(!response.ok||!data.ok||data.pnlStatus==="error"||data.pnlStatus==="unconfigured"){pnlError=data.error||"CoinStats could not calculate wallet P&L.";pnlData=null;}
+  if(!response.ok||!data.ok||["error","unconfigured","stale"].includes(data.pnlStatus)){pnlError=data.error||data.message||"CoinStats could not verify fresh wallet P&L.";pnlData=null;}
   else{pnlData={...data,period};pnlError=data.pnlStatus==="empty"?data.message:"";}
   renderChart();
  }catch(error){if(requestId!==pnlRequestId)return;pnlLoading=false;pnlData=null;pnlError="P&L provider request failed: "+error.message;renderChart();}
@@ -442,6 +467,7 @@ function configureAlerts(id){const w=state.wallets.find(x=>x.id===id)||active();
 function editNotes(){const w=active();if(!w)return;openModal("Private notes & labels","These details stay in this browser for now.",'<label>Private note<textarea id="noteValue" rows="3">'+esc(w.notes||"")+'</textarea></label><label>Labels (comma separated)<input id="labelValue" value="'+esc((w.labels||[]).join(", "))+'" placeholder="Smart Money, Early Buyer"></label>',m=>{w.notes=m.querySelector("#noteValue").value;w.labels=m.querySelector("#labelValue").value.split(",").map(x=>x.trim()).filter(Boolean).slice(0,12);save();toast("Notes and labels saved")})}
 function addGroup(){openModal("Create watch group","Create a private collection for tracked wallets.",'<label>Group name<input id="groupName" maxlength="32" placeholder="e.g. Early Buyers"></label>',m=>{const name=m.querySelector("#groupName").value.trim();if(!name)return false;if(state.groups.includes(name)){toast("Group already exists");return false}state.groups.push(name);save();toast("Watch group created")})}
 function compare(){if(state.wallets.length<2)return;const body='<label>First wallet<select id="compareA">'+state.wallets.map(w=>'<option value="'+w.id+'">'+esc(w.name)+'</option>').join("")+'</select></label><label>Second wallet<select id="compareB">'+state.wallets.map(w=>'<option value="'+w.id+'">'+esc(w.name)+'</option>').join("")+'</select></label>';openModal("Wallet comparison","Compare available on-chain activity. Detailed P&L comparison requires indexed pricing history.",body,m=>{const a=state.wallets.find(w=>w.id===m.querySelector("#compareA").value),b=state.wallets.find(w=>w.id===m.querySelector("#compareB").value);if(a.id===b.id){toast("Choose two different wallets");return false}document.getElementById("comparePanel").innerHTML='<b>'+esc(a.name)+'</b> vs <b>'+esc(b.name)+'</b><p class="small-muted">'+esc(short(a.address))+'<br>'+esc(short(b.address))+'</p><p class="small-muted">Refresh each wallet to load current balances and recent activity. Performance comparison will be added after historical pricing is indexed.</p>';})}
+document.getElementById("activityRows").onclick=e=>{const b=e.target.closest("[data-load-transaction]");if(b)loadTransactionDetails(b.dataset.loadTransaction)};
 document.getElementById("loadOlderHistory").onclick=loadOlderHistory;
 document.getElementById("openAdd").onclick=addWallet;document.getElementById("refreshAll").onclick=()=>active()?loadWallet(active().id):addWallet();document.getElementById("addGroup").onclick=addGroup;document.getElementById("manageAlerts").onclick=()=>configureAlerts();document.getElementById("editNotes").onclick=editNotes;document.getElementById("compareBtn").onclick=compare;document.getElementById("walletSearch").oninput=renderWallets;document.getElementById("activityFilter").onchange=e=>{activityFilter=e.target.value;renderActivity()};document.getElementById("activityViewToggle").onclick=()=>{activityExpanded=!activityExpanded;renderActivity()};
 document.getElementById("walletList").onclick=e=>{const b=e.target.closest("[data-action]");if(b){const id=b.dataset.id;if(b.dataset.action==="select")loadWallet(id);if(b.dataset.action==="copy")copyWalletAddress(id);if(b.dataset.action==="edit")editWallet(id);if(b.dataset.action==="delete")deleteWallet(id);if(b.dataset.action==="alerts")configureAlerts(id);return}const row=e.target.closest("[data-select]");if(row)loadWallet(row.dataset.select)};
