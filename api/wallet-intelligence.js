@@ -752,6 +752,42 @@ export default async function walletIntelligence(req, res) {
     return res.status(202).json({ ok: true, status: "started" });
   }
 
+  if (req.query?.solscanProbe === "1") {
+    res.setHeader("Cache-Control", "no-store");
+    const expected = process.env.WALLET_SNAPSHOT_CRON_TOKEN;
+    const supplied = String(req.headers?.authorization || "").replace(/^Bearer\\s+/i, "");
+    if (!expected || supplied !== expected) return res.status(401).json({ error: "Unauthorized" });
+    const probeAddress = String(req.query?.address || "").trim();
+    if (!BASE58.test(probeAddress)) return res.status(400).json({ error: "A valid Solana public address is required" });
+    const apiKey = process.env.SOLSCAN_API_KEY;
+    if (!apiKey) return res.status(503).json({ ok: false, error: "Solscan API key is not configured" });
+    const now = Math.floor(Date.now() / 1000);
+    const params = new URLSearchParams({ address: probeAddress, from_time: String(now - 86400), to_time: String(now), limit: "10" });
+    try {
+      const response = await fetch("https://pro-api.solscan.io/playground/account/transactions/enhanced?" + params.toString(), {
+        headers: { accept: "application/json", token: apiKey },
+        signal: AbortSignal.timeout(12000)
+      });
+      const payload = await response.json().catch(() => ({}));
+      const rows = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : [];
+      return res.status(200).json({
+        ok: response.ok, provider: "Solscan", httpStatus: response.status,
+        wallet: probeAddress, window: "24H", returnedTransactions: rows.length,
+        hasCursor: !!(payload?.cursor || payload?.next || payload?.pagination?.cursor),
+        sample: rows.slice(0, 3).map(row => ({
+          signature: row?.txHash || row?.signature || row?.tx_hash || null,
+          blockTime: row?.blockTime || row?.block_time || null,
+          status: row?.status ?? row?.err ?? null,
+          fee: row?.fee ?? null
+        })),
+        providerMessage: response.ok ? null : (payload?.message || payload?.error || "Solscan rejected the request")
+      });
+    } catch (error) {
+      console.warn("KEXIUM Solscan probe failed:", errorText(error));
+      return res.status(502).json({ ok: false, provider: "Solscan", error: errorText(error) });
+    }
+  }
+
   const address = String(req.query?.address || "").trim();
   if (!BASE58.test(address)) return res.status(400).json({ error: "A valid Solana public address is required" });
 
