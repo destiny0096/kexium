@@ -162,6 +162,15 @@ h1{color:#fff;text-shadow:0 0 26px rgba(180,125,255,.18)}
 .performance-hover{position:absolute;z-index:2;top:5px;left:8px;pointer-events:none;padding:6px 9px;border:1px solid #714a91;border-radius:8px;background:#160d24ed;color:#f5eaff;font-size:9px;box-shadow:0 5px 20px #0007;white-space:nowrap}
 .performance-metric .pending{color:#c8b1e3;font-size:10px}
 @media(max-width:700px){.performance-chart{height:165px}.performance-tabs{width:100%;display:grid;grid-template-columns:repeat(3,1fr)}.performance-tabs button{padding:8px 4px}}
+
+.performance-layout{display:block;margin-bottom:13px}
+.advanced-tools{margin:13px 0;padding:14px 16px}
+.advanced-tools>summary{cursor:pointer;list-style:none;font-weight:800;color:#e8d8ff;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.advanced-tools>summary::-webkit-details-marker{display:none}
+.advanced-tools>summary:after{content:"＋";color:#c99aff;font-size:16px}
+.advanced-tools[open]>summary:after{content:"−"}
+.advanced-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+@media(max-width:700px){.advanced-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -180,7 +189,7 @@ h1{color:#fff;text-shadow:0 0 26px rgba(180,125,255,.18)}
 <section class="stats">
  <div class="card stat"><div class="stat-top">Tracked wallets <span class="stat-icon">◉</span></div><div class="stat-value" id="statWallets">0</div></div>
  <div class="card stat"><div class="stat-top">SOL balance <span class="stat-icon">◎</span></div><div class="stat-value" id="statSol">—</div><div class="stat-note" id="statSolNote"></div></div>
- <div class="card stat"><div class="stat-top">Recent transactions <span class="stat-icon">↗</span></div><div class="stat-value" id="statTx">—</div></div>
+ <div class="card stat"><div class="stat-top">Recent activity <span class="stat-icon">↗</span></div><div class="stat-value" id="statTx">—</div></div>
  <div class="card stat"><div class="stat-top">Token accounts <span class="stat-icon">◈</span></div><div class="stat-value" id="statTokens">—</div></div>
 </section>
 <section class="card panel" id="portfolioPanel" style="margin-bottom:13px">
@@ -193,20 +202,24 @@ h1{color:#fff;text-shadow:0 0 26px rgba(180,125,255,.18)}
  </div>
  <div class="notice" style="margin-top:10px">Individual token holdings are hidden. Illiquid positions are excluded from the estimate; displayed value is not a guaranteed sale price.</div>
 </section>
-<section class="grid">
- <div class="card panel performance-panel"><div class="panel-head"><div><h2>Performance</h2><p>Wallet performance &amp; trading activity</p></div><span class="pill" id="performancePeriod">7D VIEW</span></div><div class="performance-tabs" id="performanceTabs" role="group" aria-label="Performance period"><button type="button" data-period="24H">24H</button><button type="button" data-period="7D" class="active">7D</button><button type="button" data-period="30D">30D</button></div><div class="performance-summary"><div><div class="performance-value" id="performanceHeadline">—</div><div class="performance-caption" id="performanceCaption">Verified transactions</div></div><div class="performance-period" id="performanceRangeLabel">Last 7 days</div></div><div class="chart-wrap performance-chart" id="performanceChart"><div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its recent activity.</div></div></div><div class="performance-axis" id="performanceAxis"><span>7 days ago</span><span>Today</span></div><div class="history-pager"><button class="btn secondary" id="loadOlderHistory" type="button">Load older history</button><span class="small-muted" id="historyPagerStatus">Latest 1,000 signatures</span></div><div class="performance-metrics" id="performanceMetrics"><div class="performance-metric"><span>Historical P&amp;L</span><strong>Not indexed</strong></div><div class="performance-metric"><span>Successful</span><strong>—</strong></div><div class="performance-metric"><span>Failed</span><strong>—</strong></div><div class="performance-metric"><span>Net SOL flow</span><strong>—</strong></div><div class="performance-metric"><span>Active days</span><strong>—</strong></div></div><div class="chart-legend"><span><i class="dot"></i>Transactions over time</span><span class="performance-footnote" id="performanceFootnote">Historical USD P&amp;L requires verified trade-price history.</span></div></div>
- <div class="card panel" id="dna"><div class="panel-head"><div><h2>Wallet DNA</h2></div><span class="pill">BETA</span></div><div id="dnaContent"><div class="empty-chart" style="height:145px"></div></div></div>
+<section class="performance-layout">
+ <div class="card panel performance-panel"><div class="panel-head"><div><h2>Wallet Activity</h2><p>See how often this wallet transacts</p></div><span class="pill" id="performancePeriod">7D VIEW</span></div><div class="performance-tabs" id="performanceTabs" role="group" aria-label="Performance period"><button type="button" data-period="24H">24H</button><button type="button" data-period="7D" class="active">7D</button><button type="button" data-period="30D">30D</button></div><div class="performance-summary"><div><div class="performance-value" id="performanceHeadline">—</div><div class="performance-caption" id="performanceCaption">Verified transactions</div></div><div class="performance-period" id="performanceRangeLabel">Last 7 days</div></div><div class="chart-wrap performance-chart" id="performanceChart"><div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its recent activity.</div></div></div><div class="performance-axis" id="performanceAxis"><span>7 days ago</span><span>Today</span></div><div class="history-pager"><button class="btn secondary" id="loadOlderHistory" type="button">Load more activity</button><span class="small-muted" id="historyPagerStatus">Latest 1,000 records</span></div><div class="performance-metrics" id="performanceMetrics"><div class="performance-metric"><span>Profit &amp; Loss</span><strong>Unavailable</strong></div><div class="performance-metric"><span>Successful</span><strong>—</strong></div><div class="performance-metric"><span>Failed</span><strong>—</strong></div><div class="performance-metric"><span>Net SOL flow</span><strong>—</strong></div><div class="performance-metric"><span>Active days</span><strong>—</strong></div></div><div class="chart-legend"><span><i class="dot"></i>Transactions over time</span><span class="performance-footnote" id="performanceFootnote">Profit and loss will appear when verified trade-price history is available.</span></div></div>
+ 
 </section>
 <section class="card panel" style="margin-bottom:13px"><div class="panel-head"><div><h2>Your Tracked Wallets</h2></div><span class="pill" id="walletCount">0 WALLETS</span></div><div class="wallet-toolbar"><div class="searchbox"><span>⌕</span><input id="walletSearch" placeholder="Search by name, address or label"></div><button class="btn secondary" id="refreshAll">↻ Refresh</button></div><div id="walletList" class="wallet-list"><div class="empty-chart" style="height:105px">No wallets tracked yet. Add a public Solana address to begin.</div></div></section>
-<section class="section-grid">
- <div class="card panel" id="groups"><div class="panel-head"><div><h2>Watch Groups</h2></div><button class="btn secondary" id="addGroup">＋ Group</button></div><div id="groupList" class="group-chips"></div></div>
- <div class="card panel" id="alerts"><div class="panel-head"><div><h2>Notification Preferences</h2></div><span class="pill">CUSTOM RULES</span></div><button class="btn secondary" id="manageAlerts">⚙ Configure alerts</button><div class="small-muted" id="alertSummary" style="margin-top:10px">No notification rules configured.</div></div>
-</section>
-<section class="card panel" id="activity"><div class="panel-head"><div><h2>Activity Timeline</h2><p id="activitySubtitle">Recent transactions for the selected wallet.</p></div><select id="activityFilter" class="form-row" style="background:#0d101b;color:#eee;border:1px solid #393149;border-radius:8px;padding:8px;font-size:10px"><option value="all">All activity</option><option value="success">Successful</option><option value="failed">Failed</option></select><button class="btn ghost" id="activityViewToggle" type="button" style="padding:8px 10px;white-space:nowrap">View all</button></div><div class="table-wrap"><table class="activity"><thead><tr><th>TRANSACTION</th><th>STATUS</th><th>TIME</th><th>SIGNATURE</th></tr></thead><tbody id="activityRows"><tr><td colspan="4" style="color:#8d849e;text-align:center;padding:25px"></td></tr></tbody></table></div></section>
-<section class="section-grid" style="margin-top:13px">
+<details class="card panel advanced-tools">
+ <summary>Advanced wallet tools <span class="small-muted">Notes · groups · alerts · comparison · wallet profile</span></summary>
+ <div class="advanced-grid">
+  <div class="card panel" id="dna"><div class="panel-head"><div><h2>Wallet DNA</h2></div><span class="pill">BETA</span></div><div id="dnaContent"><div class="empty-chart" style="height:145px"></div></div></div>
+  <div class="card panel" id="groups"><div class="panel-head"><div><h2>Watch Groups</h2></div><button class="btn secondary" id="addGroup">＋ Group</button></div><div id="groupList" class="group-chips"></div></div>
+  <div class="card panel" id="alerts"><div class="panel-head"><div><h2>Notification Preferences</h2></div><span class="pill">CUSTOM RULES</span></div><button class="btn secondary" id="manageAlerts">⚙ Configure alerts</button><div class="small-muted" id="alertSummary" style="margin-top:10px">No notification rules configured.</div></div>
+ </div>
+<section class="card panel" id="activity"><div class="panel-head"><div><h2>Recent Activity</h2><p id="activitySubtitle">Latest transactions for the selected wallet.</p></div><select id="activityFilter" class="form-row" style="background:#0d101b;color:#eee;border:1px solid #393149;border-radius:8px;padding:8px;font-size:10px"><option value="all">All activity</option><option value="success">Successful</option><option value="failed">Failed</option></select><button class="btn ghost" id="activityViewToggle" type="button" style="padding:8px 10px;white-space:nowrap">View all</button></div><div class="table-wrap"><table class="activity"><thead><tr><th>TRANSACTION</th><th>STATUS</th><th>TIME</th><th>SIGNATURE</th></tr></thead><tbody id="activityRows"><tr><td colspan="4" style="color:#8d849e;text-align:center;padding:25px"></td></tr></tbody></table></div></section>
+<div class="advanced-grid" style="margin-top:12px">
  <div class="card panel"><div class="panel-head"><div><h2>Private Notes &amp; Labels</h2></div></div><div id="notesPanel" class="small-muted">Select a wallet.</div><button class="btn secondary" id="editNotes" style="margin-top:10px" disabled>Add note / label</button></div>
  <div class="card panel"><div class="panel-head"><div><h2>Wallet Comparison</h2></div><span class="pill">COMPARE</span></div><div id="comparePanel" class="small-muted">Add another wallet to compare.</div><button class="btn secondary" id="compareBtn" style="margin-top:10px" disabled>Compare selected wallets</button></div>
-</section>
+ </div>
+</details>
 
 </div></main></div>
 <div id="modalRoot"></div><div id="toast" class="toast hidden"></div>
@@ -256,12 +269,12 @@ function renderActivity(){
  }).join(""):'<tr><td colspan="4" style="text-align:center;padding:20px;color:#8d849e">No transactions in this filter.</td></tr>';
  toggle.classList.toggle("hidden",list.length<=7);
  toggle.textContent=activityExpanded?"Show 7":"View all ("+list.length+")";
- document.getElementById("activitySubtitle").textContent="Latest "+currentData.signatures.length+" signatures · "+short(currentData.address);
+ document.getElementById("activitySubtitle").textContent=currentData.summaryOnly?"Showing recent transactions · token details loading":"Latest "+currentData.signatures.length+" transactions · "+short(currentData.address);
 }
 function renderPortfolio(){
  const valueEl=document.getElementById("portfolioValue"),pricedEl=document.getElementById("pricedPositions"),unpricedEl=document.getElementById("unpricedPositions"),txEl=document.getElementById("parsedTransactions"),coverageEl=document.getElementById("historyCoverage");
  if(!currentData){valueEl.textContent=pricedEl.textContent=txEl.textContent=coverageEl.textContent="—";unpricedEl.textContent="Waiting for wallet data";return}
- const positions=currentData.positions||[],priced=positions.filter(p=>p.estimatedExitValueUsd!=null);
+ if(currentData.summaryOnly){valueEl.textContent="Loading…";pricedEl.textContent="—";unpricedEl.textContent="Portfolio details are loading in the background";txEl.textContent="—";coverageEl.textContent="—";return}const positions=currentData.positions||[],priced=positions.filter(p=>p.estimatedExitValueUsd!=null);
  const solValue=currentData.solPriceUsd==null?null:currentData.sol*currentData.solPriceUsd;
  const total=priced.reduce((sum,p)=>sum+Number(p.estimatedExitValueUsd||0),0)+(solValue||0);
  valueEl.textContent=(priced.length||solValue!=null)?new Intl.NumberFormat(undefined,{style:"currency",currency:"USD",maximumFractionDigits:2}).format(total):"Unavailable";
@@ -278,7 +291,7 @@ function renderChart(){
  document.getElementById("performancePeriod").textContent=performancePeriod+" VIEW";
  document.getElementById("performanceRangeLabel").textContent=periodLabel;
  document.querySelectorAll("#performanceTabs button").forEach(b=>b.classList.toggle("active",b.dataset.period===performancePeriod));
- if(!currentData){headline.textContent="—";metrics.innerHTML='<div class="performance-metric"><span>Historical P&amp;L · '+performancePeriod+'</span><strong class="pending">Price history not indexed</strong></div><div class="performance-metric"><span>Successful</span><strong>—</strong></div><div class="performance-metric"><span>Failed</span><strong>—</strong></div><div class="performance-metric"><span>Net SOL flow</span><strong>—</strong></div><div class="performance-metric"><span>Active days</span><strong>—</strong></div>';el.innerHTML='<div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its recent activity.</div></div>';return;}
+ if(!currentData){headline.textContent="—";metrics.innerHTML='<div class="performance-metric"><span>Profit &amp; Loss</span><strong class="pending">Unavailable</strong></div><div class="performance-metric"><span>Transactions</span><strong>—</strong></div><div class="performance-metric"><span>Success rate</span><strong>—</strong></div>';el.innerHTML='<div class="empty-chart"><div><strong>Waiting for a wallet</strong>Add or select a wallet to inspect its recent activity.</div></div>';return;}
  const all=currentData.signatures||[],now=Date.now();
  const timestampOf=s=>{const value=Number(s.blockTime??s.timestamp??0);return Number.isFinite(value)&&value>0?(value<1e12?value*1000:value):0;};
  const allTimed=all.map(s=>({signature:s.signature,time:timestampOf(s),err:s.err})).filter(s=>s.time>0&&s.time<=now+60000);
@@ -295,12 +308,12 @@ function renderChart(){
  selected.forEach(s=>{const raw=Math.floor(((s.time-rangeStart)/rangeMs)*buckets),idx=Math.max(0,Math.min(buckets-1,raw));points[idx].count++;points[idx].signatures.push(s.signature);});
  const activeDays=new Set(selected.map(s=>new Date(timestampOf(s)).toDateString()).filter(Boolean)).size;
  headline.textContent=String(selected.length);
- document.getElementById("performanceCaption").textContent="Signatures in selected period · "+selected.length.toLocaleString()+" signatures";
+ document.getElementById("performanceCaption").textContent="Transactions in selected period · "+selected.length.toLocaleString();
  const oldestLabel=allTimed.length?new Date(oldest).toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"}):"—";
  const nowLabel=new Date(now).toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"});
  document.getElementById("performanceAxis").innerHTML='<span>'+ (performancePeriod==="24H"?"24h ago":performancePeriod==="30D"?"30 days ago":"7 days ago")+'</span><span>'+ "Now"+'</span>';
  const fmtSol=v=>(v>0?"+":"")+v.toFixed(4)+" SOL";
- metrics.innerHTML='<div class="performance-metric"><span>Historical P&amp;L · '+performancePeriod+'</span><strong class="pending">Price history not indexed</strong></div><div class="performance-metric"><span>Successful</span><strong class="positive">'+successful+'</strong></div><div class="performance-metric"><span>Failed</span><strong class="'+(failed?'negative':'')+'">'+failed+'</strong></div><div class="performance-metric"><span>Net SOL flow*</span><strong class="'+(netSol>0?'positive':netSol<0?'negative':'')+'">'+fmtSol(netSol)+'</strong></div><div class="performance-metric"><span>Active days</span><strong>'+activeDays+'</strong></div>';
+ const successRate=selected.length?Math.round(successful/selected.length*100):0;metrics.innerHTML='<div class="performance-metric"><span>Profit &amp; Loss</span><strong class="pending">Unavailable</strong></div><div class="performance-metric"><span>Transactions</span><strong>'+selected.length.toLocaleString()+'</strong></div><div class="performance-metric"><span>Success rate</span><strong>'+successRate+'%</strong></div>';
  if(currentData.sourceStatus?.signatures?.ok===false){el.innerHTML='<div class="empty-chart"><div><strong>Activity data unavailable</strong>'+esc(currentData.sourceStatus.signatures.error||"Solana RPC did not return transaction history.")+'</div></div>';return;}
  const max=Math.max(1,...points.map(p=>p.count)),left=38,right=584,top=18,bottom=132,x=i=>left+(right-left)*i/Math.max(1,points.length-1),y=v=>bottom-(v/max)*(bottom-top);
  const pts=points.map((p,i)=>({...p,x:x(i),y:y(p.count)}));
@@ -359,7 +372,32 @@ async function loadOlderHistory(autoLoadAll=false){
   toast("Could not load older history: "+error.message);
  }finally{historyLoading=false;updateHistoryPager();renderChart();}
 }
-async function loadWallet(id){const w=state.wallets.find(x=>x.id===id);if(!w)return;selectedId=id;currentData=null;renderAll();document.getElementById("performanceChart").innerHTML='<div class="empty-chart">Loading wallet balances, recent transactions and market quotes…</div>';try{let response=null,responseText="",data=null,lastError=null;for(let attempt=0;attempt<4;attempt++){try{response=await fetch("/api/wallet-intelligence?address="+encodeURIComponent(w.address),{headers:{accept:"application/json"},cache:"no-store"});responseText=await response.text();try{data=JSON.parse(responseText)}catch{data=null}if(response.ok&&data){lastError=null;break}const transient=[502,503,504].includes(response.status)||!data;if(transient&&attempt<3){lastError=new Error("Wallet service is waking up or temporarily unavailable (HTTP "+response.status+").");await new Promise(resolve=>setTimeout(resolve,[1500,3000,5000][attempt]));continue}const preview=responseText.replace(/\\s+/g," ").slice(0,180);throw new Error(data?.error||("Wallet API returned non-JSON or unavailable (HTTP "+response.status+", "+(response.headers.get("content-type")||"unknown content type")+"). "+(preview||"Empty response")))}catch(error){lastError=error;if(attempt<3&&(!response||[502,503,504].includes(response.status))){await new Promise(resolve=>setTimeout(resolve,[1500,3000,5000][attempt]));continue}throw error}}if(lastError||!response||!response.ok||!data)throw lastError||new Error("Wallet data provider unavailable");currentData={...data,tokens:data.positions||[],signatures:data.signatures||[]};historyComplete=data.history?.complete===true;updateHistoryPager();renderAll();renderChart();const failed=Object.entries(data.sourceStatus||{}).filter(([,v])=>v&&v.ok===false).map(([k])=>k);if(failed.length)toast("Some wallet data sources are unavailable: "+failed.join(", "));}catch(e){document.getElementById("performanceChart").innerHTML='<div class="empty-chart"><div><strong>Could not load wallet data</strong>'+esc(e.message)+'<br>Try refreshing in a moment.</div></div>';toast("Wallet data could not be loaded")}}
+async function loadWallet(id){
+ const w=state.wallets.find(x=>x.id===id);if(!w)return;
+ selectedId=id;currentData=null;renderAll();
+ document.getElementById("performanceChart").innerHTML='<div class="empty-chart">Loading wallet activity…</div>';
+ try{
+  const url="/api/wallet-intelligence?address="+encodeURIComponent(w.address);
+  const response=await fetch(url+"&summary=1",{headers:{accept:"application/json"},cache:"no-store"});
+  const summary=await response.json();
+  if(!response.ok||!summary?.ok)throw new Error(summary?.error||("Wallet summary unavailable (HTTP "+response.status+")"));
+  if(selectedId!==id)return;
+  currentData={...summary,tokens:[],signatures:summary.signatures||[]};
+  historyComplete=summary.history?.complete===true;updateHistoryPager();renderAll();renderChart();
+  // Enrichment is non-blocking: balances and recent activity are already usable.
+  fetch(url,{headers:{accept:"application/json"},cache:"no-store"}).then(async fullResponse=>{
+   const full=await fullResponse.json();
+   if(!fullResponse.ok||!full?.ok)throw new Error(full?.error||"Wallet details are still unavailable");
+   if(selectedId!==id)return;
+   currentData={...full,tokens:full.positions||[],signatures:full.signatures||[]};
+   historyComplete=full.history?.complete===true;updateHistoryPager();renderAll();renderChart();
+  }).catch(error=>{if(selectedId===id)console.warn("KEXIUM wallet background enrichment:",error.message)});
+ }catch(e){
+  if(selectedId!==id)return;
+  document.getElementById("performanceChart").innerHTML='<div class="empty-chart"><div><strong>Could not load wallet activity</strong>'+esc(e.message)+'<br>Try refreshing in a moment.</div></div>';
+  toast("Wallet data could not be loaded");
+ }
+}
 function openModal(title,desc,body,onSave){const root=document.getElementById("modalRoot");root.innerHTML='<div class="modal-backdrop"><div class="modal"><h3>'+title+'</h3><p>'+desc+'</p>'+body+'<div class="modal-actions"><button class="btn ghost" id="cancelModal">Cancel</button><button class="btn" id="saveModal">Save</button></div></div></div>';root.querySelector("#cancelModal").onclick=()=>root.innerHTML="";root.querySelector("#saveModal").onclick=()=>{const result=onSave(root.querySelector(".modal"));if(result!==false)root.innerHTML=""}}
 function addWallet(){openModal("Track a Solana wallet","Paste a public wallet address. KEXIUM only reads public blockchain data.",'<label>Public wallet address<input id="newAddress" placeholder="Paste Solana address" autocomplete="off"></label><label>Wallet name<input id="newName" placeholder="e.g. Smart Money #1"></label><label>Assign group<select id="newGroup">'+state.groups.map(g=>'<option>'+esc(g)+'</option>').join("")+'</select></label>',m=>{const address=m.querySelector("#newAddress").value.trim();if(!validAddress(address)){toast("Enter a valid Solana public address");return false}if(state.wallets.some(w=>w.address===address)){toast("This wallet is already tracked");return false}const w={id:uid(),address,name:m.querySelector("#newName").value.trim()||"Tracked Wallet",groups:[m.querySelector("#newGroup").value],labels:[],notes:"",alerts:[]};state.wallets.unshift(w);selectedId=w.id;save();loadWallet(w.id);toast("Wallet added to your watchlist")})}
 function renameWallet(id){const w=state.wallets.find(x=>x.id===id);openModal("Rename wallet","This changes only your private display name. The address stays unchanged.",'<label>Wallet name<input id="renameValue" maxlength="48" value="'+esc(w.name)+'"></label>',m=>{w.name=m.querySelector("#renameValue").value.trim()||"Tracked Wallet";save();toast("Wallet name updated")})}
