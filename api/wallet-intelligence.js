@@ -406,9 +406,6 @@ export default async function walletIntelligence(req, res) {
     // for these Solana wallets, while the 24h preset populated correctly.
     const config = { "24H": { range: "24h", interval: "hourly" }, "7D": { range: "1w", interval: "daily" }, "30D": { range: "1m", interval: "daily" } }[period];
     if (!config) return res.status(400).json({ error: "Unsupported P&L period" });
-    // Historical provider data must be checked before KEXIUM's forward-only snapshots.
-    // Snapshots are a fallback, never a reason to hide an existing 7D/30D history.
-    let snapshotFallback = null;
     if (period !== "24H" && process.env.WALLET_SNAPSHOT_DATABASE_URL) {
       try {
         const db = getSnapshotDb();
@@ -429,13 +426,17 @@ export default async function walletIntelligence(req, res) {
                 profitLoss: change, profitLossPercent: change / baseline * 100,
                 portfolioValue: value };
             });
-            snapshotFallback = { ok: true, pnlStatus: "ready", period, source: "KEXIUM",
+            const data = { ok: true, pnlStatus: "ready", period, source: "KEXIUM",
               cashFlowAdjusted: false, points, pointCount: points.length,
               message: "KEXIUM snapshot-based portfolio change since the first complete snapshot in this period. External deposits and withdrawals are not yet adjusted." };
+            return res.status(200).json(data);
           }
         }
+        return res.status(200).json({ ok: true, pnlStatus: "collecting", period,
+          source: "KEXIUM", cashFlowAdjusted: false, points: [],
+          message: "KEXIUM is collecting verified portfolio snapshots for this wallet. A second complete snapshot is needed. Keep the wallet open or refresh it again after 15 minutes. This history starts when KEXIUM begins tracking; earlier P&L cannot be reconstructed." });
       } catch (error) {
-        console.warn("KEXIUM snapshot history fallback unavailable:", errorText(error));
+        console.warn("KEXIUM snapshot history unavailable; falling back to CoinStats:", errorText(error));
       }
     }
     if (!process.env.COINSTATS_API_KEY) return res.status(503).json({ ok: false, pnlStatus: "unconfigured", error: "CoinStats API key is missing on the test service." });
@@ -475,10 +476,6 @@ export default async function walletIntelligence(req, res) {
         return res.status(502).json({ ok: false, pnlStatus: "error", providerStatus: history.response.status, error: history.payload?.message || history.payload?.error || ("CoinStats P&L request failed (" + history.response.status + ").") });
       }
       const points = Array.isArray(history.payload?.result) ? history.payload.result : [];
-      if (!points.length && snapshotFallback) {
-        pnlCache.set(cacheKey, { data: snapshotFallback, expiresAt: Date.now() + 60000 });
-        return res.status(200).json(snapshotFallback);
-      }
       const data = { ok: true, pnlStatus: points.length ? "ready" : "empty", period, points, meta: history.payload?.meta || null,
         providerStatus: history.response.status, pointCount: points.length,
         message: points.length ? null : "CoinStats reports no historical P&L points for this wallet and selected period. The wallet may not have enough indexed history for this range." };
