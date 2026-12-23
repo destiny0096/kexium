@@ -315,6 +315,224 @@ async function buildWalletResponse(address) {
 }
 
 
+
+
+const historicalPnlCache = new Map();
+const GECKO = "https://api.geckoterminal.com/api/v2";
+async function geckoJson(path) {
+  const response = await fetch(GECKO + path, {
+    headers: { accept: "application/json;version=20230302" },
+    signal: AbortSignal.timeout(9000)
+  });
+  if (!response.ok) throw new Error("GeckoTerminal HTTP " + response.status);
+  return response.json();
+}
+async function historicalPoolSeries(mint, timeframe, startAt) {
+  const poolsPayload = await geckoJson("/networks/solana/tokens/" + encodeURIComponent(mint) + "/pools?page=1");
+  const pools = Array.isArray(poolsPayload?.data) ? poolsPayload.data : [];
+  const pool = pools.sort((a,b) =>
+    Number(b?.attributes?.reserve_in_usd || 0) - Number(a?.attributes?.reserve_in_usd || 0))[0];
+  const poolAddress = pool?.attributes?.address;
+  if (!poolAddress) return null;
+  const before = Math.floor(Date.now() / 1000);
+  const path = "/networks/solana/pools/" + encodeURIComponent(poolAddress) +
+    "/ohlcv/" + timeframe + "?aggregate=1&limit=1000&before_timestamp=" + before;
+  const payload = await geckoJson(path);
+  const rows = payload?.data?.attributes?.ohlcv_list;
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const candles = rows.map(row => ({ time: Number(row[0]) * 1000, close: Number(row[4]) }))
+    .filter(row => Number.isFinite(row.time) && Number.isFinite(row.close) && row.close > 0)
+    .sort((a,b) => a.time - b.time);
+  return candles.length ? candles : null;
+}
+function priceAt(candles, timestamp) {
+  if (!candles?.length) return null;
+  let low = 0, high = candles.length - 1, found = -1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (candles[mid].time <= timestamp) { found = mid; low = mid + 1; }
+    else high = mid - 1;
+  }
+  if (found < 0) return null;
+  const candle = candles[found];
+  const maxAge = 36 * 60 * 60 * 1000;
+  return timestamp - candle.time <= maxAge ? candle.close : null;
+}
+async function reconstructHistoricalWalletPnl(address, period) {
+  const cacheKey = address + ":" + period;
+  const cached = historicalPnlCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.data;
+  const days = period === "7D" ? 7 : 30;
+  const now = Date.now(), start = now - days * 86400000;
+  const current = await buildWalletResponse(address);
+  if (!current || current.sol == null || !Array.isArray(current.positions))
+    return { ok:true, pnlStatus:"partial", source:"KEXIUM + GeckoTerminal", period, points:[],
+      message:"Current wallet balances could not be verified, so historical P&L is unavailable." };
+
+  // Walk the wallet's signatures backwards until the selected period begins.
+  // A bounded history protects the free public RPC from unbounded requests.
+  let signatures = [], before = null, historyComplete = false;
+  for (let page = 0; page < 5; page++) {
+    const pageRows = await rpc("getSignaturesForAddress", [address, {
+      limit: 1000, ...(before ? { before } : {}), commitment: "confirmed"
+    }]);
+    const rows = Array.isArray(pageRows) ? pageRows : [];
+    signatures.push(...rows);
+    if (!rows.length || rows.length < 1000) { historyComplete = true; break; }
+    const oldest = rows[rows.length - 1];
+    before = oldest.signature;
+    if (Number(oldest.blockTime || 0) * 1000 <= start) { historyComplete = true; break; }
+  }
+  const inRange = signatures.filter(row => row.err == null &&
+    Number(row.blockTime || 0) * 1000 >= start && Number(row.blockTime || 0) * 1000 <= now)
+    .sort((a,b) => Number(a.blockTime || 0) - Number(b.blockTime || 0));
+  const currentHoldings = new Map(current.positions.map(p => [p.mint, Number(p.amount || 0)]));
+  const deltasByMint = new Map(), events = [];
+  let nativeDelta = 0, parsed = 0;
+  await mapLimit(inRange, 6, async row => {
+    try {
+      const tx = await rpc("getTransaction", [row.signature, {
+        commitment:"confirmed", encoding:"jsonParsed", maxSupportedTransactionVersion:0
+      }]);
+      if (!tx?.meta || tx.meta.err) return;
+      const tokenDeltas = ownerTokenDeltas(tx, address);
+      const keys = (tx.transaction?.message?.accountKeys || []).map(k =>
+        typeof k === "string" ? k : k?.pubkey);
+      const ownerIndex = keys.indexOf(address);
+      const preLamports = ownerIndex >= 0 ? Number(tx.meta.preBalances?.[ownerIndex] || 0) : 0;
+      const postLamports = ownerIndex >= 0 ? Number(tx.meta.postBalances?.[ownerIndex] || 0) : 0;
+      const solDelta = (postLamports - preLamports) / 1e9;
+      nativeDelta += solDelta;
+      for (const item of tokenDeltas)
+        deltasByMint.set(item.mint, (deltasByMint.get(item.mint) || 0) + item.amountDelta);
+      events.push({ time:Number(row.blockTime) * 1000, solDelta, tokenDeltas });
+      parsed++;
+    } catch { /* Keep the result explicitly partial when an RPC detail is missing. */ }
+  });
+  const startHoldings = new Map(currentHoldings);
+  for (const [mint, delta] of deltasByMint)
+    startHoldings.set(mint, Math.max(0, (startHoldings.get(mint) || 0) - delta));
+  const startSol = Math.max(0, Number(current.sol) - nativeDelta);
+  const WSOL = "So11111111111111111111111111111111111111112";
+  const rankedMints = [...new Set([...currentHoldings.keys(), ...startHoldings.keys()])]
+    .sort((a,b) => {
+      const av = current.positions.find(p=>p.mint===a)?.spotValueUsd || 0;
+      const bv = current.positions.find(p=>p.mint===b)?.spotValueUsd || 0;
+      return bv-av;
+    });
+  // GeckoTerminal's free public tier is rate-limited. Price the four largest
+  // token positions plus SOL; report reduced coverage rather than fabricating values.
+  const selectedMints = rankedMints.slice(0,4);
+  const assets = [WSOL, ...selectedMints];
+  const timeframe = period === "7D" ? "hour" : "day";
+  const seriesResults = await mapLimit(assets, 2, async mint => {
+    try { return [mint, await historicalPoolSeries(mint, timeframe, start)]; }
+    catch (error) { return [mint, null]; }
+  });
+  const series = new Map(seriesResults);
+  const points = [];
+  const step = period === "7D" ? 6 * 60 * 60 * 1000 : 86400000;
+  const timeline = [];
+  for (let t = start; t <= now; t += step) timeline.push(t);
+  let eventIndex = 0;
+  const running = new Map(startHoldings), runningSol = { value:startSol };
+  for (const timestamp of timeline) {
+    while (eventIndex < events.length && events[eventIndex].time <= timestamp) {
+      const event = events[eventIndex++];
+      runningSol.value = Math.max(0, runningSol.value + event.solDelta);
+      for (const delta of event.tokenDeltas)
+        running.set(delta.mint, Math.max(0, (running.get(delta.mint) || 0) + delta.amountDelta));
+    }
+    const solPrice = priceAt(series.get(WSOL), timestamp);
+    if (solPrice == null) continue;
+    let value = runningSol.value * solPrice, pricedCount = 1;
+    for (const mint of selectedMints) {
+      const amount = running.get(mint) || 0;
+      if (!amount) continue;
+      const price = priceAt(series.get(mint), timestamp);
+      if (price == null) continue;
+      value += amount * price;
+      pricedCount++;
+    }
+    if (pricedCount > 1 || selectedMints.length === 0)
+      points.push({ date:new Date(timestamp).toISOString(), portfolioValue:value,
+        profitLoss:0, profitLossPercent:0, pricedAssets:pricedCount });
+  }
+  if (points.length < 2) return {
+    ok:true, pnlStatus:"partial", source:"KEXIUM + GeckoTerminal", period, points:[],
+    cashFlowAdjusted:false, coverage:{ transactionsParsed:parsed, transactionsFound:inRange.length,
+      assetsPriced:seriesResults.filter(x=>x[1]).length, assetsRequested:assets.length },
+    message:"KEXIUM reconstructed the wallet transactions, but historical market candles were unavailable for enough assets to calculate a reliable chart."
+  };
+  const baseline = points[0].portfolioValue;
+  for (const point of points) {
+    point.profitLoss = point.portfolioValue - baseline;
+    point.profitLossPercent = baseline > 0 ? point.profitLoss / baseline * 100 : null;
+  }
+  const data = { ok:true, pnlStatus:"ready", source:"KEXIUM + GeckoTerminal", period,
+    cashFlowAdjusted:false, points, pointCount:points.length,
+    coverage:{ transactionsParsed:parsed, transactionsFound:inRange.length,
+      historyComplete, assetsPriced:seriesResults.filter(x=>x[1]).length,
+      assetsRequested:assets.length, transactionCoverage:inRange.length ? parsed/inRange.length : 1 },
+    message:"Estimated historical portfolio change reconstructed from on-chain balance movements and historical pool prices. External transfers are included; this is not cash-flow-adjusted trading profit." };
+  historicalPnlCache.set(cacheKey, { data, expiresAt:Date.now()+5*60*1000 });
+  return data;
+}
+
+
+async function coinStatsPnlHandler(address, period, res) {
+    const config = { "24H": { range: "24h", interval: "hourly" } }[period];
+    if (!process.env.COINSTATS_API_KEY) return res.status(503).json({ ok: false, pnlStatus: "unconfigured", error: "CoinStats API key is missing on the test service." });
+    const cacheKey = address + ":" + period, cached = pnlCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) return res.status(200).json(cached.data);
+    try {
+      const statusQuery = new URLSearchParams({ address, connectionId: "solana" });
+      const status = await coinStatsRequest("/wallet/status?" + statusQuery.toString());
+      if (status.response.status === 409) {
+        const until = pnlSyncRequested.get(address) || 0;
+        if (until <= Date.now()) {
+          const sync = await coinStatsRequest("/wallet/transactions?" + statusQuery.toString(), { method: "PATCH" });
+          if (!sync.response.ok) return res.status(502).json({ ok: false, pnlStatus: "error", error: sync.payload?.message || "CoinStats could not start wallet history indexing." });
+          pnlSyncRequested.set(address, Date.now() + 15 * 60 * 1000);
+        }
+        return res.status(200).json({ ok: true, pnlStatus: "syncing", period, message: "CoinStats is indexing this wallet's transaction history." });
+      }
+      if (!status.response.ok) {
+        console.warn("KEXIUM CoinStats wallet status rejected:", status.response.status, errorText(status.payload?.message || status.payload?.error));
+        return res.status(502).json({ ok: false, pnlStatus: "error", providerStatus: status.response.status, error: status.payload?.message || status.payload?.error || ("CoinStats status request failed (" + status.response.status + ").") });
+      }
+      if (status.payload?.status === "error") return res.status(200).json({ ok: true, pnlStatus: "error", period, error: status.payload?.message || "CoinStats could not index this wallet." });
+      if (status.payload?.status !== "synced") return res.status(200).json({ ok: true, pnlStatus: "syncing", period, message: "CoinStats is still indexing this wallet's transaction history." });
+      const params = new URLSearchParams({ address, connectionId: "solana", interval: config.interval });
+      params.set("range", config.range);
+      const history = await coinStatsRequest("/wallet/pl/history?" + params.toString());
+      if (history.response.status === 409) {
+        const until = pnlSyncRequested.get(address) || 0;
+        if (until <= Date.now()) {
+          const sync = await coinStatsRequest("/wallet/transactions?" + statusQuery.toString(), { method: "PATCH" });
+          if (sync.response.ok) pnlSyncRequested.set(address, Date.now() + 15 * 60 * 1000);
+        }
+        return res.status(200).json({ ok: true, pnlStatus: "syncing", period, message: "CoinStats is indexing this wallet's transaction history." });
+      }
+      if (!history.response.ok) {
+        console.warn("KEXIUM CoinStats P&L history rejected:", history.response.status, errorText(history.payload?.message || history.payload?.error));
+        return res.status(502).json({ ok: false, pnlStatus: "error", providerStatus: history.response.status, error: history.payload?.message || history.payload?.error || ("CoinStats P&L request failed (" + history.response.status + ").") });
+      }
+      const points = Array.isArray(history.payload?.result) ? history.payload.result : [];
+      const data = { ok: true, pnlStatus: points.length ? "ready" : "empty", period, points, meta: history.payload?.meta || null,
+        providerStatus: history.response.status, pointCount: points.length,
+        message: points.length ? null : "CoinStats reports no historical P&L points for this wallet and selected period. The wallet may not have enough indexed history for this range." };
+      console.info("KEXIUM CoinStats P&L history result:", { period, pointCount: points.length, providerStatus: history.response.status, meta: history.payload?.meta || null });
+      pnlCache.set(cacheKey, { data, expiresAt: Date.now() + 60000 });
+      return res.status(200).json(data);
+    } catch (error) {
+      console.warn("KEXIUM CoinStats P&L request failed:", errorText(error));
+      return res.status(502).json({ ok: false, pnlStatus: "error", error: errorText(error) });
+    }
+  }
+
+}
+
 async function persistWalletSnapshot(data) {
   const db = getSnapshotDb();
   if (!db || !data?.address) return;
@@ -401,90 +619,19 @@ export default async function walletIntelligence(req, res) {
 
   if (req.query?.pnl === "1") {
     const period = String(req.query?.period || "7D").toUpperCase();
-    // Use CoinStats' documented rolling presets for daily history. Custom
-    // ISO windows were accepted with HTTP 200 but returned empty result sets
-    // for these Solana wallets, while the 24h preset populated correctly.
-    const config = { "24H": { range: "24h", interval: "hourly" }, "7D": { range: "1w", interval: "daily" }, "30D": { range: "1m", interval: "daily" } }[period];
-    if (!config) return res.status(400).json({ error: "Unsupported P&L period" });
-    if (period !== "24H" && process.env.WALLET_SNAPSHOT_DATABASE_URL) {
-      try {
-        const db = getSnapshotDb();
-        const days = period === "7D" ? 7 : 30;
-        const rows = await db`SELECT captured_at, portfolio_value_usd
-          FROM wallet_pnl_snapshots
-          WHERE wallet_address = ${address}
-            AND valuation_status = 'complete'
-            AND captured_at >= NOW() - (${days} * INTERVAL '1 day')
-          ORDER BY captured_at ASC LIMIT 500`;
-        if (rows.length >= 2) {
-          const baseline = Number(rows[0].portfolio_value_usd);
-          if (Number.isFinite(baseline) && baseline > 0) {
-            const points = rows.map(row => {
-              const value = Number(row.portfolio_value_usd);
-              const change = value - baseline;
-              return { date: new Date(row.captured_at).toISOString(),
-                profitLoss: change, profitLossPercent: change / baseline * 100,
-                portfolioValue: value };
-            });
-            const data = { ok: true, pnlStatus: "ready", period, source: "KEXIUM",
-              cashFlowAdjusted: false, points, pointCount: points.length,
-              message: "KEXIUM snapshot-based portfolio change since the first complete snapshot in this period. External deposits and withdrawals are not yet adjusted." };
-            return res.status(200).json(data);
-          }
-        }
-        return res.status(200).json({ ok: true, pnlStatus: "collecting", period,
-          source: "KEXIUM", cashFlowAdjusted: false, points: [],
-          message: "KEXIUM is collecting verified portfolio snapshots for this wallet. A second complete snapshot is needed. Keep the wallet open or refresh it again after 15 minutes. This history starts when KEXIUM begins tracking; earlier P&L cannot be reconstructed." });
-      } catch (error) {
-        console.warn("KEXIUM snapshot history unavailable; falling back to CoinStats:", errorText(error));
-      }
+    if (!["24H","7D","30D"].includes(period))
+      return res.status(400).json({ error: "Unsupported P&L period" });
+    if (period === "24H") {
+      // Preserve the existing CoinStats 24-hour P&L path exactly.
+      return await coinStatsPnlHandler(address, period, res);
     }
-    if (!process.env.COINSTATS_API_KEY) return res.status(503).json({ ok: false, pnlStatus: "unconfigured", error: "CoinStats API key is missing on the test service." });
-    const cacheKey = address + ":" + period, cached = pnlCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) return res.status(200).json(cached.data);
     try {
-      const statusQuery = new URLSearchParams({ address, connectionId: "solana" });
-      const status = await coinStatsRequest("/wallet/status?" + statusQuery.toString());
-      if (status.response.status === 409) {
-        const until = pnlSyncRequested.get(address) || 0;
-        if (until <= Date.now()) {
-          const sync = await coinStatsRequest("/wallet/transactions?" + statusQuery.toString(), { method: "PATCH" });
-          if (!sync.response.ok) return res.status(502).json({ ok: false, pnlStatus: "error", error: sync.payload?.message || "CoinStats could not start wallet history indexing." });
-          pnlSyncRequested.set(address, Date.now() + 15 * 60 * 1000);
-        }
-        return res.status(200).json({ ok: true, pnlStatus: "syncing", period, message: "CoinStats is indexing this wallet's transaction history." });
-      }
-      if (!status.response.ok) {
-        console.warn("KEXIUM CoinStats wallet status rejected:", status.response.status, errorText(status.payload?.message || status.payload?.error));
-        return res.status(502).json({ ok: false, pnlStatus: "error", providerStatus: status.response.status, error: status.payload?.message || status.payload?.error || ("CoinStats status request failed (" + status.response.status + ").") });
-      }
-      if (status.payload?.status === "error") return res.status(200).json({ ok: true, pnlStatus: "error", period, error: status.payload?.message || "CoinStats could not index this wallet." });
-      if (status.payload?.status !== "synced") return res.status(200).json({ ok: true, pnlStatus: "syncing", period, message: "CoinStats is still indexing this wallet's transaction history." });
-      const params = new URLSearchParams({ address, connectionId: "solana", interval: config.interval });
-      params.set("range", config.range);
-      const history = await coinStatsRequest("/wallet/pl/history?" + params.toString());
-      if (history.response.status === 409) {
-        const until = pnlSyncRequested.get(address) || 0;
-        if (until <= Date.now()) {
-          const sync = await coinStatsRequest("/wallet/transactions?" + statusQuery.toString(), { method: "PATCH" });
-          if (sync.response.ok) pnlSyncRequested.set(address, Date.now() + 15 * 60 * 1000);
-        }
-        return res.status(200).json({ ok: true, pnlStatus: "syncing", period, message: "CoinStats is indexing this wallet's transaction history." });
-      }
-      if (!history.response.ok) {
-        console.warn("KEXIUM CoinStats P&L history rejected:", history.response.status, errorText(history.payload?.message || history.payload?.error));
-        return res.status(502).json({ ok: false, pnlStatus: "error", providerStatus: history.response.status, error: history.payload?.message || history.payload?.error || ("CoinStats P&L request failed (" + history.response.status + ").") });
-      }
-      const points = Array.isArray(history.payload?.result) ? history.payload.result : [];
-      const data = { ok: true, pnlStatus: points.length ? "ready" : "empty", period, points, meta: history.payload?.meta || null,
-        providerStatus: history.response.status, pointCount: points.length,
-        message: points.length ? null : "CoinStats reports no historical P&L points for this wallet and selected period. The wallet may not have enough indexed history for this range." };
-      console.info("KEXIUM CoinStats P&L history result:", { period, pointCount: points.length, providerStatus: history.response.status, meta: history.payload?.meta || null });
-      pnlCache.set(cacheKey, { data, expiresAt: Date.now() + 60000 });
+      const data = await reconstructHistoricalWalletPnl(address, period);
       return res.status(200).json(data);
     } catch (error) {
-      console.warn("KEXIUM CoinStats P&L request failed:", errorText(error));
-      return res.status(502).json({ ok: false, pnlStatus: "error", error: errorText(error) });
+      console.warn("KEXIUM historical wallet reconstruction failed:", errorText(error));
+      return res.status(200).json({ ok:true, pnlStatus:"partial", source:"KEXIUM",
+        period, points:[], message:"KEXIUM could not complete the historical reconstruction: " + errorText(error) });
     }
   }
 
