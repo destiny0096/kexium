@@ -392,7 +392,7 @@ async function loadWallet(id){
    const full=await fullResponse.json();
    if(!fullResponse.ok||!full?.ok)throw new Error(full?.error||"Wallet details are still unavailable");
    if(selectedId!==id)return;
-   currentData={...full,tokens:full.positions||[],signatures:full.signatures||[]};
+   currentData={...full,sol:full.sol??summary.sol,signatures:(full.signatures&&full.signatures.length)?full.signatures:summary.signatures,tokens:full.positions||[]};
    historyComplete=full.history?.complete===true;updateHistoryPager();renderAll();renderChart();
   }).catch(error=>{if(selectedId===id)console.warn("KEXIUM wallet background enrichment:",error.message)});
  }catch(e){
