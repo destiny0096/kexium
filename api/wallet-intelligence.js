@@ -1,3 +1,5 @@
+import { neon } from "@neondatabase/serverless";
+
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const RPC = process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
 const TOKEN_PROGRAMS = [
@@ -23,6 +25,12 @@ const summaryCache = new Map();
 const summaryInFlight = new Map();
 const pnlCache = new Map();
 const pnlSyncRequested = new Map();
+let snapshotDb = null;
+function getSnapshotDb() {
+  if (!process.env.DATABASE_URL) return null;
+  if (!snapshotDb) snapshotDb = neon(process.env.DATABASE_URL);
+  return snapshotDb;
+}
 async function coinStatsRequest(path, options = {}) {
   const key = process.env.COINSTATS_API_KEY;
   if (!key) throw new Error("CoinStats API key is not configured on the test service.");
@@ -305,6 +313,43 @@ async function buildWalletResponse(address) {
   };
 }
 
+
+async function persistWalletSnapshot(data) {
+  const db = getSnapshotDb();
+  if (!db || !data?.address) return;
+  try {
+    const solBalance = Number(data.sol), solPrice = Number(data.solPriceUsd);
+    if (!Number.isFinite(solBalance) || !Number.isFinite(solPrice) || solPrice <= 0) return;
+    const positions = Array.isArray(data.positions) ? data.positions : [];
+    const priced = positions.filter(p => Number.isFinite(Number(p.estimatedExitValueUsd)));
+    const complete = data.sourceStatus?.tokenAccounts?.ok === true &&
+      priced.length === positions.length;
+    const solValue = solBalance * solPrice;
+    const tokenValue = priced.reduce((sum, p) => sum + Number(p.estimatedExitValueUsd || 0), 0);
+    const portfolioValue = solValue + tokenValue;
+    if (!Number.isFinite(portfolioValue) || portfolioValue < 0) return;
+    await db`INSERT INTO wallet_snapshot_registry (wallet_address, first_seen_at, last_seen_at)
+      VALUES (${data.address}, NOW(), NOW())
+      ON CONFLICT (wallet_address) DO UPDATE SET last_seen_at = NOW()`;
+    const latest = await db`SELECT captured_at FROM wallet_pnl_snapshots
+      WHERE wallet_address = ${data.address} ORDER BY captured_at DESC LIMIT 1`;
+    if (latest.length && Date.now() - new Date(latest[0].captured_at).getTime() < 15 * 60 * 1000) return;
+    await db`INSERT INTO wallet_pnl_snapshots
+      (wallet_address, captured_at, sol_balance, sol_price_usd, sol_value_usd,
+       token_value_usd, portfolio_value_usd, priced_token_count, unpriced_token_count,
+       pricing_source, valuation_status, source_metadata)
+      VALUES (${data.address}, NOW(), ${solBalance}, ${solPrice}, ${solValue},
+       ${tokenValue}, ${portfolioValue}, ${priced.length}, ${positions.length - priced.length},
+       'Jupiter Price API V3 + DexScreener', ${complete ? "complete" : "partial"},
+       ${JSON.stringify({ tokenAccountsOk: data.sourceStatus?.tokenAccounts?.ok === true,
+         pricedPositions: priced.length, totalPositions: positions.length })}::jsonb)`;
+    console.info("KEXIUM wallet snapshot recorded:", { address: data.address, portfolioValue,
+      valuationStatus: complete ? "complete" : "partial" });
+  } catch (error) {
+    console.warn("KEXIUM wallet snapshot write failed:", errorText(error));
+  }
+}
+
 export default async function walletIntelligence(req, res) {
   res.setHeader("Cache-Control", "private, max-age=10, stale-while-revalidate=20");
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
@@ -319,6 +364,39 @@ export default async function walletIntelligence(req, res) {
     // for these Solana wallets, while the 24h preset populated correctly.
     const config = { "24H": { range: "24h", interval: "hourly" }, "7D": { range: "1w", interval: "daily" }, "30D": { range: "1m", interval: "daily" } }[period];
     if (!config) return res.status(400).json({ error: "Unsupported P&L period" });
+    if (period !== "24H" && process.env.DATABASE_URL) {
+      try {
+        const db = getSnapshotDb();
+        const days = period === "7D" ? 7 : 30;
+        const rows = await db`SELECT captured_at, portfolio_value_usd
+          FROM wallet_pnl_snapshots
+          WHERE wallet_address = ${address}
+            AND valuation_status = 'complete'
+            AND captured_at >= NOW() - (${days} * INTERVAL '1 day')
+          ORDER BY captured_at ASC LIMIT 500`;
+        if (rows.length >= 2) {
+          const baseline = Number(rows[0].portfolio_value_usd);
+          if (Number.isFinite(baseline) && baseline > 0) {
+            const points = rows.map(row => {
+              const value = Number(row.portfolio_value_usd);
+              const change = value - baseline;
+              return { date: new Date(row.captured_at).toISOString(),
+                profitLoss: change, profitLossPercent: change / baseline * 100,
+                portfolioValue: value };
+            });
+            const data = { ok: true, pnlStatus: "ready", period, source: "KEXIUM",
+              cashFlowAdjusted: false, points, pointCount: points.length,
+              message: "KEXIUM snapshot-based portfolio change since the first complete snapshot in this period. External deposits and withdrawals are not yet adjusted." };
+            return res.status(200).json(data);
+          }
+        }
+        return res.status(200).json({ ok: true, pnlStatus: "collecting", period,
+          source: "KEXIUM", cashFlowAdjusted: false, points: [],
+          message: "KEXIUM is collecting verified portfolio snapshots for this wallet. A second complete snapshot is needed. Keep the wallet open or refresh it again after 15 minutes. This history starts when KEXIUM begins tracking; earlier P&L cannot be reconstructed." });
+      } catch (error) {
+        console.warn("KEXIUM snapshot history unavailable; falling back to CoinStats:", errorText(error));
+      }
+    }
     if (!process.env.COINSTATS_API_KEY) return res.status(503).json({ ok: false, pnlStatus: "unconfigured", error: "CoinStats API key is missing on the test service." });
     const cacheKey = address + ":" + period, cached = pnlCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) return res.status(200).json(cached.data);
@@ -449,6 +527,7 @@ export default async function walletIntelligence(req, res) {
   inFlight.set(address, pending);
   try {
     const data = await pending;
+    await persistWalletSnapshot(data);
     responseCache.set(address, { data, expiresAt: Date.now() + CACHE_TTL_MS });
     while (responseCache.size > CACHE_MAX_ENTRIES) responseCache.delete(responseCache.keys().next().value);
     return res.status(200).json(data);
