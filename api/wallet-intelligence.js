@@ -560,6 +560,114 @@ async function reconstructHistoricalWalletPnl(address, period) {
 }
 
 
+
+const solscanPnlCache = new Map();
+async function reconstructSolscan24hPnl(address) {
+  const cacheKey = address + ":24H:solscan";
+  const cached = solscanPnlCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.data;
+  const apiKey = process.env.SOLSCAN_API_KEY;
+  if (!apiKey) throw new Error("Solscan API key is not configured.");
+  const now = Date.now(), start = now - 86400000;
+  const current = await buildWalletResponse(address);
+  if (current?.sol == null || !Array.isArray(current.positions))
+    return { ok:true, pnlStatus:"partial", source:"Solscan + KEXIUM + GeckoTerminal",
+      period:"24H", points:[], message:"Current wallet balances could not be verified." };
+
+  let cursor = null, historyComplete = false, pages = 0;
+  const transactions = [];
+  for (; pages < 10; pages++) {
+    const params = new URLSearchParams({ address, from_time:String(Math.floor(start/1000)),
+      to_time:String(Math.floor(now/1000)), limit:"100", encoding:"jsonParsed" });
+    if (cursor) params.set("cursor", cursor);
+    const response = await fetch("https://pro-api.solscan.io/playground/account/transactions/enhanced?" + params.toString(), {
+      headers:{ accept:"application/json", token:apiKey }, signal:AbortSignal.timeout(15000)
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || payload?.success === false)
+      throw new Error(String(payload?.errors?.message || payload?.message || "Solscan request failed (" + response.status + ").").slice(0,180));
+    const data = payload?.data;
+    const rows = Array.isArray(data?.transactions) ? data.transactions : Array.isArray(data) ? data : [];
+    transactions.push(...rows);
+    const nextCursor = data?.cursor || payload?.cursor || null;
+    if (!nextCursor || !rows.length) { historyComplete = true; pages++; break; }
+    if (nextCursor === cursor) throw new Error("Solscan repeated its pagination cursor.");
+    cursor = nextCursor;
+  }
+
+  const events = [], deltasByMint = new Map();
+  let nativeDelta = 0, parsed = 0;
+  for (const entry of transactions) {
+    const tx = entry?.meta ? entry : entry?.transactionData || entry;
+    const keys = (tx?.transaction?.message?.accountKeys || []).map(k => typeof k === "string" ? k : k?.pubkey);
+    const ownerIndex = keys.indexOf(address);
+    if (!tx?.meta || ownerIndex < 0 || tx.meta.err) continue;
+    const time = Number(tx.blockTime ?? entry?.blockTime ?? entry?.block_time ?? 0) * 1000;
+    if (!Number.isFinite(time) || time < start || time > now) continue;
+    const solDelta = (Number(tx.meta.postBalances?.[ownerIndex] || 0) -
+      Number(tx.meta.preBalances?.[ownerIndex] || 0)) / 1e9;
+    const tokenDeltas = ownerTokenDeltas(tx, address);
+    nativeDelta += solDelta;
+    for (const item of tokenDeltas) deltasByMint.set(item.mint,
+      (deltasByMint.get(item.mint) || 0) + item.amountDelta);
+    events.push({ time, solDelta, tokenDeltas });
+    parsed++;
+  }
+  events.sort((a,b) => a.time - b.time);
+  const currentHoldings = new Map(current.positions.map(p => [p.mint, Number(p.amount || 0)]));
+  const startHoldings = new Map(currentHoldings);
+  for (const [mint, delta] of deltasByMint)
+    startHoldings.set(mint, Math.max(0, (startHoldings.get(mint) || 0) - delta));
+  const startSol = Math.max(0, Number(current.sol) - nativeDelta);
+  const WSOL = "So11111111111111111111111111111111111111112";
+  const selectedMints = [...new Set([...currentHoldings.keys(), ...startHoldings.keys()])]
+    .sort((a,b) => (current.positions.find(p=>p.mint===b)?.spotValueUsd || 0) -
+      (current.positions.find(p=>p.mint===a)?.spotValueUsd || 0)).slice(0,4);
+  const assets = [WSOL, ...selectedMints];
+  const priceResults = await mapLimit(assets, 2, async mint => {
+    try { return [mint, await historicalPoolSeries(mint, "hour", start)]; }
+    catch { return [mint, null]; }
+  });
+  const prices = new Map(priceResults), points = [], timelineStep = 3600000;
+  const running = new Map(startHoldings);
+  let runningSol = startSol, eventIndex = 0;
+  for (let time = start; time <= now; time += timelineStep) {
+    while (eventIndex < events.length && events[eventIndex].time <= time) {
+      const event = events[eventIndex++];
+      runningSol = Math.max(0, runningSol + event.solDelta);
+      for (const d of event.tokenDeltas) running.set(d.mint, Math.max(0, (running.get(d.mint) || 0) + d.amountDelta));
+    }
+    const solPrice = priceAt(prices.get(WSOL), time);
+    if (solPrice == null) continue;
+    let value = runningSol * solPrice, pricedAssets = 1;
+    for (const mint of selectedMints) {
+      const amount = running.get(mint) || 0, price = priceAt(prices.get(mint), time);
+      if (amount > 0 && price != null) { value += amount * price; pricedAssets++; }
+    }
+    if (pricedAssets > 1 || selectedMints.length === 0)
+      points.push({ date:new Date(time).toISOString(), portfolioValue:value,
+        profitLoss:0, profitLossPercent:0, pricedAssets });
+  }
+  const coverage = { transactionsFetched:transactions.length, transactionsParsed:parsed,
+    pagesFetched:pages, historyComplete, assetsPriced:priceResults.filter(x=>x[1]).length,
+    assetsRequested:assets.length, transactionCoverage:transactions.length ? parsed/transactions.length : 1 };
+  if (points.length < 2) return { ok:true, pnlStatus:"partial",
+    source:"Solscan + KEXIUM + GeckoTerminal", period:"24H", points:[], cashFlowAdjusted:false,
+    coverage, message:"Solscan history was retrieved, but historical prices were insufficient for a reliable 24-hour result." };
+  const baseline = points[0].portfolioValue;
+  for (const point of points) {
+    point.profitLoss = point.portfolioValue - baseline;
+    point.profitLossPercent = baseline > 0 ? point.profitLoss / baseline * 100 : null;
+  }
+  const complete = historyComplete && parsed === transactions.length && priceResults.every(x=>!!x[1]);
+  const result = { ok:true, pnlStatus:complete ? "ready" : "partial",
+    source:"Solscan + KEXIUM + GeckoTerminal", period:"24H", cashFlowAdjusted:false,
+    points, pointCount:points.length, coverage,
+    message:"Estimated 24-hour portfolio change. External transfers are included; this is not cash-flow-adjusted trading profit." };
+  solscanPnlCache.set(cacheKey, { data:result, expiresAt:Date.now()+300000 });
+  return result;
+}
+
 async function coinStatsPnlHandler(address, period, res) {
     const config = { "24H": { range: "24h", interval: "hourly" } }[period];
     if (!process.env.COINSTATS_API_KEY) return res.status(503).json({ ok: false, pnlStatus: "unconfigured", error: "CoinStats API key is not configured on the test service." });
@@ -800,7 +908,15 @@ export default async function walletIntelligence(req, res) {
     if (!["24H","7D","30D"].includes(period))
       return res.status(400).json({ error: "Unsupported P&L period" });
     if (period === "24H") {
-      // Preserve the existing CoinStats 24-hour P&L path exactly.
+      if (String(req.query?.provider || "").toLowerCase() === "solscan") {
+        try { return res.status(200).json(await reconstructSolscan24hPnl(address)); }
+        catch (error) {
+          console.warn("KEXIUM Solscan 24H P&L reconstruction failed:", errorText(error));
+          return res.status(200).json({ ok:true, pnlStatus:"partial", source:"Solscan + KEXIUM",
+            period:"24H", points:[], error:errorText(error),
+            message:"Solscan could not complete the independent 24-hour reconstruction." });
+        }
+      }
       return await coinStatsPnlHandler(address, period, res);
     }
     try {
