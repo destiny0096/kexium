@@ -318,11 +318,14 @@ async function persistWalletSnapshot(data) {
   const db = getSnapshotDb();
   if (!db || !data?.address) return;
   try {
+    if (data.sol == null || data.solPriceUsd == null) return;
     const solBalance = Number(data.sol), solPrice = Number(data.solPriceUsd);
     if (!Number.isFinite(solBalance) || !Number.isFinite(solPrice) || solPrice <= 0) return;
     const positions = Array.isArray(data.positions) ? data.positions : [];
-    const priced = positions.filter(p => Number.isFinite(Number(p.estimatedExitValueUsd)));
+    const priced = positions.filter(p => p.estimatedExitValueUsd != null &&
+      Number.isFinite(Number(p.estimatedExitValueUsd)));
     const complete = data.sourceStatus?.tokenAccounts?.ok === true &&
+      data.sourceStatus?.tokenAccounts?.successfulPrograms === data.sourceStatus?.tokenAccounts?.totalPrograms &&
       priced.length === positions.length;
     const solValue = solBalance * solPrice;
     const tokenValue = priced.reduce((sum, p) => sum + Number(p.estimatedExitValueUsd || 0), 0);
