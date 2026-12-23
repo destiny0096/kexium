@@ -264,14 +264,18 @@ function renderActivity(){
    if(deltas.length>1&&incoming.length&&outgoing.length)summary="Swap";
    else if(incoming.length)summary="Received "+tokenName(incoming[0].mint);
    else if(outgoing.length)summary="Sent "+tokenName(outgoing[0].mint);
+   else if(tx&&Math.abs(Number(tx.solDelta||0))>0.00000001)summary=(Number(tx.solDelta)>0?"Received ":"Sent ")+Math.abs(Number(tx.solDelta)).toFixed(5)+" SOL";
+   else if(tx)summary=tx.failed?"Failed transaction":"Program interaction";
    const involved=[...new Map(deltas.map(d=>[d.mint,d])).values()];
    const txUrl='https://solscan.io/tx/'+encodeURIComponent(s.signature);
    const loading=transactionDetailLoading.has(s.signature),detailError=transactionDetailErrors.get(s.signature);
-   const loadAction=currentData.summaryOnly?'<span>Loading transaction details…</span>':
-     '<button type="button" class="detail-load-btn" data-load-transaction="'+s.signature+'" '+(loading?'disabled':'')+'>'+(loading?'Loading…':detailError?'Retry details':'Load details')+'</button>';
+   const loadAction=tx?'<span>Decoded · no token balance changes</span>':(currentData.summaryOnly?'<span>Loading transaction details…</span>':
+     '<button type="button" class="detail-load-btn" data-load-transaction="'+s.signature+'" '+(loading?'disabled':'')+'>'+(loading?'Loading…':detailError?'Retry details':'Load details')+'</button>');
    const tokenLinks=involved.length?involved.slice(0,3).map(d=>'<a class="token-link" target="_blank" rel="noopener noreferrer" href="https://solscan.io/token/'+encodeURIComponent(d.mint)+'" title="View '+esc(tokenName(d.mint))+' on Solscan">'+esc(tokenName(d.mint))+'</a>').join(' · '):loadAction;
-   const amounts=involved.slice(0,2).map(d=>(d.amountDelta>0?'+':'')+Number(d.amountDelta).toLocaleString(undefined,{maximumFractionDigits:6})+' '+esc(tokenName(d.mint))).join(' / ');
-   const summaryMarkup=involved.length?'<strong>'+esc(summary)+'</strong>':'<a class="token-link" target="_blank" rel="noopener noreferrer" href="'+txUrl+'" title="View transaction on Solscan">'+esc(tx?.type==="failed"?"Failed transaction":summary)+'</a>';
+   const tokenAmounts=involved.slice(0,2).map(d=>(d.amountDelta>0?'+':'')+Number(d.amountDelta).toLocaleString(undefined,{maximumFractionDigits:6})+' '+esc(tokenName(d.mint))).join(' / ');
+   const solAmount=tx&&Math.abs(Number(tx.solDelta||0))>0.00000001?(Number(tx.solDelta)>0?'+':'')+Number(tx.solDelta).toFixed(5)+' SOL':'';
+   const amounts=tokenAmounts||(solAmount?esc(solAmount):'');
+   const summaryMarkup=involved.length||tx?'<strong>'+esc(summary)+'</strong>':'<a class="token-link" target="_blank" rel="noopener noreferrer" href="'+txUrl+'" title="View transaction on Solscan">'+esc(summary)+'</a>';
    return '<tr><td>'+summaryMarkup+'<small>'+tokenLinks+'</small>'+(detailError?'<small class="detail-error">'+esc(detailError)+'</small>':'')+(amounts?'<small>'+amounts+'</small>':'')+'<small>Slot '+s.slot+'</small></td><td style="color:'+(s.err==null?'#58d5a3':'#ff8196')+'">'+(s.err==null?'Success':'Failed')+'</td><td>'+new Date((s.blockTime||0)*1000).toLocaleString()+'</td><td><a target="_blank" rel="noopener noreferrer" href="'+txUrl+'">'+short(s.signature)+'</a></td></tr>';
  }).join(""):'<tr><td colspan="4" style="text-align:center;padding:20px;color:#8d849e">No transactions in this filter.</td></tr>';
  toggle.classList.toggle("hidden",list.length<=7);
