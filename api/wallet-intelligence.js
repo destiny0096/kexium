@@ -314,7 +314,10 @@ export default async function walletIntelligence(req, res) {
 
   if (req.query?.pnl === "1") {
     const period = String(req.query?.period || "7D").toUpperCase();
-    const config = { "24H": { range: "24h", interval: "hourly" }, "7D": { interval: "daily", customDays: 7 }, "30D": { interval: "daily", customDays: 30 } }[period];
+    // Use CoinStats' documented rolling presets for daily history. Custom
+    // ISO windows were accepted with HTTP 200 but returned empty result sets
+    // for these Solana wallets, while the 24h preset populated correctly.
+    const config = { "24H": { range: "24h", interval: "hourly" }, "7D": { range: "1w", interval: "daily" }, "30D": { range: "1m", interval: "daily" } }[period];
     if (!config) return res.status(400).json({ error: "Unsupported P&L period" });
     if (!process.env.COINSTATS_API_KEY) return res.status(503).json({ ok: false, pnlStatus: "unconfigured", error: "CoinStats API key is missing on the test service." });
     const cacheKey = address + ":" + period, cached = pnlCache.get(cacheKey);
@@ -338,12 +341,7 @@ export default async function walletIntelligence(req, res) {
       if (status.payload?.status === "error") return res.status(200).json({ ok: true, pnlStatus: "error", period, error: status.payload?.message || "CoinStats could not index this wallet." });
       if (status.payload?.status !== "synced") return res.status(200).json({ ok: true, pnlStatus: "syncing", period, message: "CoinStats is still indexing this wallet's transaction history." });
       const params = new URLSearchParams({ address, connectionId: "solana", interval: config.interval });
-      if (config.range) params.set("range", config.range);
-      else {
-        const now = Date.now();
-        params.set("from", new Date(now - config.customDays * 86400000).toISOString());
-        params.set("to", new Date(now).toISOString());
-      }
+      params.set("range", config.range);
       const history = await coinStatsRequest("/wallet/pl/history?" + params.toString());
       if (history.response.status === 409) {
         const until = pnlSyncRequested.get(address) || 0;
