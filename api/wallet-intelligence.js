@@ -72,6 +72,107 @@ async function mapLimit(items, limit, worker) {
   return results;
 }
 
+async function solscanRequest(path, params = {}) {
+  const key = process.env.SOLSCAN_API_KEY;
+  if (!key) throw new Error("Solscan API key is not configured.");
+  const url = new URL("https://pro-api.solscan.io/v2.0/" + path);
+  for (const [name, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") url.searchParams.set(name, String(value));
+  }
+  const response = await fetch(url, {
+    headers: { accept: "application/json", token: key },
+    signal: AbortSignal.timeout(12000)
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload.success === false) {
+    const message = payload?.errors?.message || payload?.message || ("Solscan HTTP " + response.status);
+    throw new Error(message);
+  }
+  return payload.data;
+}
+async function solscanRpcFallback(method, params) {
+  if (!process.env.SOLSCAN_API_KEY) throw new Error("Solscan fallback is not configured.");
+  if (method === "getBalance") {
+    const data = await solscanRequest("account/detail", { address: params[0] });
+    if (!data || !Number.isFinite(Number(data.lamports))) throw new Error("Solscan did not return the wallet SOL balance.");
+    return { context: { slot: null }, value: Number(data.lamports) };
+  }
+  if (method === "getSignaturesForAddress") {
+    const config = params[1] || {};
+    const data = await solscanRequest("account/transactions", {
+      address: params[0], limit: Math.min(40, Math.max(10, Number(config.limit) || 40)),
+      before: config.before || undefined
+    });
+    return (Array.isArray(data) ? data : []).map(row => ({
+      signature: row.tx_hash, slot: row.slot, blockTime: row.block_time,
+      err: String(row.status || "").toLowerCase() === "success" ? null : { err: "Transaction failed" },
+      memo: null, confirmationStatus: "confirmed"
+    })).filter(row => typeof row.signature === "string");
+  }
+  if (method === "getTransaction") {
+    const signature = params[0];
+    const data = await solscanRequest("transaction/detail", { tx: signature });
+    if (!data || !Array.isArray(data.sol_bal_change)) throw new Error("Solscan returned no parsed transaction detail.");
+    const addresses = [...new Set(data.sol_bal_change.map(row => row.address).filter(Boolean))];
+    const preBalances = [], postBalances = [];
+    for (const address of addresses) {
+      const row = data.sol_bal_change.find(item => item.address === address);
+      preBalances.push(Number(row?.pre_balance || 0));
+      postBalances.push(Number(row?.post_balance || 0));
+    }
+    const tokenRows = Array.isArray(data.token_bal_change) ? data.token_bal_change : [];
+    const owners = new Map();
+    for (const row of tokenRows) {
+      const key = row.token_address + ":" + (row.owner || row.address || "");
+      const entry = owners.get(key) || { mint: row.token_address, owner: row.owner || null,
+        decimals: Number(row.decimals || 0), pre: 0, post: 0 };
+      entry.pre = Number(row.pre_balance || 0);
+      entry.post = Number(row.post_balance || 0);
+      owners.set(key, entry);
+    }
+    const balances = [...owners.values()].map(row => ({
+      mint: row.mint, owner: row.owner,
+      uiTokenAmount: {
+        uiAmountString: String(row.pre / Math.pow(10, row.decimals)),
+        decimals: row.decimals
+      }
+    }));
+    const postTokenBalances = [...owners.values()].map(row => ({
+      mint: row.mint, owner: row.owner,
+      uiTokenAmount: {
+        uiAmountString: String(row.post / Math.pow(10, row.decimals)),
+        decimals: row.decimals
+      }
+    }));
+    return {
+      slot: data.block_id, blockTime: data.block_time,
+      transaction: { message: { accountKeys: addresses } },
+      meta: {
+        err: Number(data.status) === 1 ? null : { err: "Transaction failed" },
+        fee: Number(data.fee || 0), preBalances, postBalances,
+        preTokenBalances: balances, postTokenBalances
+      }
+    };
+  }
+  if (method === "getTokenAccountsByOwner") {
+    // Solscan indexes all SPL token accounts together; only query it for the
+    // original SPL Token program to avoid duplicating Token-2022 balances.
+    if (params[1]?.programId === TOKEN_PROGRAMS[1]) return { value: [] };
+    const rows = await solscanRequest("account/token-accounts", {
+      address: params[0], type: "token", page: 1, page_size: 40, hide_zero: true
+    });
+    const value = (Array.isArray(rows) ? rows : []).map(row => {
+      const decimals = Number(row.token_decimals || 0);
+      const amount = Number(row.amount_str ?? row.amount ?? 0);
+      return { account: { data: { parsed: { info: {
+        mint: row.token_address,
+        tokenAmount: { uiAmountString: String(amount / Math.pow(10, decimals)), decimals }
+      }}}}};
+    });
+    return { value };
+  }
+  throw new Error("No Solscan fallback is available for " + method + ".");
+}
 async function rpc(method, params) {
   let lastError = null;
   const attempts = [];
@@ -119,8 +220,15 @@ async function rpc(method, params) {
       continue;
     }
   }
-  console.warn("KEXIUM Solana RPC providers exhausted:", JSON.stringify({ method, attempts }));
-  throw lastError || new Error("All configured Solana RPC providers are temporarily unavailable.");
+  console.warn("KEXIUM Solana RPC providers exhausted; trying indexed Solscan fallback:", JSON.stringify({ method, attempts }));
+  try {
+    const fallback = await solscanRpcFallback(method, params);
+    console.info("KEXIUM Solscan fallback succeeded:", method);
+    return fallback;
+  } catch (fallbackError) {
+    console.warn("KEXIUM Solscan fallback failed:", method, errorText(fallbackError));
+    throw lastError || fallbackError;
+  }
 }
 function errorText(reason) {
   return String(reason?.message || reason || "Provider unavailable").slice(0, 180);
