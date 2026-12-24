@@ -344,32 +344,20 @@ function renderChart(){
  const latest=points.length?points[points.length-1]:null;
  const pnlValue=latest&&Number.isFinite(Number(latest.profitLoss))?money(Number(latest.profitLoss)):"Unavailable";
  const pnlPercent=latest&&Number.isFinite(Number(latest.profitLossPercent))?" ("+(Number(latest.profitLossPercent)>0?"+":"")+Number(latest.profitLossPercent).toFixed(2)+"%)":"";
- headline.textContent=String(selected.length);
+ headline.textContent=pnlData?.provider==="Memecoin API"&&pnlData.summary?((Number(pnlData.summary.totalUsd)>0?"+":"")+money(Number(pnlData.summary.totalUsd)||0)):String(selected.length);
  document.getElementById("performanceCaption").textContent=snapshotPeriod?"KEXIUM reconstructed wallet performance · "+periodLabel:"Cash-flow-adjusted wallet P&L · "+periodLabel;
  document.getElementById("performanceAxis").innerHTML="<span>Start</span><span>Latest</span>";
  metrics.innerHTML='<div class="performance-metric"><span>'+(snapshotPeriod?"Portfolio change":"Profit &amp; Loss")+'</span><strong class="'+(latest?"":"pending")+'">'+esc(pnlLoading?"Indexing…":pnlValue+pnlPercent)+'</strong></div><div class="performance-metric"><span>Transactions</span><strong>'+selected.length.toLocaleString()+'</strong></div><div class="performance-metric"><span>Success rate</span><strong>'+successRate+'%</strong></div>';
  if(pnlLoading){el.innerHTML='<div class="empty-chart"><div><strong>Preparing wallet performance…</strong>'+(snapshotPeriod?"KEXIUM is reconstructing wallet balances and matching historical market prices.":"CoinStats is syncing historical transactions and calculating cash-flow-adjusted performance.")+'</div></div>';return;}
  if(pnlData?.provider==="Memecoin API"&&pnlData.summary){
-  const s=pnlData.summary,c=pnlData.coverage||{},fmt=v=>(Number(v)>0?"+":"")+money(Number(v)||0);
+  const summary=pnlData.summary,c=pnlData.coverage||{},fmt=v=>(Number(v)>0?"+":"")+money(Number(v)||0);
   const status=c.complete===true?"Coverage complete":"Partial transaction coverage";
-  metrics.innerHTML='<div class="performance-metric"><span>Total 24H P&amp;L</span><strong class="'+(Number(s.totalUsd)>=0?"positive":"negative")+'">'+esc(fmt(s.totalUsd))+'</strong></div><div class="performance-metric"><span>Realized</span><strong>'+esc(fmt(s.realizedUsd))+'</strong></div><div class="performance-metric"><span>Unrealized</span><strong>'+esc(fmt(s.unrealizedUsd))+'</strong></div><div class="performance-metric"><span>Coverage</span><strong>'+esc(status)+'</strong></div>';
-  // Memecoin API supplies a verified aggregate 24H result, not intraday samples.
-  // Draw the actual period change from the zero baseline to that verified endpoint;
-  // do not invent intermediate hourly P&L values.
-  const total=Number(s.totalUsd)||0,abs=Math.max(1,Math.abs(total)),left=48,right=584,top=18,bottom=132;
-  const y0=(top+bottom)/2,range=(bottom-top)/2;
-  const yEnd=total>=0?y0-(Math.abs(total)/abs)*range:y0+(Math.abs(total)/abs)*range;
-  const path="M "+left+" "+y0+" L "+right+" "+yEnd;
-  const area=path+" L "+right+" "+y0+" L "+left+" "+y0+" Z";
-  const positive=total>=0,stroke=positive?"#62dfad":"#ff829b";
-  const grid='<path d="M '+left+' '+y0+' H '+right+'" stroke="#8e78a5" stroke-opacity=".75" stroke-dasharray="4 5"/><path d="M '+left+' '+top+' H '+right+'" stroke="#56396f" stroke-opacity=".32" stroke-dasharray="3 6"/><path d="M '+left+' '+bottom+' H '+right+'" stroke="#56396f" stroke-opacity=".32" stroke-dasharray="3 6"/><text x="40" y="'+(y0+3)+'" text-anchor="end" fill="#a18eb5" font-size="9">$0</text><text x="40" y="'+(positive?top:bottom)+'" text-anchor="end" fill="#a18eb5" font-size="9">'+esc(fmt(total))+'</text>';
-  el.innerHTML='<svg viewBox="0 0 600 150" role="img" aria-label="24-hour net wallet profit and loss, '+esc(fmt(total))+'" preserveAspectRatio="none"><defs><linearGradient id="pnlFill" x1="0" x2="0" y1="0" y2="1"><stop stop-color="'+stroke+'" stop-opacity=".30"/><stop offset="1" stop-color="'+stroke+'" stop-opacity=".025"/></linearGradient></defs>'+grid+'<path d="'+area+'" fill="url(#pnlFill)"/><path d="'+path+'" fill="none" stroke="'+stroke+'" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="'+right+'" cy="'+yEnd+'" r="8" fill="'+stroke+'" opacity=".16"/><circle cx="'+right+'" cy="'+yEnd+'" r="4" fill="'+stroke+'" stroke="#f7eaff" stroke-width="1.5"/></svg>';
-  headline.textContent=fmt(total);
-  headline.style.color=positive?"#62dfad":"#ff829b";
-  const caption=document.getElementById("performanceCaption");if(caption)caption.textContent="Verified net P&L · 24-hour aggregate";
-  document.getElementById("performanceAxis").innerHTML="<span>24h ago · $0 baseline</span><span>Now · "+esc(fmt(total))+"</span>";
-  if(footnote)footnote.textContent="Aggregate 24H P&L · "+Number(c.trades||0)+" trades · "+Number(c.transactionsRead||0)+" transactions read · Intraday samples not supplied by provider · "+(pnlData.note||"Fees excluded");
-  return;
+  metrics.innerHTML='<div class="performance-metric"><span>Trading P&amp;L (24H)</span><strong class="'+(Number(summary.totalUsd)>=0?"positive":"negative")+'">'+esc(fmt(summary.totalUsd))+'</strong></div><div class="performance-metric"><span>Realized</span><strong>'+esc(fmt(summary.realizedUsd))+'</strong></div><div class="performance-metric"><span>Unrealized</span><strong>'+esc(fmt(summary.unrealizedUsd))+'</strong></div><div class="performance-metric"><span>Coverage</span><strong>'+esc(status)+'</strong></div>';
+  headline.textContent=fmt(summary.totalUsd);
+  headline.style.color=Number(summary.totalUsd)>=0?"#62dfae":"#ff8ca5";
+  document.getElementById("performanceCaption").textContent="Verified trading P&L · Last 24 hours";
+  if(footnote)footnote.textContent="Trading P&L: Memecoin API average-cost method · "+Number(c.trades||0)+" trades · "+Number(c.transactionsRead||0)+" transactions read · Fees excluded. Chart: estimated hourly portfolio value movement; external transfers may affect it.";
+  if(points.length<2){el.innerHTML='<div class="empty-chart"><div><strong>24H trading P&amp;L: '+esc(fmt(summary.totalUsd))+'</strong>Hourly portfolio history is not available yet. The chart will appear when verified balance and price history is available.</div></div>';return;}
  }
  if(!points.length){el.innerHTML='<div class="empty-chart"><div><strong>'+(pnlData?.pnlStatus==="collecting"?"Building KEXIUM wallet history":"Wallet P&amp;L unavailable for this period")+'</strong>'+esc(pnlError||pnlData?.message||"No historical points are available for this selected period.")+'</div></div>';return;}
  const chartDate=value=>{const n=Number(value);if(Number.isFinite(n)&&n>0)return new Date(n<1e12?n*1000:n);return new Date(value);};
@@ -380,7 +368,7 @@ function renderChart(){
  const pts=points.map((p,i)=>({...p,value:Number(p.profitLoss),percent:Number(p.profitLossPercent),dateValue:chartDate(p.date),x:x(i),y:y(Number(p.profitLoss))})).filter(p=>Number.isFinite(p.value)&&Number.isFinite(p.dateValue.getTime()));
  if(!pts.length){el.innerHTML='<div class="empty-chart"><div><strong>No chart values returned</strong>Historical P&amp;L points could not be plotted.</div></div>';return;}
  const firstDate=pts[0].dateValue,lastDate=pts[pts.length-1].dateValue;
- document.getElementById("performanceAxis").innerHTML="<span>"+esc(firstDate.toLocaleDateString(undefined,{month:"short",day:"numeric"}))+"</span><span>"+esc(lastDate.toLocaleDateString(undefined,{month:"short",day:"numeric"}))+"</span>";
+ document.getElementById("performanceAxis").innerHTML=performancePeriod==="24H"?"<span>"+esc(firstDate.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}))+"</span><span>"+esc(lastDate.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}))+"</span>":"<span>"+esc(firstDate.toLocaleDateString(undefined,{month:"short",day:"numeric"}))+"</span><span>"+esc(lastDate.toLocaleDateString(undefined,{month:"short",day:"numeric"}))+"</span>";
  const baseline=y(0),path=pts.map((p,i)=>{if(!i)return "M "+p.x+" "+p.y;const q=pts[i-1],cx=(q.x+p.x)/2;return " C "+cx+" "+q.y+", "+cx+" "+p.y+", "+p.x+" "+p.y;}).join("");
  const area=path+" L "+pts[pts.length-1].x+" "+baseline+" L "+pts[0].x+" "+baseline+" Z";
  const grid=[0,.5,1].map(r=>{const value=max-r*spread,yy=y(value);return '<path d="M '+left+' '+yy+' H '+right+'" stroke="#56396f" stroke-opacity="'+(r===1?".72":".34")+'" stroke-dasharray="'+(r===1?"0":"3 6")+'"/><text x="35" y="'+(yy+3)+'" text-anchor="end" fill="#a18eb5" font-size="9">'+esc(money(value))+'</text>';}).join("");
