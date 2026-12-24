@@ -19,10 +19,13 @@ const RPC_ENDPOINTS = [...new Set([
   process.env.SOLANA_RPC_URL
 ].filter(Boolean))];
 const rpcCooldownUntil = new Map();
+const rpcResultCache = new Map();
+const rpcInFlight = new Map();
+const RPC_TRANSACTION_CACHE_TTL_MS = 15 * 60 * 1000;
 // Keep the first screen fast: the summary endpoint only requests balance + signatures.
 // Enrichment is deliberately bounded and runs after the summary is already visible.
-const DETAIL_LIMIT = 7;
-const DETAIL_CONCURRENCY = 3;
+const DETAIL_LIMIT = 5;
+const DETAIL_CONCURRENCY = 2;
 const PRICE_CONCURRENCY = 3;
 const PRICE_FALLBACK_LIMIT = 50;
 // Hold market quotes steady so repeated wallet visits do not create valuation jumps.
@@ -173,7 +176,7 @@ async function solscanRpcFallback(method, params) {
   }
   throw new Error("No Solscan fallback is available for " + method + ".");
 }
-async function rpc(method, params) {
+async function rpcUncached(method, params) {
   let lastError = null;
   const attempts = [];
   const now = Date.now();
@@ -197,7 +200,9 @@ async function rpc(method, params) {
       if (!response.ok) {
         lastError = new Error("Solana RPC HTTP " + response.status);
         attempts.push({ host, outcome: "http_error", status: response.status, elapsedMs });
-        rpcCooldownUntil.set(endpoint, Date.now() + (response.status === 429 ? 30000 : 8000));
+        const retryAfter = Number(response.headers.get("retry-after"));
+        const cooldownMs = response.status === 429 ? Math.max(90000, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 0) : 15000;
+        rpcCooldownUntil.set(endpoint, Date.now() + cooldownMs);
         continue;
       }
       const payload = await response.json();
@@ -206,7 +211,7 @@ async function rpc(method, params) {
         const rateLimited = /429|rate.?limit|too many requests/i.test(errorText(lastError));
         attempts.push({ host, outcome: "rpc_error", code: payload.error.code ?? null,
           message: errorText(lastError), elapsedMs });
-        rpcCooldownUntil.set(endpoint, Date.now() + (rateLimited ? 30000 : 8000));
+        rpcCooldownUntil.set(endpoint, Date.now() + (rateLimited ? 90000 : 15000));
         continue;
       }
       rpcCooldownUntil.delete(endpoint);
@@ -216,9 +221,15 @@ async function rpc(method, params) {
       lastError = error;
       const rateLimited = /429|rate.?limit|too many requests/i.test(errorText(error));
       attempts.push({ host, outcome: "request_error", error: errorText(error), elapsedMs: Date.now() - startedAt });
-      rpcCooldownUntil.set(endpoint, Date.now() + (rateLimited ? 30000 : 8000));
+      rpcCooldownUntil.set(endpoint, Date.now() + (rateLimited ? 90000 : 15000));
       continue;
     }
+  }
+  // Solscan transaction/detail is not available on the configured key tier.
+  // Do not spend another request on a known-unauthorized endpoint.
+  if (method === "getTransaction") {
+    console.warn("KEXIUM transaction detail unavailable from free RPC endpoints:", JSON.stringify({ method, attempts }));
+    throw lastError || new Error("Transaction details are temporarily unavailable from free RPC providers.");
   }
   console.warn("KEXIUM Solana RPC providers exhausted; trying indexed Solscan fallback:", JSON.stringify({ method, attempts }));
   try {
@@ -229,6 +240,24 @@ async function rpc(method, params) {
     console.warn("KEXIUM Solscan fallback failed:", method, errorText(fallbackError));
     throw lastError || fallbackError;
   }
+}
+
+async function rpc(method, params) {
+  if (method !== "getTransaction") return rpcUncached(method, params);
+  const signature = String(params?.[0] || "");
+  if (!signature) return rpcUncached(method, params);
+  const now = Date.now();
+  const cached = rpcResultCache.get(signature);
+  if (cached && cached.expiresAt > now) return cached.value;
+  if (cached) rpcResultCache.delete(signature);
+  if (rpcInFlight.has(signature)) return rpcInFlight.get(signature);
+  const pending = rpcUncached(method, params).then(value => {
+    rpcResultCache.set(signature, { value, expiresAt: Date.now() + RPC_TRANSACTION_CACHE_TTL_MS });
+    while (rpcResultCache.size > 500) rpcResultCache.delete(rpcResultCache.keys().next().value);
+    return value;
+  }).finally(() => rpcInFlight.delete(signature));
+  rpcInFlight.set(signature, pending);
+  return pending;
 }
 function errorText(reason) {
   return String(reason?.message || reason || "Provider unavailable").slice(0, 180);
