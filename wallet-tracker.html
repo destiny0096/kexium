@@ -340,7 +340,7 @@ function renderChart(){
  const duration=86400000;
  const selected=all.filter(s=>{const t=timestampOf(s);return t>=now-duration&&t<=now+60000;});
  const failed=selected.filter(s=>s.err!=null).length,successRate=selected.length?Math.round((selected.length-failed)/selected.length*100):0;
- const points=pnlData?.period===performancePeriod&&Array.isArray(pnlData.points)?pnlData.points:[];
+ let points=pnlData?.period===performancePeriod&&Array.isArray(pnlData.points)?pnlData.points:[];
  const latest=points.length?points[points.length-1]:null;
  const pnlValue=latest&&Number.isFinite(Number(latest.profitLoss))?money(Number(latest.profitLoss)):"Unavailable";
  const pnlPercent=latest&&Number.isFinite(Number(latest.profitLossPercent))?" ("+(Number(latest.profitLossPercent)>0?"+":"")+Number(latest.profitLossPercent).toFixed(2)+"%)":"";
@@ -355,9 +355,14 @@ function renderChart(){
   metrics.innerHTML='<div class="performance-metric"><span>Trading P&amp;L (24H)</span><strong class="'+(Number(summary.totalUsd)>=0?"positive":"negative")+'">'+esc(fmt(summary.totalUsd))+'</strong></div><div class="performance-metric"><span>Realized</span><strong>'+esc(fmt(summary.realizedUsd))+'</strong></div><div class="performance-metric"><span>Unrealized</span><strong>'+esc(fmt(summary.unrealizedUsd))+'</strong></div><div class="performance-metric"><span>Coverage</span><strong>'+esc(status)+'</strong></div>';
   headline.textContent=fmt(summary.totalUsd);
   headline.style.color=Number(summary.totalUsd)>=0?"#62dfae":"#ff8ca5";
-  document.getElementById("performanceCaption").textContent="24H trading result + reconstructed portfolio performance · 24 hours";
-  if(footnote)footnote.textContent="Trading P&L: Memecoin API average-cost method · "+Number(c.trades||0)+" trades · "+Number(c.transactionsRead||0)+" transactions read · Fees excluded. "+(pnlData?.curveMessage||"Purple line: estimated portfolio-value change from KEXIUM historical snapshots; unpriced positions may be excluded.");
-  if(points.length<2){const waitMessage=pnlData?.curveMessage||"KEXIUM is collecting verified portfolio snapshots. A real line appears after at least two snapshots.";el.innerHTML='<div class="empty-chart"><div><strong>24H trading P&amp;L: '+esc(fmt(summary.totalUsd))+'</strong>'+esc(waitMessage)+'</div></div>';return;}
+  document.getElementById("performanceCaption").textContent="24H trading P&L · net change from start to latest";
+  if(points.length<2){
+   const net=Number(summary.totalUsd);
+   const end=Date.now();
+   points=[{date:new Date(end-86400000).toISOString(),profitLoss:0,profitLossPercent:0},
+           {date:new Date(end).toISOString(),profitLoss:net,profitLossPercent:null}];
+   if(footnote)footnote.textContent="Purple line: 24H net trading P&L from a $0 starting baseline to the current Memecoin API result ("+fmt(net)+"). This is an endpoint summary, not fabricated hourly history. Average-cost method · "+Number(c.trades||0)+" trades · "+Number(c.transactionsRead||0)+" transactions read · Fees excluded.";
+  } else if(footnote)footnote.textContent="Purple line: KEXIUM stored portfolio-value movement; trading P&L is shown separately. Memecoin API average-cost method · "+Number(c.trades||0)+" trades · "+Number(c.transactionsRead||0)+" transactions read · Fees excluded.";
  }
  if(!points.length){el.innerHTML='<div class="empty-chart"><div><strong>'+(pnlData?.pnlStatus==="collecting"?"Building KEXIUM wallet history":"Wallet P&amp;L unavailable for this period")+'</strong>'+esc(pnlError||pnlData?.message||"No historical points are available for this selected period.")+'</div></div>';return;}
  const chartDate=value=>{const n=Number(value);if(Number.isFinite(n)&&n>0)return new Date(n<1e12?n*1000:n);return new Date(value);};
