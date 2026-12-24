@@ -908,12 +908,12 @@ async function readWalletSnapshotCurve(address, period = "24H") {
   if (!db) return { points:[], pointCount:0, curveSource:"KEXIUM stored wallet snapshots",
     curveMessage:"Wallet snapshot history is not configured on this test service." };
   const days = period === "24H" ? 1 : period === "7D" ? 7 : 30;
-  const rows = await db\`SELECT captured_at, portfolio_value_usd, priced_token_count,
+  const rows = await db`SELECT captured_at, portfolio_value_usd, priced_token_count,
       unpriced_token_count, valuation_status, pricing_source
     FROM wallet_pnl_snapshots
-    WHERE wallet_address = \${address}
-      AND captured_at >= NOW() - (\${days}::text || ' days')::interval
-    ORDER BY captured_at ASC LIMIT 300\`;
+    WHERE wallet_address = ${address}
+      AND captured_at >= NOW() - (${days}::text || ' days')::interval
+    ORDER BY captured_at ASC LIMIT 300`;
   const usable = rows.filter(row => Number.isFinite(Number(row.portfolio_value_usd)) &&
     Number(row.portfolio_value_usd) >= 0);
   if (usable.length < 2) return {
