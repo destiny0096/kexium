@@ -355,8 +355,8 @@ function renderChart(){
   metrics.innerHTML='<div class="performance-metric"><span>Trading P&amp;L (24H)</span><strong class="'+(Number(summary.totalUsd)>=0?"positive":"negative")+'">'+esc(fmt(summary.totalUsd))+'</strong></div><div class="performance-metric"><span>Realized</span><strong>'+esc(fmt(summary.realizedUsd))+'</strong></div><div class="performance-metric"><span>Unrealized</span><strong>'+esc(fmt(summary.unrealizedUsd))+'</strong></div><div class="performance-metric"><span>Coverage</span><strong>'+esc(status)+'</strong></div>';
   headline.textContent=fmt(summary.totalUsd);
   headline.style.color=Number(summary.totalUsd)>=0?"#62dfae":"#ff8ca5";
-  document.getElementById("performanceCaption").textContent="Trading P&L + estimated portfolio trend · 24 hours";
-  if(footnote)footnote.textContent="Trading P&L: Memecoin API average-cost method · "+Number(c.trades||0)+" trades · "+Number(c.transactionsRead||0)+" transactions read · Fees excluded. Chart: estimated hourly portfolio value movement; external transfers may affect it.";
+  document.getElementById("performanceCaption").textContent="24H trading result + reconstructed portfolio performance · 24 hours";
+  if(footnote)footnote.textContent="Trading P&L: Memecoin API average-cost method · "+Number(c.trades||0)+" trades · "+Number(c.transactionsRead||0)+" transactions read · Fees excluded. Purple line: reconstructed portfolio-value change from on-chain balances and historical prices; transfers are included.";
   if(points.length<2){el.innerHTML='<div class="empty-chart"><div><strong>24H trading P&amp;L: '+esc(fmt(summary.totalUsd))+'</strong>Hourly portfolio history is not available yet. The chart will appear when verified balance and price history is available.</div></div>';return;}
  }
  if(!points.length){el.innerHTML='<div class="empty-chart"><div><strong>'+(pnlData?.pnlStatus==="collecting"?"Building KEXIUM wallet history":"Wallet P&amp;L unavailable for this period")+'</strong>'+esc(pnlError||pnlData?.message||"No historical points are available for this selected period.")+'</div></div>';return;}
