@@ -468,7 +468,9 @@ async function reconstructHistoricalWalletPnl(address, period) {
   const currentHoldings = new Map(current.positions.map(p => [p.mint, Number(p.amount || 0)]));
   const deltasByMint = new Map(), events = [];
   let nativeDelta = 0, parsed = 0;
-  await mapLimit(inRange, 6, async row => {
+  // Public Solana RPCs throttle bursts; keep historical transaction reconstruction gentle.
+  // Six concurrent getTransaction calls caused 429s and left the chart without enough points.
+  await mapLimit(inRange, 2, async row => {
     try {
       const tx = await rpc("getTransaction", [row.signature, {
         commitment:"confirmed", encoding:"jsonParsed", maxSupportedTransactionVersion: 1
@@ -502,7 +504,12 @@ async function reconstructHistoricalWalletPnl(address, period) {
     });
   // GeckoTerminal's free public tier is rate-limited. Price the four largest
   // token positions plus SOL; report reduced coverage rather than fabricating values.
-  const selectedMints = rankedMints.slice(0,4);
+  // Include more of the wallet's actually priced holdings so the curve can still
+  // be reconstructed when one or two large tokens have no GeckoTerminal pool history.
+  const selectedMints = rankedMints.filter(mint => {
+    const position = current.positions.find(p => p.mint === mint);
+    return Number(position?.spotValueUsd || 0) > 0;
+  }).slice(0,8);
   const assets = [WSOL, ...selectedMints];
   const timeframe = period === "30D" ? "day" : "hour";
   const seriesResults = await mapLimit(assets, 2, async mint => {
