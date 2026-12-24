@@ -902,6 +902,48 @@ async function persistWalletSnapshot(data) {
   }
 }
 
+
+async function readWalletSnapshotCurve(address, period = "24H") {
+  const db = getSnapshotDb();
+  if (!db) return { points:[], pointCount:0, curveSource:"KEXIUM stored wallet snapshots",
+    curveMessage:"Wallet snapshot history is not configured on this test service." };
+  const days = period === "24H" ? 1 : period === "7D" ? 7 : 30;
+  const rows = await db\`SELECT captured_at, portfolio_value_usd, priced_token_count,
+      unpriced_token_count, valuation_status, pricing_source
+    FROM wallet_pnl_snapshots
+    WHERE wallet_address = \${address}
+      AND captured_at >= NOW() - (\${days}::text || ' days')::interval
+    ORDER BY captured_at ASC LIMIT 300\`;
+  const usable = rows.filter(row => Number.isFinite(Number(row.portfolio_value_usd)) &&
+    Number(row.portfolio_value_usd) >= 0);
+  if (usable.length < 2) return {
+    points:[], pointCount:usable.length, curveSource:"KEXIUM stored wallet snapshots",
+    curveCoverage:{ snapshots:usable.length, requiredSnapshots:2,
+      latestSnapshotAt:usable.length ? usable[usable.length-1].captured_at : null },
+    curveMessage:usable.length
+      ? "KEXIUM has recorded the first portfolio snapshot. More snapshots are needed to draw a real performance line."
+      : "KEXIUM is waiting for its first stored portfolio snapshots. The line will appear after at least two snapshots have been collected."
+  };
+  const baseline = Number(usable[0].portfolio_value_usd);
+  const points = usable.map(row => {
+    const value = Number(row.portfolio_value_usd), change = value - baseline;
+    return { date:new Date(row.captured_at).toISOString(), portfolioValue:value,
+      profitLoss:change, profitLossPercent:baseline > 0 ? change / baseline * 100 : null,
+      pricedAssets:Number(row.priced_token_count || 0) + 1,
+      valuationStatus:row.valuation_status || "partial" };
+  });
+  return { points, pointCount:points.length,
+    curveSource:"KEXIUM stored portfolio snapshots",
+    chartMetric:"estimated portfolio value change",
+    curveCoverage:{ snapshots:points.length,
+      valuationStatuses:[...new Set(usable.map(row => row.valuation_status || "partial"))],
+      firstSnapshotAt:usable[0].captured_at,
+      latestSnapshotAt:usable[usable.length-1].captured_at,
+      pricedTokensLatest:Number(usable[usable.length-1].priced_token_count || 0),
+      unpricedTokensLatest:Number(usable[usable.length-1].unpriced_token_count || 0) },
+    curveMessage:"Purple line: change in KEXIUM's stored portfolio valuation between snapshots. This is estimated portfolio movement, not Memecoin API trading P&L. Unpriced token positions may be excluded." };
+}
+
 export default async function walletIntelligence(req, res) {
   res.setHeader("Cache-Control", "private, max-age=10, stale-while-revalidate=20");
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
@@ -1073,18 +1115,25 @@ export default async function walletIntelligence(req, res) {
       const aggregate = await memecoinPnlHandler(address, null);
       if (!aggregate?.ok) return res.status(502).json(aggregate || {ok:false,pnlStatus:"error",error:"Memecoin API unavailable."});
       try {
-        const curve = await reconstructHistoricalWalletPnl(address, "24H");
-        return res.status(200).json({...aggregate, points:curve.points || [],
-          curveSource:curve.source || "KEXIUM + GeckoTerminal",
-          curveCoverage:curve.coverage || null,
-          curveMessage:curve.message || null,
+        const storedCurve = await readWalletSnapshotCurve(address, "24H");
+        if (storedCurve.points.length >= 2) {
+          return res.status(200).json({...aggregate, ...storedCurve,
+            message:aggregate.message + " The line chart uses KEXIUM's stored portfolio snapshots; trading P&L is shown separately."});
+        }
+        const reconstructed = await reconstructHistoricalWalletPnl(address, "24H");
+        const fallbackPoints = reconstructed.points || [];
+        return res.status(200).json({...aggregate,
+          points:fallbackPoints.length >= 2 ? fallbackPoints : storedCurve.points,
+          curveSource:fallbackPoints.length >= 2 ? (reconstructed.source || "KEXIUM + GeckoTerminal") : storedCurve.curveSource,
+          curveCoverage:fallbackPoints.length >= 2 ? reconstructed.coverage || null : storedCurve.curveCoverage,
+          curveMessage:fallbackPoints.length >= 2 ? reconstructed.message : storedCurve.curveMessage,
           chartMetric:"estimated portfolio value change",
-          message:aggregate.message + (curve.points?.length >= 2
-            ? " The line chart shows estimated hourly portfolio value movement; trading P&L is shown separately."
-            : " Intraday portfolio history is not available yet; no synthetic line is shown.")});
+          message:aggregate.message + (fallbackPoints.length >= 2
+            ? " The line chart shows reconstructed portfolio movement; trading P&L is shown separately."
+            : " " + (storedCurve.curveMessage || "Verified portfolio history is still being collected; no synthetic line is shown."))});
       } catch (error) {
-        console.warn("KEXIUM 24H portfolio curve reconstruction failed:",errorText(error));
-        return res.status(200).json({...aggregate,points:[],curveMessage:"Intraday portfolio history is temporarily unavailable."});
+        console.warn("KEXIUM 24H stored portfolio curve failed:",errorText(error));
+        return res.status(200).json({...aggregate,points:[],curveMessage:"KEXIUM could not load stored portfolio history right now."});
       }
     }
     try {
