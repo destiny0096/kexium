@@ -441,7 +441,7 @@ async function reconstructHistoricalWalletPnl(address, period) {
   const cacheKey = address + ":" + period;
   const cached = historicalPnlCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.data;
-  const days = period === "7D" ? 7 : 30;
+  const days = period === "24H" ? 1 : period === "7D" ? 7 : 30;
   const now = Date.now(), start = now - days * 86400000;
   const current = await buildWalletResponse(address);
   if (!current || current.sol == null || !Array.isArray(current.positions))
@@ -504,16 +504,17 @@ async function reconstructHistoricalWalletPnl(address, period) {
   // token positions plus SOL; report reduced coverage rather than fabricating values.
   const selectedMints = rankedMints.slice(0,4);
   const assets = [WSOL, ...selectedMints];
-  const timeframe = period === "7D" ? "hour" : "day";
+  const timeframe = period === "30D" ? "day" : "hour";
   const seriesResults = await mapLimit(assets, 2, async mint => {
     try { return [mint, await historicalPoolSeries(mint, timeframe, start)]; }
     catch (error) { return [mint, null]; }
   });
   const series = new Map(seriesResults);
   const points = [];
-  const step = period === "7D" ? 6 * 60 * 60 * 1000 : 86400000;
+  const step = period === "24H" ? 60 * 60 * 1000 : period === "7D" ? 6 * 60 * 60 * 1000 : 86400000;
   const timeline = [];
   for (let t = start; t <= now; t += step) timeline.push(t);
+  if (timeline[timeline.length - 1] !== now) timeline.push(now);
   let eventIndex = 0;
   const running = new Map(startHoldings), runningSol = { value:startSol };
   for (const timestamp of timeline) {
@@ -671,10 +672,10 @@ async function reconstructSolscan24hPnl(address) {
 const memecoinPnlCache = new Map();
 async function memecoinPnlHandler(address, res) {
   const cached = memecoinPnlCache.get(address);
-  if (cached && cached.expiresAt > Date.now()) return res.status(200).json(cached.data);
+  if (cached && cached.expiresAt > Date.now()) return res ? res.status(200).json(cached.data) : cached.data;
   const apiKey = process.env.MEMECOIN_API_KEY;
-  if (!apiKey) return res.status(503).json({ ok:false, pnlStatus:"unconfigured",
-    provider:"Memecoin API", error:"MEMECOIN_API_KEY is not configured." });
+  if (!apiKey) { const result = { ok:false, pnlStatus:"unconfigured",
+    provider:"Memecoin API", error:"MEMECOIN_API_KEY is not configured." }; return res ? res.status(503).json(result) : result; }
   try {
     const response = await fetch("https://api.crypto2api.com/v1/crypto/wallet/" +
       encodeURIComponent(address) + "/pnl?chain=solana&days=1", {
@@ -684,11 +685,11 @@ async function memecoinPnlHandler(address, res) {
     const payload = await response.json().catch(() => ({}));
     const data = payload?.data;
     if (!response.ok || !data || !Number.isFinite(Number(data.total_usd))) {
-      return res.status(response.status === 429 ? 429 : 502).json({
+      const failure = {
         ok:false, pnlStatus:"error", provider:"Memecoin API",
         providerStatus:response.status,
         error:payload?.error?.message || payload?.message || "Memecoin API did not return a valid 24-hour P&L result."
-      });
+      }; return res ? res.status(response.status === 429 ? 429 : 502).json(failure) : failure;
     }
     const coverage = data.coverage || {};
     const complete = coverage.complete === true;
@@ -718,11 +719,12 @@ async function memecoinPnlHandler(address, res) {
         : (data.note || "Memecoin API returned partial transaction coverage. Treat this P&L as an estimate.")
     };
     memecoinPnlCache.set(address,{data:result,expiresAt:Date.now()+5000});
-    return res.status(200).json(result);
+    return res ? res.status(200).json(result) : result;
   } catch (error) {
     console.warn("KEXIUM Memecoin API 24H P&L failed:",errorText(error));
-    return res.status(502).json({ok:false,pnlStatus:"error",provider:"Memecoin API",
-      error:"Memecoin API is temporarily unavailable. " + errorText(error)});
+    const failure = {ok:false,pnlStatus:"error",provider:"Memecoin API",
+      error:"Memecoin API is temporarily unavailable. " + errorText(error)};
+    return res ? res.status(502).json(failure) : failure;
   }
 }
 
@@ -1052,7 +1054,6 @@ export default async function walletIntelligence(req, res) {
     if (!["24H","7D","30D"].includes(period))
       return res.status(400).json({ error: "Unsupported P&L period" });
     if (period === "24H") {
-      return await memecoinPnlHandler(address, res);
       if (String(req.query?.provider || "").toLowerCase() === "solscan") {
         try { return res.status(200).json(await reconstructSolscan24hPnl(address)); }
         catch (error) {
@@ -1062,7 +1063,22 @@ export default async function walletIntelligence(req, res) {
             message:"Solscan could not complete the independent 24-hour reconstruction." });
         }
       }
-      return await coinStatsPnlHandler(address, period, res);
+      const aggregate = await memecoinPnlHandler(address, null);
+      if (!aggregate?.ok) return res.status(502).json(aggregate || {ok:false,pnlStatus:"error",error:"Memecoin API unavailable."});
+      try {
+        const curve = await reconstructHistoricalWalletPnl(address, "24H");
+        return res.status(200).json({...aggregate, points:curve.points || [],
+          curveSource:curve.source || "KEXIUM + GeckoTerminal",
+          curveCoverage:curve.coverage || null,
+          curveMessage:curve.message || null,
+          chartMetric:"estimated portfolio value change",
+          message:aggregate.message + (curve.points?.length >= 2
+            ? " The line chart shows estimated hourly portfolio value movement; trading P&L is shown separately."
+            : " Intraday portfolio history is not available yet; no synthetic line is shown.")});
+      } catch (error) {
+        console.warn("KEXIUM 24H portfolio curve reconstruction failed:",errorText(error));
+        return res.status(200).json({...aggregate,points:[],curveMessage:"Intraday portfolio history is temporarily unavailable."});
+      }
     }
     try {
       const data = await reconstructHistoricalWalletPnl(address, period);
