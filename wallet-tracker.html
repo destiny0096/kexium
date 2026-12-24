@@ -368,7 +368,7 @@ function renderChart(){
  const chartDate=value=>{const n=Number(value);if(Number.isFinite(n)&&n>0)return new Date(n<1e12?n*1000:n);return new Date(value);};
  const values=points.map(p=>Number(p.profitLoss)).filter(Number.isFinite);
  if(!values.length){el.innerHTML='<div class="empty-chart"><div><strong>No chart values returned</strong>Historical pricing has not returned usable P&amp;L values for this period.</div></div>';return;}
- const min=Math.min(0,...values),max=Math.max(0,...values),spread=Math.max(1,max-min),left=42,right=584,top=18,bottom=132;
+ let min=Math.min(0,...values),max=Math.max(0,...values);if(max-min<0.000001){min=-1;max=1;}const spread=max-min,left=42,right=584,top=18,bottom=132;
  const x=i=>left+(right-left)*i/Math.max(1,points.length-1),y=v=>bottom-((v-min)/spread)*(bottom-top);
  const pts=points.map((p,i)=>({...p,value:Number(p.profitLoss),percent:Number(p.profitLossPercent),dateValue:chartDate(p.date),x:x(i),y:y(Number(p.profitLoss))})).filter(p=>Number.isFinite(p.value)&&Number.isFinite(p.dateValue.getTime()));
  if(!pts.length){el.innerHTML='<div class="empty-chart"><div><strong>No chart values returned</strong>Historical P&amp;L points could not be plotted.</div></div>';return;}
