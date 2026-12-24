@@ -1120,8 +1120,15 @@ export default async function walletIntelligence(req, res) {
           return res.status(200).json({...aggregate, ...storedCurve,
             message:aggregate.message + " The line chart uses KEXIUM's stored portfolio snapshots; trading P&L is shown separately."});
         }
-        const reconstructed = await reconstructHistoricalWalletPnl(address, "24H");
-        const fallbackPoints = reconstructed.points || [];
+        let reconstructed = null;
+        let reconstructionError = null;
+        try {
+          reconstructed = await reconstructHistoricalWalletPnl(address, "24H");
+        } catch (error) {
+          reconstructionError = errorText(error);
+          console.warn("KEXIUM 24H reconstructed curve unavailable; keeping stored snapshot status:", reconstructionError);
+        }
+        const fallbackPoints = reconstructed?.points || [];
         return res.status(200).json({...aggregate,
           points:fallbackPoints.length >= 2 ? fallbackPoints : storedCurve.points,
           curveSource:fallbackPoints.length >= 2 ? (reconstructed.source || "KEXIUM + GeckoTerminal") : storedCurve.curveSource,
@@ -1130,7 +1137,8 @@ export default async function walletIntelligence(req, res) {
           chartMetric:"estimated portfolio value change",
           message:aggregate.message + (fallbackPoints.length >= 2
             ? " The line chart shows reconstructed portfolio movement; trading P&L is shown separately."
-            : " " + (storedCurve.curveMessage || "Verified portfolio history is still being collected; no synthetic line is shown."))});
+            : " " + (storedCurve.curveMessage || "Verified portfolio history is still being collected; no synthetic line is shown.")),
+          curveDiagnostic:reconstructionError ? "Historical reconstruction unavailable because Solana RPC providers are rate-limiting requests." : null});
       } catch (error) {
         console.warn("KEXIUM 24H stored portfolio curve failed:",errorText(error));
         return res.status(200).json({...aggregate,points:[],curveMessage:"KEXIUM could not load stored portfolio history right now."});
