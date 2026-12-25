@@ -883,12 +883,14 @@ async function reconstructOnchain24hPnl(address) {
     if (event) tradeEvents.push(event);
   }
   if (!tradeEvents.length) {
-    const result = { ok:true, pnlStatus:"no_trades", source:"KEXIUM on-chain trade ledger",
+    const result = { ok:true, pnlStatus:detailsFailed ? "partial" : "no_trades", source:"KEXIUM on-chain trade ledger",
       period:"24H", points:[], summary:null,
       coverage:{ transactionsRead:validDetails.length, transactionsInWindow:inWindow.length,
         transactionDetailsFailed:detailsFailed, tradesDetected:0, historyPages:pagesFetched,
         historyComplete },
-      message:"KEXIUM inspected the available on-chain transactions but found no swaps it could verify against supported Solana trading programs. No $0 P&L has been assumed." };
+      message:detailsFailed
+        ? "KEXIUM could not decode every transaction, so it cannot confirm whether this wallet traded in the selected window. No P&L is reported."
+        : "KEXIUM inspected the available on-chain transactions but found no swaps it could verify against supported Solana trading programs. No $0 P&L has been assumed." };
     onchainPnlCache.set(address,{data:result,expiresAt:Date.now()+60000});
     return result;
   }
