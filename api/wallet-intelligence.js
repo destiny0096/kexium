@@ -829,7 +829,7 @@ async function reconstructOnchain24hPnl(address) {
       points:[], message:"Current wallet balances could not be verified, so trading P&L is unavailable." };
 
   let signatures = [], before = null, historyComplete = false, pagesFetched = 0;
-  const maxPages = 5, maxPriorRows = 60;
+  const maxPages = 5, maxPriorRows = 20;
   for (let page = 0; page < maxPages; page++) {
     const rows = await rpc("getSignaturesForAddress", [address, {
       limit:1000, ...(before ? { before } : {}), commitment:"confirmed"
@@ -845,7 +845,7 @@ async function reconstructOnchain24hPnl(address) {
   }
   const allInWindow = signatures.filter(row => Number(row.blockTime || 0) * 1000 >= start &&
     Number(row.blockTime || 0) * 1000 <= now);
-  const inWindow = allInWindow.slice(0, 250);
+  const inWindow = allInWindow.slice(0, 150);
   const prior = signatures.filter(row => Number(row.blockTime || 0) * 1000 < start)
     .slice(0, maxPriorRows);
   const scanRows = [...inWindow, ...prior].filter(row => row?.signature)
