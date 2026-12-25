@@ -840,6 +840,23 @@ async function memecoinPnlHandler(address, res) {
     }
     const coverage = data.coverage || {};
     const complete = coverage.complete === true;
+    const trades = Number(coverage.trades || 0);
+    // A provider response with no identified swaps is not evidence of $0 P&L.
+    // Do not turn a zero-trade aggregate into a successful zero-profit result.
+    if (trades === 0) {
+      return {
+        ok:true, pnlStatus:"no_trades", period:"24H",
+        provider:"Memecoin API", source:"Memecoin API", summary:null, points:[],
+        coverage:{
+          transactionsRead:Number(coverage.transactions_read || 0),
+          transactionsInWindow:Number(coverage.transactions_in_window || 0),
+          trades, complete, oldestReadAt:coverage.oldest_read_at || null
+        },
+        method:data.method || "Average cost",
+        message:"The provider found no completed trades in this 24-hour window. KEXIUM will not report $0.00 as verified P&L; there is not enough trade evidence to calculate a result.",
+        calculatedAt:new Date().toISOString(), cached:payload.cached === true
+      };
+    }
     const result = {
       ok:true, pnlStatus:complete ? "ready" : "partial", period:"24H",
       provider:"Memecoin API", source:"Memecoin API",
