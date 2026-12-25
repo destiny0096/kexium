@@ -13,9 +13,9 @@ const TOKEN_PROGRAMS = [
 const RPC_TIMEOUT_MS = 12000;
 // Rotate across public Solana RPC endpoints when one provider rate-limits.
 const RPC_ENDPOINTS = [...new Set([
-  // Dedicated Alchemy Solana Mainnet endpoint (set on the isolated Render test service).
-  // Keep it first so transaction-detail reads use the dedicated provider before shared public RPCs.
-  process.env.ALCHEMY_SOLANA_RPC_URL,
+  // Optional dedicated free-tier Chainstack Solana Mainnet endpoint.
+  // Keep it first; public endpoints remain available as rate-limited fallbacks.
+  process.env.CHAINSTACK_SOLANA_RPC_URL,
   ...(process.env.SOLANA_RPC_URLS || "").split(",").map(value => value.trim()).filter(Boolean),
   process.env.SOLANA_RPC_URL,
   "https://solana-rpc.publicnode.com",
