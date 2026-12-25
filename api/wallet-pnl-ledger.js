@@ -119,39 +119,84 @@ export function decodeWalletSwap({ tx, owner, blockTime, solDelta = 0, feeSol = 
  * enough recorded inventory is explicitly incomplete rather than assigned
  * a fabricated zero cost basis.
  */
+function candlePriceAt(candles, timestamp) {
+  if (!Array.isArray(candles) || !candles.length) return null;
+  let low = 0, high = candles.length - 1, found = -1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (candles[mid].time <= timestamp) { found = mid; low = mid + 1; }
+    else high = mid - 1;
+  }
+  if (found < 0 || timestamp - candles[found].time > 2 * 3600000) return null;
+  return Number(candles[found].close) > 0 ? Number(candles[found].close) : null;
+}
+
 export function calculateFifoLedger(events, { currentHoldings = new Map(), currentPrices = new Map(),
-  solPriceUsd = null, startTime = 0, endTime = Date.now() } = {}) {
-  const lots = new Map(), pointsByHour = new Map();
+  historicalPrices = new Map(), startTime = 0, endTime = Date.now() } = {}) {
+  const lots = new Map();
   let realizedUsd = 0, feesUsd = 0, trades = 0, incomplete = false;
   const sorted = [...events].sort((a,b) => a.blockTime - b.blockTime);
+  const timeline = [];
+  for (let time = Math.ceil(startTime / 3600000) * 3600000; time <= endTime; time += 3600000) timeline.push(time);
+  if (!timeline.length || timeline[timeline.length - 1] < endTime) timeline.push(endTime);
+  const points = [];
+  let eventIndex = 0, realizedInWindow = 0, feesInWindow = 0, openingUnrealized = null;
 
-  for (const event of sorted) {
-    const quoteUsd = event.quoteMint === SOL_MINT
-      ? event.quoteAmount * Number(event.solPriceUsd || solPriceUsd || 0)
-      : STABLE_MINTS.has(event.quoteMint) ? event.quoteAmount : null;
-    if (!Number.isFinite(quoteUsd) || quoteUsd <= 0) { incomplete = true; continue; }
-    const feeUsd = Number(event.feeSol || 0) * Number(event.solPriceUsd || solPriceUsd || 0);
-    feesUsd += Number.isFinite(feeUsd) ? feeUsd : 0;
-    const queue = lots.get(event.mint) || [];
-    if (event.side === "buy") {
-      queue.push({ amount: event.tokenAmount, unitCostUsd: quoteUsd / event.tokenAmount });
-      lots.set(event.mint, queue);
-    } else {
-      let remaining = event.tokenAmount, cost = 0;
-      while (remaining > 1e-10 && queue.length) {
-        const lot = queue[0], used = Math.min(remaining, lot.amount);
-        cost += used * lot.unitCostUsd;
-        lot.amount -= used;
-        remaining -= used;
-        if (lot.amount <= 1e-10) queue.shift();
-      }
-      if (remaining > 1e-8) incomplete = true;
-      else realizedUsd += quoteUsd - cost;
+  function unrealizedAt(timestamp) {
+    let value = 0;
+    for (const [mint, queue] of lots.entries()) {
+      const amount = queue.reduce((sum, lot) => sum + lot.amount, 0);
+      if (amount <= 1e-10) continue;
+      const price = candlePriceAt(historicalPrices.get(mint), timestamp);
+      if (price == null) return null;
+      const basis = queue.reduce((sum, lot) => sum + lot.amount * lot.unitCostUsd, 0);
+      value += amount * price - basis;
     }
-    trades++;
-    if (event.blockTime * 1000 >= startTime && event.blockTime * 1000 <= endTime) {
-      const hour = Math.floor(event.blockTime * 1000 / 3600000) * 3600000;
-      pointsByHour.set(hour, (pointsByHour.get(hour) || 0));
+    return value;
+  }
+
+  for (const timestamp of timeline) {
+    while (eventIndex < sorted.length && sorted[eventIndex].blockTime * 1000 <= timestamp) {
+      const event = sorted[eventIndex++];
+      const quoteUsd = event.quoteMint === SOL_MINT
+        ? event.quoteAmount * Number(event.solPriceUsd || 0)
+        : STABLE_MINTS.has(event.quoteMint) ? event.quoteAmount : null;
+      if (!Number.isFinite(quoteUsd) || quoteUsd <= 0) { incomplete = true; continue; }
+      const feeUsd = Number(event.feeSol || 0) * Number(event.solPriceUsd || 0);
+      const queue = lots.get(event.mint) || [];
+      if (event.side === "buy") {
+        queue.push({ amount: event.tokenAmount, unitCostUsd: quoteUsd / event.tokenAmount });
+        lots.set(event.mint, queue);
+      } else {
+        let remaining = event.tokenAmount, cost = 0;
+        while (remaining > 1e-10 && queue.length) {
+          const lot = queue[0], used = Math.min(remaining, lot.amount);
+          cost += used * lot.unitCostUsd;
+          lot.amount -= used;
+          remaining -= used;
+          if (lot.amount <= 1e-10) queue.shift();
+        }
+        if (remaining > 1e-8) incomplete = true;
+        else {
+          realizedUsd += quoteUsd - cost;
+          if (event.blockTime * 1000 >= startTime) realizedInWindow += quoteUsd - cost;
+        }
+      }
+      if (Number.isFinite(feeUsd)) {
+        feesUsd += feeUsd;
+        if (event.blockTime * 1000 >= startTime) feesInWindow += feeUsd;
+      }
+      trades++;
+    }
+    const unrealized = unrealizedAt(timestamp);
+    if (timestamp === timeline[0]) openingUnrealized = unrealized;
+    if (unrealized == null || openingUnrealized == null) {
+      points.push({ date:new Date(timestamp).toISOString(), profitLoss:null, profitLossPercent:null });
+      incomplete = true;
+    } else {
+      const profitLoss = realizedInWindow + unrealized - openingUnrealized - feesInWindow;
+      points.push({ date:new Date(timestamp).toISOString(), profitLoss,
+        profitLossPercent:null });
     }
   }
 
@@ -171,17 +216,16 @@ export function calculateFifoLedger(events, { currentHoldings = new Map(), curre
     if (!price || !Number.isFinite(price)) { incomplete = true; continue; }
     const value = amount * price;
     unrealizedUsd += value - basis;
-    positions.push({ mint, amount, basisUsd: basis, valueUsd: value, unrealizedUsd: value - basis });
+    positions.push({ mint, amount, basisUsd:basis, valueUsd:value, unrealizedUsd:value-basis });
   }
-
+  const latestPoint = [...points].reverse().find(point => Number.isFinite(point.profitLoss));
   return {
     realizedUsd: realizedUsd - feesUsd,
     realizedBeforeFeesUsd: realizedUsd,
     unrealizedUsd,
     totalUsd: realizedUsd + unrealizedUsd - feesUsd,
-    feesUsd, trades, incomplete, positions,
-    points: [...pointsByHour.entries()].sort((a,b) => a[0]-b[0])
-      .map(([time, profitLoss]) => ({ date: new Date(time).toISOString(), profitLoss }))
+    windowTotalUsd: latestPoint?.profitLoss ?? null,
+    feesUsd, trades, incomplete, positions, points
   };
 }
 
