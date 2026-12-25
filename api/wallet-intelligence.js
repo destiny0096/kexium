@@ -1271,35 +1271,11 @@ export default async function walletIntelligence(req, res) {
       }
       const aggregate = await memecoinPnlHandler(address, null);
       if (!aggregate?.ok) return res.status(502).json(aggregate || {ok:false,pnlStatus:"error",error:"Memecoin API unavailable."});
-      try {
-        const storedCurve = await readWalletSnapshotCurve(address, "24H");
-        if (storedCurve.points.length >= 2) {
-          return res.status(200).json({...aggregate, ...storedCurve,
-            message:aggregate.message + " The line chart uses KEXIUM's stored portfolio snapshots; trading P&L is shown separately."});
-        }
-        let reconstructed = null;
-        let reconstructionError = null;
-        try {
-          reconstructed = await reconstructHistoricalWalletPnl(address, "24H");
-        } catch (error) {
-          reconstructionError = errorText(error);
-          console.warn("KEXIUM 24H reconstructed curve unavailable; keeping stored snapshot status:", reconstructionError);
-        }
-        const fallbackPoints = reconstructed?.points || [];
-        return res.status(200).json({...aggregate,
-          points:fallbackPoints.length >= 2 ? fallbackPoints : storedCurve.points,
-          curveSource:fallbackPoints.length >= 2 ? (reconstructed.source || "KEXIUM + GeckoTerminal") : storedCurve.curveSource,
-          curveCoverage:fallbackPoints.length >= 2 ? reconstructed.coverage || null : storedCurve.curveCoverage,
-          curveMessage:fallbackPoints.length >= 2 ? reconstructed.message : storedCurve.curveMessage,
-          chartMetric:"estimated portfolio value change",
-          message:aggregate.message + (fallbackPoints.length >= 2
-            ? " The line chart shows reconstructed portfolio movement; trading P&L is shown separately."
-            : " " + (storedCurve.curveMessage || "Verified portfolio history is still being collected; no synthetic line is shown.")),
-          curveDiagnostic:reconstructionError ? "Historical reconstruction unavailable because Solana RPC providers are rate-limiting requests." : null});
-      } catch (error) {
-        console.warn("KEXIUM 24H stored portfolio curve failed:",errorText(error));
-        return res.status(200).json({...aggregate,points:[],curveMessage:"KEXIUM could not load stored portfolio history right now."});
-      }
+      // The aggregate P&L provider does not return timestamped P&L samples.
+      // Keep its trading result separate from KEXIUM's portfolio snapshot curve.
+      // Never splice portfolio-value movement into the trading P&L chart.
+      return res.status(200).json({...aggregate, points:[], chartMetric:"trading P&L",
+        curveMessage:"The provider returns an aggregate 24-hour trading result, not timestamped P&L history. A genuine chart will appear when timestamped trade-level results are available."});
     }
     try {
       const data = await reconstructHistoricalWalletPnl(address, period);
