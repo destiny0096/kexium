@@ -72,3 +72,15 @@ test("provider cooldowns prevent repeated calls to a rate-limited RPC", async ()
   });
   assert.equal(calls,3, "the cooling provider must be skipped on the next scan");
 });
+
+test("history comparison reports signatures recovered beyond the Activity timeline feed", async () => {
+  const { compareSignatureHistory } = await import("../api/wallet-history.js");
+  const result = compareSignatureHistory(
+    [{signature:"sig-a"},{signature:"sig-b"},{signature:"sig-b"}],
+    [{signature:"sig-c"},{signature:"sig-b"},{signature:"sig-a"},{signature:"sig-d"}]
+  );
+  assert.equal(result.activityTimelineSignatures, 2);
+  assert.equal(result.multiProviderSignatures, 4);
+  assert.equal(result.additionalSignaturesRecovered, 2);
+  assert.deepEqual(result.sampleAdditionalSignatures, ["sig-c","sig-d"]);
+});
