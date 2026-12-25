@@ -132,12 +132,12 @@ export function historicalCandlePriceAt(candles, timestamp) {
 }
 
 export function calculateFifoLedger(events, {
-  currentHoldings = new Map(), currentPrices = new Map(), networkFees = [],
-  startTime = 0, endTime = Date.now()
+  currentHoldings = new Map(), currentPrices = new Map(), historicalPrices = new Map(),
+  networkFees = [], startTime = 0, endTime = Date.now()
 } = {}) {
   const lots = new Map();
   let realizedInWindow = 0, feesInWindow = 0, trades = 0;
-  let realizedIncomplete = false, openIncomplete = false;
+  let realizedIncomplete = false, openIncomplete = false, openingUnrealized = null;
   const feeRows = [...networkFees].sort((a,b) => a.blockTime - b.blockTime);
   const sorted = [...events].sort((a,b) => a.blockTime - b.blockTime);
   const timeline = [startTime];
@@ -148,14 +148,21 @@ export function calculateFifoLedger(events, {
   const points = [];
   let eventIndex = 0, feeIndex = 0;
 
-  for (const timestamp of timeline) {
-    while (feeIndex < feeRows.length && feeRows[feeIndex].blockTime * 1000 <= timestamp) {
-      const fee = feeRows[feeIndex++];
-      const feeUsd = Number(fee.feeSol || 0) * Number(fee.solPriceUsd || 0);
-      if (!Number.isFinite(feeUsd) || (Number(fee.feeSol) > 0 && !fee.solPriceUsd)) {
-        realizedIncomplete = true;
-      } else feesInWindow += feeUsd;
+  function openPnlAt(timestamp) {
+    let value = 0;
+    for (const [mint, queue] of lots.entries()) {
+      const amount = queue.reduce((sum, lot) => sum + lot.amount, 0);
+      if (amount <= 1e-10) continue;
+      const price = historicalCandlePriceAt(historicalPrices.get(mint), timestamp);
+      if (price == null) return null;
+      if (queue.some(lot => !Number.isFinite(lot.unitCostUsd))) return null;
+      const basis = queue.reduce((sum, lot) => sum + lot.amount * lot.unitCostUsd, 0);
+      value += amount * price - basis;
     }
+    return value;
+  }
+
+  for (const timestamp of timeline) {
     while (eventIndex < sorted.length && sorted[eventIndex].blockTime * 1000 <= timestamp) {
       const event = sorted[eventIndex++];
       const quoteUsd = event.quoteMint === SOL_MINT
@@ -168,7 +175,7 @@ export function calculateFifoLedger(events, {
         queue.push({ amount:event.tokenAmount, unitCostUsd:quoteValid ? quoteUsd / event.tokenAmount : null });
         lots.set(event.mint, queue);
         if (!quoteValid) openIncomplete = true;
-      } else {
+      } else if (event.side === "sell") {
         let remaining = event.tokenAmount, cost = 0, unknownCost = false;
         while (remaining > 1e-10 && queue.length) {
           const lot = queue[0], used = Math.min(remaining, lot.amount);
@@ -189,14 +196,25 @@ export function calculateFifoLedger(events, {
       }
       trades++;
     }
+
+    while (feeIndex < feeRows.length && feeRows[feeIndex].blockTime * 1000 <= timestamp) {
+      const fee = feeRows[feeIndex++];
+      const feeUsd = Number(fee.feeSol || 0) * Number(fee.solPriceUsd || 0);
+      if (!Number.isFinite(feeUsd) || (Number(fee.feeSol) > 0 && !fee.solPriceUsd)) realizedIncomplete = true;
+      else feesInWindow += feeUsd;
+    }
+
+    const openPnl = openPnlAt(timestamp);
+    if (timestamp === startTime) openingUnrealized = openPnl;
+    const valid = openPnl != null && openingUnrealized != null && !openIncomplete;
     points.push({
       date:new Date(timestamp).toISOString(),
-      profitLoss:realizedInWindow - feesInWindow,
+      profitLoss:valid ? realizedInWindow - feesInWindow + (openPnl - openingUnrealized) : null,
       profitLossPercent:null
     });
   }
 
-  let unrealizedUsd = 0;
+  let currentUnrealized = 0;
   const positions = [];
   for (const [mint, rawAmount] of currentHoldings.entries()) {
     const amount = Number(rawAmount || 0);
@@ -207,15 +225,15 @@ export function calculateFifoLedger(events, {
       openIncomplete = true;
       continue;
     }
-    const unknownBasis = queue.some(lot => !Number.isFinite(lot.unitCostUsd));
-    const basis = queue.reduce((sum, lot) => sum + lot.amount * (Number(lot.unitCostUsd) || 0), 0);
-    const price = Number(currentPrices.get(mint) || 0);
-    if (unknownBasis || !price || !Number.isFinite(price)) {
+    if (queue.some(lot => !Number.isFinite(lot.unitCostUsd))) {
       openIncomplete = true;
       continue;
     }
+    const basis = queue.reduce((sum, lot) => sum + lot.amount * lot.unitCostUsd, 0);
+    const price = Number(currentPrices.get(mint) || 0);
+    if (!price || !Number.isFinite(price)) { openIncomplete = true; continue; }
     const value = amount * price;
-    unrealizedUsd += value - basis;
+    currentUnrealized += value - basis;
     positions.push({ mint, amount, basisUsd:basis, valueUsd:value, unrealizedUsd:value-basis });
   }
   for (const [mint, queue] of lots.entries()) {
@@ -225,15 +243,17 @@ export function calculateFifoLedger(events, {
   }
 
   const realizedWindowUsd = realizedInWindow - feesInWindow;
-  const openComplete = !openIncomplete;
+  const unrealizedWindowUsd = currentUnrealized - (openingUnrealized ?? 0);
   const realizedComplete = !realizedIncomplete;
+  const openComplete = !openIncomplete && openingUnrealized != null;
+  const complete = realizedComplete && openComplete && points.every(point => Number.isFinite(point.profitLoss));
   return {
     realizedWindowUsd,
-    unrealizedUsd:openComplete ? unrealizedUsd : null,
-    totalUsd:openComplete ? realizedWindowUsd + unrealizedUsd : null,
+    unrealizedWindowUsd:openComplete ? unrealizedWindowUsd : null,
+    totalUsd:complete ? realizedWindowUsd + unrealizedWindowUsd : null,
     feesWindowUsd:feesInWindow, trades, realizedComplete, openComplete,
-    incomplete:!realizedComplete || !openComplete, positions,
-    points:realizedComplete ? points : []
+    incomplete:!complete, positions,
+    points:complete ? points : []
   };
 }
 
