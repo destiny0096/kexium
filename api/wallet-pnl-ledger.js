@@ -132,11 +132,12 @@ export function historicalCandlePriceAt(candles, timestamp) {
 }
 
 export function calculateFifoLedger(events, {
-  currentHoldings = new Map(), currentPrices = new Map(), historicalPrices = new Map(),
-  networkFees = [], startTime = 0, endTime = Date.now()
+  currentHoldings = new Map(), currentPrices = new Map(), networkFees = [],
+  startTime = 0, endTime = Date.now()
 } = {}) {
   const lots = new Map();
-  let realizedInWindow = 0, feesInWindow = 0, trades = 0, incomplete = false;
+  let realizedInWindow = 0, feesInWindow = 0, trades = 0;
+  let realizedIncomplete = false, openIncomplete = false;
   const feeRows = [...networkFees].sort((a,b) => a.blockTime - b.blockTime);
   const sorted = [...events].sort((a,b) => a.blockTime - b.blockTime);
   const timeline = [startTime];
@@ -144,64 +145,55 @@ export function calculateFifoLedger(events, {
     if (time > startTime) timeline.push(time);
   }
   if (timeline[timeline.length - 1] < endTime) timeline.push(endTime);
-
   const points = [];
-  let eventIndex = 0, feeIndex = 0, openingUnrealized = null;
-  function unrealizedAt(timestamp) {
-    let value = 0;
-    for (const [mint, queue] of lots.entries()) {
-      const amount = queue.reduce((sum, lot) => sum + lot.amount, 0);
-      if (amount <= 1e-10) continue;
-      const price = historicalCandlePriceAt(historicalPrices.get(mint), timestamp);
-      if (price == null) return null;
-      const basis = queue.reduce((sum, lot) => sum + lot.amount * lot.unitCostUsd, 0);
-      value += amount * price - basis;
-    }
-    return value;
-  }
+  let eventIndex = 0, feeIndex = 0;
 
   for (const timestamp of timeline) {
     while (feeIndex < feeRows.length && feeRows[feeIndex].blockTime * 1000 <= timestamp) {
       const fee = feeRows[feeIndex++];
       const feeUsd = Number(fee.feeSol || 0) * Number(fee.solPriceUsd || 0);
-      if (!Number.isFinite(feeUsd) || (Number(fee.feeSol) > 0 && !fee.solPriceUsd)) incomplete = true;
-      else feesInWindow += feeUsd;
+      if (!Number.isFinite(feeUsd) || (Number(fee.feeSol) > 0 && !fee.solPriceUsd)) {
+        realizedIncomplete = true;
+      } else feesInWindow += feeUsd;
     }
     while (eventIndex < sorted.length && sorted[eventIndex].blockTime * 1000 <= timestamp) {
       const event = sorted[eventIndex++];
       const quoteUsd = event.quoteMint === SOL_MINT
         ? event.quoteAmount * Number(event.solPriceUsd || 0)
         : STABLE_MINTS.has(event.quoteMint) ? event.quoteAmount : null;
-      if (!Number.isFinite(quoteUsd) || quoteUsd <= 0) { incomplete = true; continue; }
+      const quoteValid = Number.isFinite(quoteUsd) && quoteUsd > 0;
       const queue = lots.get(event.mint) || [];
+
       if (event.side === "buy") {
-        queue.push({ amount:event.tokenAmount, unitCostUsd:quoteUsd / event.tokenAmount });
+        queue.push({ amount:event.tokenAmount, unitCostUsd:quoteValid ? quoteUsd / event.tokenAmount : null });
         lots.set(event.mint, queue);
+        if (!quoteValid) openIncomplete = true;
       } else {
-        let remaining = event.tokenAmount, cost = 0;
+        let remaining = event.tokenAmount, cost = 0, unknownCost = false;
         while (remaining > 1e-10 && queue.length) {
           const lot = queue[0], used = Math.min(remaining, lot.amount);
-          cost += used * lot.unitCostUsd;
+          if (Number.isFinite(lot.unitCostUsd)) cost += used * lot.unitCostUsd;
+          else unknownCost = true;
           lot.amount -= used;
           remaining -= used;
           if (lot.amount <= 1e-10) queue.shift();
         }
-        if (remaining > 1e-8) incomplete = true;
-        else if (event.blockTime * 1000 >= startTime) realizedInWindow += quoteUsd - cost;
+        if (remaining > 1e-8 || unknownCost) {
+          openIncomplete = true;
+          if (event.blockTime * 1000 >= startTime) realizedIncomplete = true;
+        }
+        if (event.blockTime * 1000 >= startTime) {
+          if (!quoteValid || remaining > 1e-8 || unknownCost) realizedIncomplete = true;
+          else realizedInWindow += quoteUsd - cost;
+        }
       }
       trades++;
     }
-
-    const unrealized = unrealizedAt(timestamp);
-    if (timestamp === timeline[0]) openingUnrealized = unrealized;
-    if (unrealized == null || openingUnrealized == null) {
-      points.push({ date:new Date(timestamp).toISOString(), profitLoss:null, profitLossPercent:null });
-      incomplete = true;
-    } else {
-      points.push({ date:new Date(timestamp).toISOString(),
-        profitLoss:realizedInWindow + unrealized - openingUnrealized - feesInWindow,
-        profitLossPercent:null });
-    }
+    points.push({
+      date:new Date(timestamp).toISOString(),
+      profitLoss:realizedInWindow - feesInWindow,
+      profitLossPercent:null
+    });
   }
 
   let unrealizedUsd = 0;
@@ -212,12 +204,16 @@ export function calculateFifoLedger(events, {
     const queue = lots.get(mint) || [];
     const ledgerAmount = queue.reduce((sum, lot) => sum + lot.amount, 0);
     if (Math.abs(ledgerAmount - amount) > Math.max(1e-7, amount * 0.002)) {
-      incomplete = true;
+      openIncomplete = true;
       continue;
     }
-    const basis = queue.reduce((sum, lot) => sum + lot.amount * lot.unitCostUsd, 0);
+    const unknownBasis = queue.some(lot => !Number.isFinite(lot.unitCostUsd));
+    const basis = queue.reduce((sum, lot) => sum + lot.amount * (Number(lot.unitCostUsd) || 0), 0);
     const price = Number(currentPrices.get(mint) || 0);
-    if (!price || !Number.isFinite(price)) { incomplete = true; continue; }
+    if (unknownBasis || !price || !Number.isFinite(price)) {
+      openIncomplete = true;
+      continue;
+    }
     const value = amount * price;
     unrealizedUsd += value - basis;
     positions.push({ mint, amount, basisUsd:basis, valueUsd:value, unrealizedUsd:value-basis });
@@ -225,15 +221,19 @@ export function calculateFifoLedger(events, {
   for (const [mint, queue] of lots.entries()) {
     const ledgerAmount = queue.reduce((sum, lot) => sum + lot.amount, 0);
     const currentAmount = Number(currentHoldings.get(mint) || 0);
-    if (Math.abs(ledgerAmount - currentAmount) > Math.max(1e-7, currentAmount * 0.002)) incomplete = true;
+    if (Math.abs(ledgerAmount - currentAmount) > Math.max(1e-7, currentAmount * 0.002)) openIncomplete = true;
   }
-  const latestPoint = [...points].reverse().find(point => Number.isFinite(point.profitLoss));
+
+  const realizedWindowUsd = realizedInWindow - feesInWindow;
+  const openComplete = !openIncomplete;
+  const realizedComplete = !realizedIncomplete;
   return {
-    realizedWindowUsd:realizedInWindow - feesInWindow,
-    unrealizedWindowUsd:latestPoint && openingUnrealized != null
-      ? latestPoint.profitLoss - realizedInWindow + feesInWindow : null,
-    totalUsd:latestPoint?.profitLoss ?? null,
-    feesWindowUsd:feesInWindow, trades, incomplete, positions, points
+    realizedWindowUsd,
+    unrealizedUsd:openComplete ? unrealizedUsd : null,
+    totalUsd:openComplete ? realizedWindowUsd + unrealizedUsd : null,
+    feesWindowUsd:feesInWindow, trades, realizedComplete, openComplete,
+    incomplete:!realizedComplete || !openComplete, positions,
+    points:realizedComplete ? points : []
   };
 }
 
