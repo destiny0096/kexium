@@ -1468,7 +1468,13 @@ export default async function walletIntelligence(req, res) {
     if (!["24H","7D","30D"].includes(period))
       return res.status(400).json({ error: "Unsupported P&L period" });
     if (period === "24H") {
-      if (String(req.query?.provider || "").toLowerCase() === "solscan") {
+      const requestedProvider = String(req.query?.provider || "").toLowerCase();
+      // Explicit provider probe: expose the existing CoinStats 24H history path
+      // without changing the default on-chain ledger or its production behavior.
+      if (requestedProvider === "coinstats") {
+        return coinStatsPnlHandler(address, "24H", res);
+      }
+      if (requestedProvider === "solscan") {
         try { return res.status(200).json(await reconstructSolscan24hPnl(address)); }
         catch (error) {
           console.warn("KEXIUM Solscan 24H P&L reconstruction failed:", errorText(error));
