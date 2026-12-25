@@ -58,15 +58,31 @@ export function ownerAssetDeltas(tx, owner) {
     .filter(item => Number.isFinite(item.amount) && Math.abs(item.amount) > 1e-12);
 }
 
-function hasUnrelatedNativeTransfers(tx) {
-  const instructions = [
+function hasUnrelatedNativeTransfers(tx, owner) {
+  const allInstructions = [
     ...(tx?.transaction?.message?.instructions || []),
     ...(tx?.meta?.innerInstructions || []).flatMap(group => group?.instructions || [])
   ];
-  return instructions.some(ix => {
-    const type = String(ix?.parsed?.type || "").toLowerCase();
-    return ix?.program === "system" && (type.includes("transfer") || type.includes("createaccount"));
-  });
+  const dexIds = new Set(transactionProgramIds(tx).filter(id => SWAP_PROGRAMS.has(id)));
+  const dexAccounts = new Set();
+  for (const instruction of allInstructions) {
+    if (!dexIds.has(keyOf(instruction?.programId))) continue;
+    for (const account of instruction?.accounts || []) {
+      const key = keyOf(account);
+      if (key) dexAccounts.add(key);
+    }
+  }
+  const ownerTransfers = [];
+  for (const instruction of allInstructions) {
+    if (instruction?.program !== "system") continue;
+    const type = String(instruction?.parsed?.type || "").toLowerCase();
+    const info = instruction?.parsed?.info || {};
+    if (type.includes("createaccount") && (info.source === owner || info.from === owner)) return true;
+    if (type === "transfer" && info.source === owner) ownerTransfers.push(info.destination);
+  }
+  if (ownerTransfers.length > 1) return true;
+  if (ownerTransfers.length === 1 && !dexAccounts.has(ownerTransfers[0])) return true;
+  return false;
 }
 
 export function decodeWalletSwap({ tx, owner, blockTime, solDelta = 0, feeSol = 0 }) {
@@ -86,7 +102,7 @@ export function decodeWalletSwap({ tx, owner, blockTime, solDelta = 0, feeSol = 
     quoteMint = quoteDeltas[0].mint;
     quoteAmount = quoteDeltas[0].amount;
   } else if (quoteDeltas.length === 0 && Math.abs(solDelta + feeSol) > 1e-9 &&
-      !hasUnrelatedNativeTransfers(tx)) {
+      !hasUnrelatedNativeTransfers(tx, owner)) {
     quoteMint = SOL_MINT;
     quoteAmount = solDelta + feeSol;
   } else return null;
