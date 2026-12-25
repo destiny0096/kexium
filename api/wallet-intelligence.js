@@ -896,7 +896,8 @@ async function reconstructOnchain24hPnl(address) {
     return result;
   }
 
-  const currentHoldings = new Map(current.positions.filter(position => position.mint !== SOL_MINT && !STABLE_MINTS.has(position.mint))\n    .map(position => [position.mint, Number(position.amount || 0)]));
+  const currentHoldings = new Map(current.positions.filter(position => position.mint !== SOL_MINT && !STABLE_MINTS.has(position.mint))
+    .map(position => [position.mint, Number(position.amount || 0)]));
   const currentPrices = new Map(current.positions.filter(position => position.mint !== SOL_MINT && !STABLE_MINTS.has(position.mint) && Number(position.priceUsd) > 0)
     .map(position => [position.mint, Number(position.priceUsd)]));
   const mints = [...new Set([SOL_MINT, ...currentHoldings.keys()])];
