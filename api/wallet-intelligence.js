@@ -819,7 +819,15 @@ async function reconstructSolscan24hPnl(address) {
 
 
 const onchainPnlCache = new Map();
+const onchainPnlInFlight = new Map();
 async function reconstructOnchain24hPnl(address) {
+  if (onchainPnlInFlight.has(address)) return onchainPnlInFlight.get(address);
+  const pending = reconstructOnchain24hPnlUncached(address);
+  onchainPnlInFlight.set(address, pending);
+  try { return await pending; }
+  finally { onchainPnlInFlight.delete(address); }
+}
+async function reconstructOnchain24hPnlUncached(address) {
   const cached = onchainPnlCache.get(address);
   if (cached && cached.expiresAt > Date.now()) return cached.data;
   const now = Date.now(), start = now - 86400000;
