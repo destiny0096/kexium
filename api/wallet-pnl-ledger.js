@@ -27,8 +27,7 @@ function keyOf(value) {
 
 export function transactionProgramIds(tx) {
   const ids = new Set();
-  const instructions = tx?.transaction?.message?.instructions || [];
-  for (const instruction of instructions) {
+  for (const instruction of tx?.transaction?.message?.instructions || []) {
     const id = keyOf(instruction?.programId);
     if (id) ids.add(id);
   }
@@ -65,28 +64,21 @@ function hasUnrelatedNativeTransfers(tx) {
     ...(tx?.meta?.innerInstructions || []).flatMap(group => group?.instructions || [])
   ];
   return instructions.some(ix => {
-    const program = ix?.program;
     const type = String(ix?.parsed?.type || "").toLowerCase();
-    return program === "system" && (type.includes("transfer") || type.includes("createaccount"));
+    return ix?.program === "system" && (type.includes("transfer") || type.includes("createaccount"));
   });
 }
 
-/**
- * Strictly recognises swaps only when a known DEX/aggregator program executed,
- * the wallet has one non-quote asset delta, and exactly one quote asset delta.
- * Ambiguous multi-asset, transfer-mixed and failed transactions are excluded.
- */
 export function decodeWalletSwap({ tx, owner, blockTime, solDelta = 0, feeSol = 0 }) {
   if (!tx?.meta || tx.meta.err) return null;
-  const programIds = transactionProgramIds(tx);
-  const venue = programIds.map(id => SWAP_PROGRAMS.get(id)).find(Boolean);
+  const venue = transactionProgramIds(tx).map(id => SWAP_PROGRAMS.get(id)).find(Boolean);
   if (!venue) return null;
 
   const deltas = ownerAssetDeltas(tx, owner);
   const nonQuote = deltas.filter(item => !QUOTE_MINTS.has(item.mint));
   if (nonQuote.length !== 1) return null;
   const token = nonQuote[0];
-  if (token.amount === 0) return null;
+  if (Math.abs(token.amount) <= 1e-12) return null;
 
   const quoteDeltas = deltas.filter(item => QUOTE_MINTS.has(item.mint) && Math.abs(item.amount) > 1e-12);
   let quoteMint = null, quoteAmount = 0;
@@ -96,29 +88,20 @@ export function decodeWalletSwap({ tx, owner, blockTime, solDelta = 0, feeSol = 
   } else if (quoteDeltas.length === 0 && Math.abs(solDelta + feeSol) > 1e-9 &&
       !hasUnrelatedNativeTransfers(tx)) {
     quoteMint = SOL_MINT;
-    // Add back the network fee to isolate the swap's native SOL movement.
     quoteAmount = solDelta + feeSol;
-  } else {
-    return null;
-  }
+  } else return null;
 
   if ((token.amount > 0 && quoteAmount >= 0) || (token.amount < 0 && quoteAmount <= 0)) return null;
   const side = token.amount > 0 ? "buy" : "sell";
   const quoteAmountAbs = Math.abs(quoteAmount);
   if (!Number.isFinite(quoteAmountAbs) || quoteAmountAbs <= 0) return null;
   return {
-    venue, side, mint: token.mint, tokenAmount: Math.abs(token.amount),
-    quoteMint, quoteAmount: quoteAmountAbs,
-    blockTime: Number(blockTime || tx.blockTime || 0),
-    feeSol: Math.max(0, Number(feeSol || 0))
+    venue, side, mint:token.mint, tokenAmount:Math.abs(token.amount),
+    quoteMint, quoteAmount:quoteAmountAbs,
+    blockTime:Number(blockTime || tx.blockTime || 0)
   };
 }
 
-/**
- * FIFO ledger. Every buy must have a verifiable USD quote. A sell without
- * enough recorded inventory is explicitly incomplete rather than assigned
- * a fabricated zero cost basis.
- */
 function candlePriceAt(candles, timestamp) {
   if (!Array.isArray(candles) || !candles.length) return null;
   let low = 0, high = candles.length - 1, found = -1;
@@ -128,20 +111,26 @@ function candlePriceAt(candles, timestamp) {
     else high = mid - 1;
   }
   if (found < 0 || timestamp - candles[found].time > 2 * 3600000) return null;
-  return Number(candles[found].close) > 0 ? Number(candles[found].close) : null;
+  const price = Number(candles[found].close);
+  return Number.isFinite(price) && price > 0 ? price : null;
 }
 
-export function calculateFifoLedger(events, { currentHoldings = new Map(), currentPrices = new Map(),
-  historicalPrices = new Map(), networkFees = [], startTime = 0, endTime = Date.now() } = {}) {
+export function calculateFifoLedger(events, {
+  currentHoldings = new Map(), currentPrices = new Map(), historicalPrices = new Map(),
+  networkFees = [], startTime = 0, endTime = Date.now()
+} = {}) {
   const lots = new Map();
-  let realizedUsd = 0, realizedInWindow = 0, feesUsd = 0, feesInWindow = 0, trades = 0, incomplete = false;\n  const feeRows = [...networkFees].sort((a,b) => a.blockTime - b.blockTime);\n  let feeIndex = 0;
+  let realizedInWindow = 0, feesInWindow = 0, trades = 0, incomplete = false;
+  const feeRows = [...networkFees].sort((a,b) => a.blockTime - b.blockTime);
   const sorted = [...events].sort((a,b) => a.blockTime - b.blockTime);
-  const timeline = [];
-  timeline.push(startTime);\n  for (let time = Math.ceil(startTime / 3600000) * 3600000; time <= endTime; time += 3600000) {\n    if (time > startTime) timeline.push(time);\n  }
-  if (!timeline.length || timeline[timeline.length - 1] < endTime) timeline.push(endTime);
-  const points = [];
-  let eventIndex = 0, realizedInWindow = 0, feesInWindow = 0, openingUnrealized = null;
+  const timeline = [startTime];
+  for (let time = Math.ceil(startTime / 3600000) * 3600000; time <= endTime; time += 3600000) {
+    if (time > startTime) timeline.push(time);
+  }
+  if (timeline[timeline.length - 1] < endTime) timeline.push(endTime);
 
+  const points = [];
+  let eventIndex = 0, feeIndex = 0, openingUnrealized = null;
   function unrealizedAt(timestamp) {
     let value = 0;
     for (const [mint, queue] of lots.entries()) {
@@ -156,16 +145,21 @@ export function calculateFifoLedger(events, { currentHoldings = new Map(), curre
   }
 
   for (const timestamp of timeline) {
-    while (feeIndex < feeRows.length && feeRows[feeIndex].blockTime * 1000 <= timestamp) {\n      const fee = feeRows[feeIndex++];\n      const feeUsd = Number(fee.feeSol || 0) * Number(fee.solPriceUsd || 0);\n      if (!Number.isFinite(feeUsd) || (fee.feeSol > 0 && !fee.solPriceUsd)) incomplete = true;\n      else { feesUsd += feeUsd; if (fee.blockTime * 1000 >= startTime) feesInWindow += feeUsd; }\n    }\n    while (eventIndex < sorted.length && sorted[eventIndex].blockTime * 1000 <= timestamp) {
+    while (feeIndex < feeRows.length && feeRows[feeIndex].blockTime * 1000 <= timestamp) {
+      const fee = feeRows[feeIndex++];
+      const feeUsd = Number(fee.feeSol || 0) * Number(fee.solPriceUsd || 0);
+      if (!Number.isFinite(feeUsd) || (Number(fee.feeSol) > 0 && !fee.solPriceUsd)) incomplete = true;
+      else feesInWindow += feeUsd;
+    }
+    while (eventIndex < sorted.length && sorted[eventIndex].blockTime * 1000 <= timestamp) {
       const event = sorted[eventIndex++];
       const quoteUsd = event.quoteMint === SOL_MINT
         ? event.quoteAmount * Number(event.solPriceUsd || 0)
         : STABLE_MINTS.has(event.quoteMint) ? event.quoteAmount : null;
       if (!Number.isFinite(quoteUsd) || quoteUsd <= 0) { incomplete = true; continue; }
-      const feeUsd = Number(event.feeSol || 0) * Number(event.solPriceUsd || 0);
       const queue = lots.get(event.mint) || [];
       if (event.side === "buy") {
-        queue.push({ amount: event.tokenAmount, unitCostUsd: quoteUsd / event.tokenAmount });
+        queue.push({ amount:event.tokenAmount, unitCostUsd:quoteUsd / event.tokenAmount });
         lots.set(event.mint, queue);
       } else {
         let remaining = event.tokenAmount, cost = 0;
@@ -177,25 +171,19 @@ export function calculateFifoLedger(events, { currentHoldings = new Map(), curre
           if (lot.amount <= 1e-10) queue.shift();
         }
         if (remaining > 1e-8) incomplete = true;
-        else {
-          realizedUsd += quoteUsd - cost;
-          if (event.blockTime * 1000 >= startTime) realizedInWindow += quoteUsd - cost;
-        }
-      }
-      if (Number.isFinite(feeUsd)) {
-        feesUsd += feeUsd;
-        if (event.blockTime * 1000 >= startTime) feesInWindow += feeUsd;
+        else if (event.blockTime * 1000 >= startTime) realizedInWindow += quoteUsd - cost;
       }
       trades++;
     }
+
     const unrealized = unrealizedAt(timestamp);
     if (timestamp === timeline[0]) openingUnrealized = unrealized;
     if (unrealized == null || openingUnrealized == null) {
       points.push({ date:new Date(timestamp).toISOString(), profitLoss:null, profitLossPercent:null });
       incomplete = true;
     } else {
-      const profitLoss = realizedInWindow + unrealized - openingUnrealized - feesInWindow;
-      points.push({ date:new Date(timestamp).toISOString(), profitLoss,
+      points.push({ date:new Date(timestamp).toISOString(),
+        profitLoss:realizedInWindow + unrealized - openingUnrealized - feesInWindow,
         profitLossPercent:null });
     }
   }
@@ -218,14 +206,18 @@ export function calculateFifoLedger(events, { currentHoldings = new Map(), curre
     unrealizedUsd += value - basis;
     positions.push({ mint, amount, basisUsd:basis, valueUsd:value, unrealizedUsd:value-basis });
   }
+  for (const [mint, queue] of lots.entries()) {
+    const ledgerAmount = queue.reduce((sum, lot) => sum + lot.amount, 0);
+    const currentAmount = Number(currentHoldings.get(mint) || 0);
+    if (Math.abs(ledgerAmount - currentAmount) > Math.max(1e-7, currentAmount * 0.002)) incomplete = true;
+  }
   const latestPoint = [...points].reverse().find(point => Number.isFinite(point.profitLoss));
   return {
-    realizedUsd: realizedUsd - feesUsd,
-    realizedBeforeFeesUsd: realizedUsd,
-    unrealizedUsd,
-    totalUsd: realizedUsd + unrealizedUsd - feesUsd,
-    windowTotalUsd: latestPoint?.profitLoss ?? null,
-    feesUsd, trades, incomplete, positions, points
+    realizedWindowUsd:realizedInWindow - feesInWindow,
+    unrealizedWindowUsd:latestPoint && openingUnrealized != null
+      ? latestPoint.profitLoss - realizedInWindow + feesInWindow : null,
+    totalUsd:latestPoint?.profitLoss ?? null,
+    feesWindowUsd:feesInWindow, trades, incomplete, positions, points
   };
 }
 
