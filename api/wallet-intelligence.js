@@ -886,6 +886,7 @@ async function reconstructOnchain24hPnlUncached(address) {
 
   let signatures = [], before = null, historyComplete = false, pagesFetched = 0;
   const historyProviders = new Set(), failedHistoryProviders = new Set(), emptyHistoryProviders = new Set();
+  const historyProviderResults = [];
   const maxPages = 5, maxPriorRows = 20;
   for (let page = 0; page < maxPages; page++) {
     const result = await fetchMultiProviderSignaturePage({
@@ -896,13 +897,29 @@ async function reconstructOnchain24hPnlUncached(address) {
     for (const provider of result.successfulProviders) historyProviders.add(provider);
     for (const provider of result.failedProviders) failedHistoryProviders.add(provider);
     for (const provider of result.emptyProviders) emptyHistoryProviders.add(provider);
-    const pageRows = result.signatures;
+    let pageRows = result.signatures;
+    let indexerResult = { provider:"Solscan indexed history", ok:false, signatures:0, error:"Not queried" };
+    // If RPC providers agree on an empty page, cross-check the indexed account
+    // transaction feed as a third independent source before calling history empty.
+    if (pageRows.length === 0) {
+      try {
+        const indexedRows = await solscanRpcFallback("getSignaturesForAddress", [
+          address, { limit:40, ...(before ? { before } : {}) }
+        ]);
+        pageRows = Array.isArray(indexedRows) ? indexedRows : [];
+        indexerResult = { provider:"Solscan indexed history", ok:true, signatures:pageRows.length };
+      } catch (error) {
+        indexerResult = { provider:"Solscan indexed history", ok:false,
+          signatures:0, error:errorText(error) };
+      }
+    }
+    historyProviderResults.push(...result.providerResults, indexerResult);
+    const independentSources = result.successfulProviders.length + (indexerResult.ok ? 1 : 0);
     signatures.push(...pageRows);
-    // Two independently responding providers are required before an empty/short
-    // page can be treated as a complete history result. A single empty RPC is
-    // never sufficient evidence that a wallet has no transactions.
-    if (result.successfulProviders.length < 2) break;
-    if (!pageRows.length || pageRows.length < 1000) {
+    // Require two independent successful sources before treating a short/empty
+    // page as complete. RPC + indexed history is valid; two RPCs is also valid.
+    if (independentSources < 2) break;
+    if (!pageRows.length || pageRows.length < (indexerResult.ok ? 40 : 1000)) {
       historyComplete = true;
       break;
     }
@@ -966,7 +983,7 @@ async function reconstructOnchain24hPnlUncached(address) {
       coverage:{ transactionsRead:validDetails.length, transactionsInWindow:allInWindow.length,
         transactionDetailsFailed:detailsFailed, tradesDetected:0, historyPages:pagesFetched,
         historyComplete, historyProviders:historyProviders.size, historyProviderFailures:failedHistoryProviders.size,
-        emptyProviderResponses:emptyHistoryProviders.size, historyComparison },
+        emptyProviderResponses:emptyHistoryProviders.size, historyProviderResults, historyComparison },
       message:detailsFailed
         ? "KEXIUM could not decode every transaction, so it cannot confirm whether this wallet traded in the selected window. No P&L is reported."
         : !historyComplete
@@ -1037,7 +1054,7 @@ async function reconstructOnchain24hPnlUncached(address) {
       transactionDetailsFailed:detailsFailed, tradesDetected:ledgerEvents.filter(event => event.blockTime * 1000 >= start && event.blockTime * 1000 <= now).length,
       historyPages:pagesFetched, historyComplete, historyProviders:historyProviders.size,
       historyProviderFailures:failedHistoryProviders.size, emptyProviderResponses:emptyHistoryProviders.size,
-      historyComparison,
+      historyProviderResults, historyComparison,
       supportedPrograms:"Jupiter, Raydium, Pump.fun/PumpSwap, Meteora, Orca, Phoenix",
       assetsWithHistoricalPrices:candleRows.filter(([,series])=>Array.isArray(series)&&series.length).length,
       assetsRequested:mints.length, feeRecords:networkFees.length,
