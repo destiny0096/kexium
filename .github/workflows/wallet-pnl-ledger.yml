@@ -25,3 +25,29 @@ jobs:
       - name: Run wallet P&L ledger tests
         run: node --test tests/wallet-pnl-ledger.test.js
 
+
+      - name: Smoke-test deployed Render wallet P&L endpoint
+        run: |
+          sleep 75
+          node --input-type=module <<'NODE'
+          const address = 'GX5w7b9gYgjZSzuSYDqRmT6quL9BZsN3fRpLJMmALnb7';
+          const endpoint = 'https://kexium-wallet-tracker-test.onrender.com/api/wallet-intelligence?address=' + address + '&pnl=1&period=24H';
+          const response = await fetch(endpoint, { cache:'no-store', signal:AbortSignal.timeout(240000) });
+          const data = await response.json();
+          const result = {
+            httpStatus:response.status,
+            ok:data.ok,
+            source:data.source,
+            pnlStatus:data.pnlStatus,
+            tradesDetected:data.coverage?.tradesDetected ?? 0,
+            transactionsRead:data.coverage?.transactionsRead ?? 0,
+            transactionDetailsFailed:data.coverage?.transactionDetailsFailed ?? 0,
+            points:data.points?.length ?? 0,
+            summary:data.summary ?? null,
+            message:data.message ?? null
+          };
+          console.log(JSON.stringify(result));
+          if (!response.ok || data.ok !== true || !String(data.source || '').includes('KEXIUM')) {
+            throw new Error('Render wallet P&L endpoint did not return the KEXIUM on-chain result');
+          }
+          NODE
