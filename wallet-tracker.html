@@ -348,7 +348,18 @@ function renderChart(){
  document.getElementById("performanceCaption").textContent=snapshotPeriod?"KEXIUM reconstructed wallet performance · "+periodLabel:"Cash-flow-adjusted wallet P&L · "+periodLabel;
  document.getElementById("performanceAxis").innerHTML="<span>Start</span><span>Latest</span>";
  metrics.innerHTML='<div class="performance-metric"><span>'+(snapshotPeriod?"Portfolio change":"Profit &amp; Loss")+'</span><strong class="'+(latest?"":"pending")+'">'+esc(pnlLoading?"Indexing…":pnlValue+pnlPercent)+'</strong></div><div class="performance-metric"><span>Transactions</span><strong>'+selected.length.toLocaleString()+'</strong></div><div class="performance-metric"><span>Success rate</span><strong>'+successRate+'%</strong></div>';
- if(pnlLoading){el.innerHTML='<div class="empty-chart"><div><strong>Preparing wallet performance…</strong>'+(snapshotPeriod?"KEXIUM is reconstructing wallet balances and matching historical market prices.":"CoinStats is syncing historical transactions and calculating cash-flow-adjusted performance.")+'</div></div>';return;}
+ if(pnlLoading){el.innerHTML='<div class="empty-chart"><div><strong>Preparing wallet performance…</strong>'+(snapshotPeriod?"KEXIUM is reconstructing wallet balances and matching historical market prices.":"The 24-hour trading P&L provider is checking indexed trade activity.")+'</div></div>';return;}
+ if(pnlData?.pnlStatus==="no_trades"){
+  const c=pnlData.coverage||{};
+  headline.textContent="Unavailable";
+  headline.style.color="#c8b1e3";
+  document.getElementById("performanceCaption").textContent="No verified trade P&L for this 24-hour window";
+  document.getElementById("performanceAxis").innerHTML="<span>24 hours ago</span><span>Now</span>";
+  metrics.innerHTML='<div class="performance-metric"><span>Trading P&amp;L</span><strong class="pending">Unavailable</strong></div><div class="performance-metric"><span>Trades detected</span><strong>0</strong></div><div class="performance-metric"><span>Transactions read</span><strong>'+Number(c.transactionsRead||0).toLocaleString()+'</strong></div><div class="performance-metric"><span>Coverage</span><strong>'+(c.complete===true?"Complete":"Partial")+'</strong></div>';
+  if(footnote)footnote.textContent="No trades were identified by Memecoin API. A zero-trade response is not proof of $0 profit or loss.";
+  el.innerHTML='<div class="empty-chart"><div><strong>No trades detected in this window</strong>'+esc(pnlData.message||"KEXIUM cannot calculate trading P&L without verified trade records.")+'</div></div>';
+  return;
+ }
  if(pnlData?.provider==="Memecoin API"&&pnlData.summary){
   const summary=pnlData.summary,c=pnlData.coverage||{},fmt=v=>(Number(v)>0?"+":"")+money(Number(v)||0);
   const status=c.complete===true?"Coverage complete":"Partial transaction coverage";
