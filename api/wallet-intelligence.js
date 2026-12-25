@@ -846,7 +846,7 @@ async function reconstructOnchain24hPnl(address) {
     Number(row.blockTime || 0) * 1000 <= now);
   const prior = signatures.filter(row => Number(row.blockTime || 0) * 1000 < start)
     .slice(0, maxPriorRows);
-  const scanRows = [...inWindow, ...prior].filter(row => row?.err == null && row.signature)
+  const scanRows = [...inWindow, ...prior].filter(row => row?.signature)
     .sort((a,b) => Number(a.blockTime || 0) - Number(b.blockTime || 0));
   let detailsFailed = 0;
   const decoded = await mapLimit(scanRows, 2, async row => {
