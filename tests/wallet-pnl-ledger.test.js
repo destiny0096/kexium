@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { decodeWalletSwap, calculateFifoLedger, SOL_MINT } from "../api/wallet-pnl-ledger.js";
+import { decodeWalletSwap, calculateFifoLedger } from "../api/wallet-pnl-ledger.js";
 
 const OWNER = "Wallet111111111111111111111111111111111";
 const TOKEN = "TokenMint111111111111111111111111111111";
@@ -72,7 +72,7 @@ test("FIFO ledger calculates realised, unrealised and hourly P&L from verified l
   });
   assert.equal(result.trades,2);
   assert.equal(result.realizedWindowUsd,4);
-  assert.equal(result.unrealizedUsd,6);
+  assert.equal(result.unrealizedWindowUsd,6);
   assert.equal(result.totalUsd,10);
   assert.equal(result.incomplete,false);
   assert.equal(result.points.length,3);
