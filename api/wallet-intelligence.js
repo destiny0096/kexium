@@ -1,4 +1,4 @@
-import { neon } from "@neondatabase/serverless";
+import { neon } from "@neondatabase/serverless";\nimport { decodeWalletSwap, calculateFifoLedger, SOL_MINT, ownerAssetDeltas } from "./wallet-pnl-ledger.js";
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const SIGNATURE_BASE58 = /^[1-9A-HJ-NP-Za-km-z]{80,90}$/;
@@ -816,6 +816,130 @@ async function reconstructSolscan24hPnl(address) {
   return result;
 }
 
+
+const onchainPnlCache = new Map();
+async function reconstructOnchain24hPnl(address) {
+  const cached = onchainPnlCache.get(address);
+  if (cached && cached.expiresAt > Date.now()) return cached.data;
+  const now = Date.now(), start = now - 86400000;
+  const current = await buildWalletResponse(address);
+  if (current?.sol == null || !Array.isArray(current.positions))
+    return { ok:true, pnlStatus:"partial", source:"KEXIUM on-chain trade ledger", period:"24H",
+      points:[], message:"Current wallet balances could not be verified, so trading P&L is unavailable." };
+
+  let signatures = [], before = null, historyComplete = false, pagesFetched = 0;
+  const maxPages = 5, maxPriorRows = 250;
+  for (let page = 0; page < maxPages; page++) {
+    const rows = await rpc("getSignaturesForAddress", [address, {
+      limit:1000, ...(before ? { before } : {}), commitment:"confirmed"
+    }]);
+    const pageRows = Array.isArray(rows) ? rows : [];
+    signatures.push(...pageRows);
+    pagesFetched++;
+    if (!pageRows.length || pageRows.length < 1000) { historyComplete = true; break; }
+    const oldest = pageRows[pageRows.length - 1];
+    before = oldest.signature;
+    const priorCount = signatures.filter(row => Number(row.blockTime || 0) * 1000 < start).length;
+    if (priorCount >= maxPriorRows) break;
+  }
+  const inWindow = signatures.filter(row => Number(row.blockTime || 0) * 1000 >= start &&
+    Number(row.blockTime || 0) * 1000 <= now);
+  const prior = signatures.filter(row => Number(row.blockTime || 0) * 1000 < start)
+    .slice(0, maxPriorRows);
+  const scanRows = [...inWindow, ...prior].filter(row => row?.err == null && row.signature)
+    .sort((a,b) => Number(a.blockTime || 0) - Number(b.blockTime || 0));
+  let detailsFailed = 0;
+  const decoded = await mapLimit(scanRows, 2, async row => {
+    try {
+      const tx = await rpc("getTransaction", [row.signature, {
+        commitment:"confirmed", encoding:"jsonParsed", maxSupportedTransactionVersion:1
+      }]);
+      if (!tx?.meta) { detailsFailed++; return null; }
+      const keys = tx.transaction?.message?.accountKeys || [];
+      const ownerIndex = keys.findIndex(key => (typeof key === "string" ? key : key?.pubkey) === address);
+      if (ownerIndex < 0) { detailsFailed++; return null; }
+      const feeSol = Number(tx.meta.fee || 0) / 1e9;
+      const preLamports = Number(tx.meta.preBalances?.[ownerIndex] || 0);
+      const postLamports = Number(tx.meta.postBalances?.[ownerIndex] || 0);
+      const solDelta = (postLamports - preLamports) / 1e9;
+      const blockTime = Number(tx.blockTime ?? row.blockTime ?? 0);
+      return { row, tx, feeSol, solDelta, blockTime,
+        tokenDeltas:ownerAssetDeltas(tx,address) };
+    } catch (error) {
+      detailsFailed++;
+      console.warn("KEXIUM on-chain P&L transaction detail failed:", errorText(error));
+      return null;
+    }
+  });
+  const validDetails = decoded.filter(Boolean);
+  const tradeEvents = [], networkFees = [];
+  for (const detail of validDetails) {
+    if (detail.blockTime * 1000 >= start && detail.blockTime * 1000 <= now) {
+      networkFees.push({ blockTime:detail.blockTime, feeSol:detail.feeSol, solPriceUsd:null });
+    }
+    const event = decodeWalletSwap({ tx:detail.tx, owner:address, blockTime:detail.blockTime,
+      solDelta:detail.solDelta, feeSol:detail.feeSol });
+    if (event) tradeEvents.push(event);
+  }
+  if (!tradeEvents.length) {
+    const result = { ok:true, pnlStatus:"no_trades", source:"KEXIUM on-chain trade ledger",
+      period:"24H", points:[], summary:null,
+      coverage:{ transactionsRead:validDetails.length, transactionsInWindow:inWindow.length,
+        transactionDetailsFailed:detailsFailed, tradesDetected:0, historyPages:pagesFetched,
+        historyComplete },
+      message:"KEXIUM inspected the available on-chain transactions but found no swaps it could verify against supported Solana trading programs. No $0 P&L has been assumed." };
+    onchainPnlCache.set(address,{data:result,expiresAt:Date.now()+60000});
+    return result;
+  }
+
+  const currentHoldings = new Map(current.positions.map(position => [position.mint, Number(position.amount || 0)]));
+  const currentPrices = new Map(current.positions.filter(position => Number(position.priceUsd) > 0)
+    .map(position => [position.mint, Number(position.priceUsd)]));
+  const mints = [...new Set([SOL_MINT, ...currentHoldings.keys(), ...tradeEvents.map(event => event.mint)])];
+  const candleRows = await mapLimit(mints, 2, async mint => {
+    try { return [mint, await historicalPoolSeries(mint, "hour", start - 86400000)]; }
+    catch (error) { console.warn("KEXIUM P&L historical price unavailable:", mint, errorText(error)); return [mint,null]; }
+  });
+  const historicalPrices = new Map(candleRows);
+  const solCandles = historicalPrices.get(SOL_MINT);
+  for (const event of tradeEvents) {
+    event.solPriceUsd = priceAt(solCandles, event.blockTime * 1000);
+  }
+  for (const fee of networkFees) fee.solPriceUsd = priceAt(solCandles, fee.blockTime * 1000);
+
+  const ledger = calculateFifoLedger(tradeEvents, {
+    currentHoldings, currentPrices, historicalPrices, networkFees, startTime:start, endTime:now
+  });
+  const finitePoints = ledger.points.filter(point => Number.isFinite(point.profitLoss));
+  const complete = !ledger.incomplete && detailsFailed === 0 && finitePoints.length >= 2 &&
+    ledger.windowTotalUsd != null && Number.isFinite(ledger.windowTotalUsd);
+  const result = {
+    ok:true, pnlStatus:complete ? "ready" : "partial",
+    source:"KEXIUM verified Solana swap ledger", provider:"KEXIUM on-chain",
+    period:"24H", points:complete ? ledger.points : [],
+    summary:complete ? {
+      totalUsd:ledger.windowTotalUsd,
+      realizedUsd:ledger.realizedWindowUsd,
+      unrealizedUsd:ledger.unrealizedWindowUsd,
+      feesUsd:ledger.feesWindowUsd
+    } : null,
+    coverage:{
+      transactionsRead:validDetails.length, transactionsInWindow:inWindow.length,
+      transactionDetailsFailed:detailsFailed, tradesDetected:tradeEvents.length,
+      historyPages:pagesFetched, historyComplete,
+      supportedPrograms:"Jupiter, Raydium, Pump.fun/PumpSwap, Meteora, Orca, Phoenix",
+      assetsWithHistoricalPrices:candleRows.filter(([,series])=>Array.isArray(series)&&series.length).length,
+      assetsRequested:mints.length, feeRecords:networkFees.length,
+      holdingsMatched:ledger.positions.length, incomplete:ledger.incomplete
+    },
+    message:complete
+      ? "24-hour trading P&L reconstructed from verified on-chain swaps using FIFO cost basis, historical market prices and Solana network fees."
+      : "KEXIUM found on-chain swaps, but the available history or historical prices could not fully verify every cost basis and open position. The P&L is withheld rather than guessed."
+  };
+  onchainPnlCache.set(address,{data:result,expiresAt:Date.now()+120000});
+  return result;
+}
+
 const memecoinPnlCache = new Map();
 async function memecoinPnlHandler(address, res) {
   const cached = memecoinPnlCache.get(address);
@@ -1269,13 +1393,13 @@ export default async function walletIntelligence(req, res) {
             message:"Solscan could not complete the independent 24-hour reconstruction." });
         }
       }
-      const aggregate = await memecoinPnlHandler(address, null);
-      if (!aggregate?.ok) return res.status(502).json(aggregate || {ok:false,pnlStatus:"error",error:"Memecoin API unavailable."});
-      // The aggregate P&L provider does not return timestamped P&L samples.
-      // Keep its trading result separate from KEXIUM's portfolio snapshot curve.
-      // Never splice portfolio-value movement into the trading P&L chart.
-      return res.status(200).json({...aggregate, points:[], chartMetric:"trading P&L",
-        curveMessage:"The provider returns an aggregate 24-hour trading result, not timestamped P&L history. A genuine chart will appear when timestamped trade-level results are available."});
+      try { return res.status(200).json(await reconstructOnchain24hPnl(address)); }
+      catch (error) {
+        console.warn("KEXIUM on-chain 24H P&L ledger failed:", errorText(error));
+        return res.status(200).json({ ok:true, pnlStatus:"partial", source:"KEXIUM on-chain trade ledger",
+          period:"24H", points:[], summary:null,
+          message:"KEXIUM could not complete the verified on-chain trade reconstruction: " + errorText(error) });
+      }
     }
     try {
       const data = await reconstructHistoricalWalletPnl(address, period);
