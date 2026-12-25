@@ -942,7 +942,7 @@ async function reconstructOnchain24hPnlUncached(address) {
     .map(position => [position.mint, Number(position.amount || 0)]));
   const currentPrices = new Map(current.positions.filter(position => position.mint !== SOL_MINT && !STABLE_MINTS.has(position.mint) && Number(position.priceUsd) > 0)
     .map(position => [position.mint, Number(position.priceUsd)]));
-  const mints = [...new Set([SOL_MINT, ...currentHoldings.keys()])];
+  const mints = [...new Set([SOL_MINT, ...currentHoldings.keys(), ...tradeEvents.map(event => event.mint)])];
   const candleRows = await mapLimit(mints, 2, async mint => {
     try { return [mint, await historicalPoolSeries(mint, "hour", start - 86400000)]; }
     catch (error) { console.warn("KEXIUM P&L historical price unavailable:", mint, errorText(error)); return [mint,null]; }
@@ -959,19 +959,19 @@ async function reconstructOnchain24hPnlUncached(address) {
   });
   const finitePoints = ledger.points.filter(point => Number.isFinite(point.profitLoss));
   const complete = !ledger.incomplete && detailsFailed === 0 && finitePoints.length >= 2 &&
-    ledger.windowTotalUsd != null && Number.isFinite(ledger.windowTotalUsd);
+    ledger.totalUsd != null && Number.isFinite(ledger.totalUsd);
   const result = {
     ok:true, pnlStatus:complete ? "ready" : "partial",
     source:"KEXIUM verified Solana swap ledger", provider:"KEXIUM on-chain",
     period:"24H", points:complete ? ledger.points : [],
     summary:complete ? {
-      totalUsd:ledger.windowTotalUsd,
+      totalUsd:ledger.totalUsd,
       realizedUsd:ledger.realizedWindowUsd,
       unrealizedUsd:ledger.unrealizedWindowUsd,
       feesUsd:ledger.feesWindowUsd
     } : null,
     coverage:{
-      transactionsRead:validDetails.length, transactionsInWindow:inWindow.length,
+      transactionsRead:validDetails.length, transactionsInWindow:allInWindow.length,
       transactionDetailsFailed:detailsFailed, tradesDetected:tradeEvents.length,
       historyPages:pagesFetched, historyComplete,
       supportedPrograms:"Jupiter, Raydium, Pump.fun/PumpSwap, Meteora, Orca, Phoenix",
