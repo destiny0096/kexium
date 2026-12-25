@@ -1,5 +1,5 @@
 import { neon } from "@neondatabase/serverless";
-import { decodeWalletSwap, calculateFifoLedger, SOL_MINT, ownerAssetDeltas } from "./wallet-pnl-ledger.js";
+import { decodeWalletSwap, calculateFifoLedger, SOL_MINT, STABLE_MINTS, ownerAssetDeltas } from "./wallet-pnl-ledger.js";
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const SIGNATURE_BASE58 = /^[1-9A-HJ-NP-Za-km-z]{80,90}$/;
@@ -896,8 +896,8 @@ async function reconstructOnchain24hPnl(address) {
     return result;
   }
 
-  const currentHoldings = new Map(current.positions.map(position => [position.mint, Number(position.amount || 0)]));
-  const currentPrices = new Map(current.positions.filter(position => Number(position.priceUsd) > 0)
+  const currentHoldings = new Map(current.positions.filter(position => position.mint !== SOL_MINT && !STABLE_MINTS.has(position.mint))\n    .map(position => [position.mint, Number(position.amount || 0)]));
+  const currentPrices = new Map(current.positions.filter(position => position.mint !== SOL_MINT && !STABLE_MINTS.has(position.mint) && Number(position.priceUsd) > 0)
     .map(position => [position.mint, Number(position.priceUsd)]));
   const mints = [...new Set([SOL_MINT, ...currentHoldings.keys()])];
   const candleRows = await mapLimit(mints, 2, async mint => {
