@@ -50,7 +50,14 @@ jobs:
           if (!response.ok || data.ok !== true || !String(data.source || '').includes('KEXIUM')) {
             throw new Error('Render wallet P&L endpoint did not return the KEXIUM on-chain result');
           }
-          if (data.pnlStatus === 'ready' && Number(data.coverage?.tradesDetected || 0) === 0) {
-            throw new Error('P&L must never report a verified $0 result when no swaps were detected');
+          const trades = Number(data.coverage?.tradesDetected || 0);
+          const reads = Number(data.coverage?.transactionsRead || 0);
+          const failed = Number(data.coverage?.transactionDetailsFailed || 0);
+          const validNoTrade = data.pnlStatus === 'no_trades' && trades === 0 && data.summary == null;
+          const validTrade = data.pnlStatus === 'ready' && trades > 0 &&
+            Array.isArray(data.points) && data.points.length >= 2 &&
+            Number.isFinite(Number(data.summary?.totalUsd));
+          if (reads < 1 || failed !== 0 || (!validNoTrade && !validTrade)) {
+            throw new Error('Live wallet P&L was not fully verified; refusing partial history or a false zero result');
           }
           NODE
