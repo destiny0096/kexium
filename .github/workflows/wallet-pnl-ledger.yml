@@ -8,6 +8,9 @@ on:
       - "api/wallet-intelligence.js"
       - "tests/wallet-pnl-ledger.test.js"
       - ".github/workflows/wallet-pnl-ledger.yml"
+concurrency:
+  group: wallet-pnl-ledger-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
