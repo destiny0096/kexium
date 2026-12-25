@@ -19,6 +19,8 @@ const RPC_ENDPOINTS = [...new Set([
   process.env.CHAINSTACK_SOLANA_RPC_URL,
   ...(process.env.SOLANA_RPC_URLS || "").split(",").map(value => value.trim()).filter(Boolean),
   process.env.SOLANA_RPC_URL,
+  "https://solana.api.onfinality.io/public",
+  "https://public-solana-mainnet.rpcnode.dev",
   "https://solana-rpc.publicnode.com",
   "https://api.mainnet-beta.solana.com",
   "https://api.mainnet.solana.com"
