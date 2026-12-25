@@ -1,6 +1,6 @@
 import { neon } from "@neondatabase/serverless";
 import { decodeWalletSwap, calculateFifoLedger, historicalCandlePriceAt, SOL_MINT, STABLE_MINTS, ownerAssetDeltas } from "./wallet-pnl-ledger.js";
-import { fetchMultiProviderSignaturePage } from "./wallet-history.js";
+import { fetchMultiProviderSignaturePage, compareSignatureHistory } from "./wallet-history.js";
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const SIGNATURE_BASE58 = /^[1-9A-HJ-NP-Za-km-z]{80,90}$/;
@@ -915,6 +915,9 @@ async function reconstructOnchain24hPnlUncached(address) {
   signatures = [...new Map(signatures.filter(row => row?.signature).map(row => [row.signature, row])).values()]
     .sort((a,b) => Number(b.slot || 0) - Number(a.slot || 0) ||
       Number(b.blockTime || 0) - Number(a.blockTime || 0));
+  // Compare the independent history scan with the signature list already used
+  // by the Activity timeline. This is diagnostic only; Activity code is untouched.
+  const historyComparison = compareSignatureHistory(current.signatures || [], signatures);
   const allInWindow = signatures.filter(row => Number(row.blockTime || 0) * 1000 >= start &&
     Number(row.blockTime || 0) * 1000 <= now);
   const inWindow = allInWindow.slice(0, 150);
@@ -963,7 +966,7 @@ async function reconstructOnchain24hPnlUncached(address) {
       coverage:{ transactionsRead:validDetails.length, transactionsInWindow:allInWindow.length,
         transactionDetailsFailed:detailsFailed, tradesDetected:0, historyPages:pagesFetched,
         historyComplete, historyProviders:historyProviders.size, historyProviderFailures:failedHistoryProviders.size,
-        emptyProviderResponses:emptyHistoryProviders.size },
+        emptyProviderResponses:emptyHistoryProviders.size, historyComparison },
       message:detailsFailed
         ? "KEXIUM could not decode every transaction, so it cannot confirm whether this wallet traded in the selected window. No P&L is reported."
         : !historyComplete
@@ -1034,6 +1037,7 @@ async function reconstructOnchain24hPnlUncached(address) {
       transactionDetailsFailed:detailsFailed, tradesDetected:ledgerEvents.filter(event => event.blockTime * 1000 >= start && event.blockTime * 1000 <= now).length,
       historyPages:pagesFetched, historyComplete, historyProviders:historyProviders.size,
       historyProviderFailures:failedHistoryProviders.size, emptyProviderResponses:emptyHistoryProviders.size,
+      historyComparison,
       supportedPrograms:"Jupiter, Raydium, Pump.fun/PumpSwap, Meteora, Orca, Phoenix",
       assetsWithHistoricalPrices:candleRows.filter(([,series])=>Array.isArray(series)&&series.length).length,
       assetsRequested:mints.length, feeRecords:networkFees.length,
