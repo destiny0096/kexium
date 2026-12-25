@@ -64,3 +64,16 @@ export async function fetchMultiProviderSignaturePage({
       : { provider:item.host, ok:true, signatures:item.rows.length })
   };
 }
+
+
+export function compareSignatureHistory(activityRows = [], multiProviderRows = []) {
+  const activitySet = new Set(activityRows.map(row => row?.signature).filter(Boolean));
+  const mergedSet = new Set(multiProviderRows.map(row => row?.signature).filter(Boolean));
+  const additional = [...mergedSet].filter(signature => !activitySet.has(signature));
+  return {
+    activityTimelineSignatures: activitySet.size,
+    multiProviderSignatures: mergedSet.size,
+    additionalSignaturesRecovered: additional.length,
+    sampleAdditionalSignatures: additional.slice(0, 5)
+  };
+}
