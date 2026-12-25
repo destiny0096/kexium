@@ -843,13 +843,14 @@ async function reconstructOnchain24hPnl(address) {
     const priorCount = signatures.filter(row => Number(row.blockTime || 0) * 1000 < start).length;
     if (priorCount >= maxPriorRows) break;
   }
-  const inWindow = signatures.filter(row => Number(row.blockTime || 0) * 1000 >= start &&
+  const allInWindow = signatures.filter(row => Number(row.blockTime || 0) * 1000 >= start &&
     Number(row.blockTime || 0) * 1000 <= now);
+  const inWindow = allInWindow.slice(0, 250);
   const prior = signatures.filter(row => Number(row.blockTime || 0) * 1000 < start)
     .slice(0, maxPriorRows);
   const scanRows = [...inWindow, ...prior].filter(row => row?.signature)
     .sort((a,b) => Number(a.blockTime || 0) - Number(b.blockTime || 0));
-  let detailsFailed = 0;
+  let detailsFailed = Math.max(0, allInWindow.length - inWindow.length);
   const decoded = await mapLimit(scanRows, 3, async row => {
     try {
       const tx = await rpc("getTransaction", [row.signature, {
@@ -885,7 +886,7 @@ async function reconstructOnchain24hPnl(address) {
   if (!tradeEvents.length) {
     const result = { ok:true, pnlStatus:detailsFailed ? "partial" : "no_trades", source:"KEXIUM on-chain trade ledger",
       period:"24H", points:[], summary:null,
-      coverage:{ transactionsRead:validDetails.length, transactionsInWindow:inWindow.length,
+      coverage:{ transactionsRead:validDetails.length, transactionsInWindow:allInWindow.length,
         transactionDetailsFailed:detailsFailed, tradesDetected:0, historyPages:pagesFetched,
         historyComplete },
       message:detailsFailed
@@ -898,7 +899,7 @@ async function reconstructOnchain24hPnl(address) {
   const currentHoldings = new Map(current.positions.map(position => [position.mint, Number(position.amount || 0)]));
   const currentPrices = new Map(current.positions.filter(position => Number(position.priceUsd) > 0)
     .map(position => [position.mint, Number(position.priceUsd)]));
-  const mints = [...new Set([SOL_MINT, ...currentHoldings.keys(), ...tradeEvents.map(event => event.mint)])];
+  const mints = [...new Set([SOL_MINT, ...currentHoldings.keys()])];
   const candleRows = await mapLimit(mints, 2, async mint => {
     try { return [mint, await historicalPoolSeries(mint, "hour", start - 86400000)]; }
     catch (error) { console.warn("KEXIUM P&L historical price unavailable:", mint, errorText(error)); return [mint,null]; }
