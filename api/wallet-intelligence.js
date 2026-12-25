@@ -14,13 +14,12 @@ const TOKEN_PROGRAMS = [
 const RPC_TIMEOUT_MS = 12000;
 // Rotate across public Solana RPC endpoints when one provider rate-limits.
 const RPC_ENDPOINTS = [...new Set([
-  // Optional dedicated free-tier Chainstack Solana Mainnet endpoint.
-  // Keep it first; public endpoints remain available as rate-limited fallbacks.
-  process.env.CHAINSTACK_SOLANA_RPC_URL,
-  ...(process.env.SOLANA_RPC_URLS || "").split(",").map(value => value.trim()).filter(Boolean),
-  process.env.SOLANA_RPC_URL,
+  // Prefer OnFinality's public Solana endpoint. The configured Chainstack
+  // endpoint previously returned HTTP 403, so do not keep retrying a blocked host.
   process.env.ONFINALITY_SOLANA_RPC_URL,
   "https://solana.api.onfinality.io/public",
+  ...(process.env.SOLANA_RPC_URLS || "").split(",").map(value => value.trim()).filter(Boolean),
+  process.env.SOLANA_RPC_URL,
   "https://public-solana-mainnet.rpcnode.dev",
   "https://solana-rpc.publicnode.com",
   "https://api.mainnet-beta.solana.com",
@@ -444,7 +443,7 @@ async function buildWalletSummary(address) {
   };
 }
 
-async function buildWalletResponse(address) {
+async function buildWalletResponse(address, { includeTransactions = true } = {}) {
   const [balanceResult, signatureResult, ...tokenResults] = await Promise.all([
     rpc("getBalance", [address, { commitment: "confirmed" }]).then(value => ({ status: "ok", value }))
       .catch(error => ({ status: "error", error: errorText(error) })),
@@ -493,7 +492,7 @@ async function buildWalletResponse(address) {
     (a.estimatedExitValueUsd || a.spotValueUsd || 0));
 
   // Decode a small sample automatically. Additional rows are decoded only when requested.
-  const detailSignatures = signatures.slice(0, DETAIL_LIMIT);
+  const detailSignatures = includeTransactions ? signatures.slice(0, DETAIL_LIMIT) : [];
   const transactions = (await mapLimit(detailSignatures, DETAIL_CONCURRENCY, async signature => {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -632,7 +631,7 @@ async function reconstructHistoricalWalletPnl(address, period) {
   if (cached && cached.expiresAt > Date.now()) return cached.data;
   const days = period === "24H" ? 1 : period === "7D" ? 7 : 30;
   const now = Date.now(), start = now - days * 86400000;
-  const current = await buildWalletResponse(address);
+  const current = await buildWalletResponse(address, { includeTransactions: false });
   if (!current || current.sol == null || !Array.isArray(current.positions))
     return { ok:true, pnlStatus:"partial", source:"KEXIUM + GeckoTerminal", period, points:[],
       message:"Current wallet balances could not be verified, so historical P&L is unavailable." };
