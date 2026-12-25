@@ -1,5 +1,6 @@
 import { neon } from "@neondatabase/serverless";
 import { decodeWalletSwap, calculateFifoLedger, historicalCandlePriceAt, SOL_MINT, STABLE_MINTS, ownerAssetDeltas } from "./wallet-pnl-ledger.js";
+import { fetchMultiProviderSignaturePage } from "./wallet-history.js";
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const SIGNATURE_BASE58 = /^[1-9A-HJ-NP-Za-km-z]{80,90}$/;
@@ -765,7 +766,7 @@ async function reconstructSolscan24hPnl(address) {
   const apiKey = process.env.SOLSCAN_API_KEY;
   if (!apiKey) throw new Error("Solscan API key is not configured.");
   const now = Date.now(), start = now - 86400000;
-  const current = await buildWalletResponse(address);
+  const current = await buildWalletResponse(address, { includeTransactions:false });
   if (current?.sol == null || !Array.isArray(current.positions))
     return { ok:true, pnlStatus:"partial", source:"Solscan + KEXIUM + GeckoTerminal",
       period:"24H", points:[], message:"Current wallet balances could not be verified." };
@@ -884,20 +885,36 @@ async function reconstructOnchain24hPnlUncached(address) {
       points:[], message:"Current wallet balances could not be verified, so trading P&L is unavailable." };
 
   let signatures = [], before = null, historyComplete = false, pagesFetched = 0;
+  const historyProviders = new Set(), failedHistoryProviders = new Set(), emptyHistoryProviders = new Set();
   const maxPages = 5, maxPriorRows = 20;
   for (let page = 0; page < maxPages; page++) {
-    const rows = await rpc("getSignaturesForAddress", [address, {
-      limit:1000, ...(before ? { before } : {}), commitment:"confirmed"
-    }]);
-    const pageRows = Array.isArray(rows) ? rows : [];
-    signatures.push(...pageRows);
+    const result = await fetchMultiProviderSignaturePage({
+      endpoints: RPC_ENDPOINTS, address, before, limit:1000,
+      timeoutMs:RPC_TIMEOUT_MS
+    });
     pagesFetched++;
-    if (!pageRows.length || pageRows.length < 1000) { historyComplete = true; break; }
+    for (const provider of result.successfulProviders) historyProviders.add(provider);
+    for (const provider of result.failedProviders) failedHistoryProviders.add(provider);
+    for (const provider of result.emptyProviders) emptyHistoryProviders.add(provider);
+    const pageRows = result.signatures;
+    signatures.push(...pageRows);
+    // Two independently responding providers are required before an empty/short
+    // page can be treated as a complete history result. A single empty RPC is
+    // never sufficient evidence that a wallet has no transactions.
+    if (result.successfulProviders.length < 2) break;
+    if (!pageRows.length || pageRows.length < 1000) {
+      historyComplete = true;
+      break;
+    }
     const oldest = pageRows[pageRows.length - 1];
     before = oldest.signature;
     const priorCount = signatures.filter(row => Number(row.blockTime || 0) * 1000 < start).length;
     if (priorCount >= maxPriorRows) break;
   }
+  // Merge duplicate signatures across pages and keep the most complete metadata.
+  signatures = [...new Map(signatures.filter(row => row?.signature).map(row => [row.signature, row])).values()]
+    .sort((a,b) => Number(b.slot || 0) - Number(a.slot || 0) ||
+      Number(b.blockTime || 0) - Number(a.blockTime || 0));
   const allInWindow = signatures.filter(row => Number(row.blockTime || 0) * 1000 >= start &&
     Number(row.blockTime || 0) * 1000 <= now);
   const inWindow = allInWindow.slice(0, 150);
@@ -941,14 +958,17 @@ async function reconstructOnchain24hPnlUncached(address) {
     }
   }
   if (!tradeEvents.length) {
-    const result = { ok:true, pnlStatus:detailsFailed ? "partial" : "no_trades", source:"KEXIUM on-chain trade ledger",
+    const result = { ok:true, pnlStatus:(detailsFailed || !historyComplete) ? "partial" : "no_trades", source:"KEXIUM on-chain trade ledger",
       period:"24H", points:[], summary:null,
       coverage:{ transactionsRead:validDetails.length, transactionsInWindow:allInWindow.length,
         transactionDetailsFailed:detailsFailed, tradesDetected:0, historyPages:pagesFetched,
-        historyComplete },
+        historyComplete, historyProviders:historyProviders.size, historyProviderFailures:failedHistoryProviders.size,
+        emptyProviderResponses:emptyHistoryProviders.size },
       message:detailsFailed
         ? "KEXIUM could not decode every transaction, so it cannot confirm whether this wallet traded in the selected window. No P&L is reported."
-        : "KEXIUM inspected the available on-chain transactions but found no swaps it could verify against supported Solana trading programs. No $0 P&L has been assumed." };
+        : !historyComplete
+          ? "KEXIUM could not confirm transaction history with at least two independent RPC providers. No-trade status and P&L are withheld."
+          : "KEXIUM checked the available transaction history across independent RPC providers but found no swaps it could verify against supported Solana trading programs. No $0 P&L has been assumed." };
     onchainPnlCache.set(address,{data:result,expiresAt:Date.now()+60000});
     return result;
   }
@@ -958,15 +978,18 @@ async function reconstructOnchain24hPnlUncached(address) {
     .map(event => event.mint));
   if (windowTradeMints.size === 0) {
     const result = {
-      ok:true, pnlStatus:detailsFailed ? "partial" : "no_trades",
+      ok:true, pnlStatus:(detailsFailed || !historyComplete) ? "partial" : "no_trades",
       source:"KEXIUM on-chain trade ledger", period:"24H",
       points:[], summary:null,
       coverage:{ transactionsRead:validDetails.length, transactionsInWindow:allInWindow.length,
         transactionDetailsFailed:detailsFailed, tradesDetected:0, historyPages:pagesFetched,
-        historyComplete },
+        historyComplete, historyProviders:historyProviders.size, historyProviderFailures:failedHistoryProviders.size,
+        emptyProviderResponses:emptyHistoryProviders.size },
       message:detailsFailed
         ? "KEXIUM could not verify every transaction, so it cannot confirm whether this wallet traded in the selected 24-hour window. No P&L is reported."
-        : "No verified swaps were detected in this 24-hour window. KEXIUM is not presenting zero as a calculated trading result."
+        : !historyComplete
+          ? "KEXIUM could not confirm transaction history with at least two independent RPC providers. No-trade status and P&L are withheld."
+          : "No verified swaps were detected in this 24-hour window. KEXIUM is not presenting zero as a calculated trading result."
     };
     onchainPnlCache.set(address,{data:result,expiresAt:Date.now()+60000});
     return result;
@@ -994,7 +1017,7 @@ async function reconstructOnchain24hPnlUncached(address) {
     currentHoldings, currentPrices, historicalPrices, networkFees, startTime:start, endTime:now
   });
   const finitePoints = ledger.points.filter(point => Number.isFinite(point.profitLoss));
-  const complete = !ledger.incomplete && detailsFailed === 0 && finitePoints.length >= 2 &&
+  const complete = historyComplete && !ledger.incomplete && detailsFailed === 0 && finitePoints.length >= 2 &&
     ledger.totalUsd != null && Number.isFinite(ledger.totalUsd);
   const result = {
     ok:true, pnlStatus:complete ? "ready" : "partial",
@@ -1009,7 +1032,8 @@ async function reconstructOnchain24hPnlUncached(address) {
     coverage:{
       transactionsRead:validDetails.length, transactionsInWindow:allInWindow.length,
       transactionDetailsFailed:detailsFailed, tradesDetected:ledgerEvents.filter(event => event.blockTime * 1000 >= start && event.blockTime * 1000 <= now).length,
-      historyPages:pagesFetched, historyComplete,
+      historyPages:pagesFetched, historyComplete, historyProviders:historyProviders.size,
+      historyProviderFailures:failedHistoryProviders.size, emptyProviderResponses:emptyHistoryProviders.size,
       supportedPrograms:"Jupiter, Raydium, Pump.fun/PumpSwap, Meteora, Orca, Phoenix",
       assetsWithHistoricalPrices:candleRows.filter(([,series])=>Array.isArray(series)&&series.length).length,
       assetsRequested:mints.length, feeRecords:networkFees.length,
