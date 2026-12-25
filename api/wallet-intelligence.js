@@ -829,7 +829,7 @@ async function reconstructOnchain24hPnl(address) {
       points:[], message:"Current wallet balances could not be verified, so trading P&L is unavailable." };
 
   let signatures = [], before = null, historyComplete = false, pagesFetched = 0;
-  const maxPages = 5, maxPriorRows = 250;
+  const maxPages = 5, maxPriorRows = 60;
   for (let page = 0; page < maxPages; page++) {
     const rows = await rpc("getSignaturesForAddress", [address, {
       limit:1000, ...(before ? { before } : {}), commitment:"confirmed"
@@ -850,7 +850,7 @@ async function reconstructOnchain24hPnl(address) {
   const scanRows = [...inWindow, ...prior].filter(row => row?.signature)
     .sort((a,b) => Number(a.blockTime || 0) - Number(b.blockTime || 0));
   let detailsFailed = 0;
-  const decoded = await mapLimit(scanRows, 2, async row => {
+  const decoded = await mapLimit(scanRows, 3, async row => {
     try {
       const tx = await rpc("getTransaction", [row.signature, {
         commitment:"confirmed", encoding:"jsonParsed", maxSupportedTransactionVersion:1
@@ -939,6 +939,7 @@ async function reconstructOnchain24hPnl(address) {
       ? "24-hour trading P&L reconstructed from verified on-chain swaps using FIFO cost basis, historical market prices and Solana network fees."
       : "KEXIUM found on-chain swaps, but the available history or historical prices could not fully verify every cost basis and open position. The P&L is withheld rather than guessed."
   };
+  console.info("KEXIUM verified 24H P&L ledger completed:", { address, status:result.pnlStatus, trades:tradeEvents.length, transactions:validDetails.length, detailsFailed, holdingsMatched:ledger.positions.length, points:result.points.length });
   onchainPnlCache.set(address,{data:result,expiresAt:Date.now()+120000});
   return result;
 }
