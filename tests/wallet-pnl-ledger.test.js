@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { decodeWalletSwap, calculateFifoLedger, SOL_MINT } from "../api/wallet-pnl-ledger.js";
+
+const OWNER = "Wallet111111111111111111111111111111111";
+const TOKEN = "TokenMint111111111111111111111111111111";
+const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const JUPITER = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
+
+function tx({ preTokenBalances = [], postTokenBalances = [], programId = JUPITER, system = false } = {}) {
+  const instructions = [{ programId }];
+  if (system) instructions.push({ program: "system", parsed: { type: "transfer" } });
+  return {
+    transaction: { message: { instructions } },
+    meta: { err: null, preTokenBalances, postTokenBalances, innerInstructions: [] }
+  };
+}
+function balance(mint, amount, owner = OWNER) {
+  return { mint, owner, uiTokenAmount: { uiAmountString: String(amount), decimals: 6 } };
+}
+
+test("decodes a Jupiter USDC-to-token swap from owner balance deltas", () => {
+  const decoded = decodeWalletSwap({
+    tx: tx({ preTokenBalances: [balance(USDC, 100)], postTokenBalances: [balance(USDC, 90), balance(TOKEN, 10)] }),
+    owner: OWNER, blockTime: 1000, feeSol: 0.000005
+  });
+  assert.equal(decoded?.venue, "Jupiter");
+  assert.equal(decoded?.side, "buy");
+  assert.equal(decoded?.mint, TOKEN);
+  assert.equal(decoded?.quoteMint, USDC);
+  assert.equal(decoded?.quoteAmount, 10);
+});
+
+test("does not mistake an ordinary token transfer for a swap", () => {
+  const decoded = decodeWalletSwap({
+    tx: tx({ postTokenBalances: [balance(TOKEN, 10)] , programId:"11111111111111111111111111111111"}),
+    owner: OWNER, blockTime: 1000
+  });
+  assert.equal(decoded, null);
+});
+
+test("does not treat an ambiguous swap with multiple non-quote assets as a trade", () => {
+  const decoded = decodeWalletSwap({
+    tx: tx({ postTokenBalances: [balance(TOKEN, 10), balance("OtherMint111111111111111111111111111111", 2)],
+      preTokenBalances: [balance(USDC, 100)], postTokenBalances: [balance(USDC, 90), balance(TOKEN, 10), balance("OtherMint111111111111111111111111111111", 2)] }),
+    owner: OWNER, blockTime: 1000
+  });
+  assert.equal(decoded, null);
+});
+
+test("does not use native SOL movement when the transaction also has an unrelated system transfer", () => {
+  const decoded = decodeWalletSwap({
+    tx: tx({ postTokenBalances: [balance(TOKEN, 10)], system:true }),
+    owner: OWNER, blockTime: 1000, solDelta:-1, feeSol:0.00001
+  });
+  assert.equal(decoded, null);
+});
+
+test("FIFO ledger calculates realised, unrealised and hourly P&L from verified lots", () => {
+  const start = 3600000, end = 10800000;
+  const events = [
+    { side:"buy", mint:TOKEN, tokenAmount:10, quoteMint:USDC, quoteAmount:10, blockTime:3600, feeSol:0, solPriceUsd:100 },
+    { side:"sell", mint:TOKEN, tokenAmount:4, quoteMint:USDC, quoteAmount:8, blockTime:7200, feeSol:0, solPriceUsd:100 }
+  ];
+  const result = calculateFifoLedger(events, {
+    currentHoldings:new Map([[TOKEN,6]]),
+    currentPrices:new Map([[TOKEN,2]]),
+    historicalPrices:new Map([[TOKEN,[
+      {time:start,close:1},{time:7200000,close:1.5},{time:end,close:2}
+    ]]]),
+    startTime:start,endTime:end
+  });
+  assert.equal(result.trades,2);
+  assert.equal(result.realizedWindowUsd,4);
+  assert.equal(result.unrealizedUsd,6);
+  assert.equal(result.totalUsd,10);
+  assert.equal(result.incomplete,false);
+  assert.equal(result.points.length,3);
+  assert.equal(result.points[2].profitLoss,10);
+});
+
+test("marks a sell with missing acquisition history as incomplete, never zero-cost profit", () => {
+  const result = calculateFifoLedger([
+    { side:"sell", mint:TOKEN, tokenAmount:5, quoteMint:USDC, quoteAmount:50, blockTime:7200, feeSol:0, solPriceUsd:100 }
+  ], { currentHoldings:new Map(), currentPrices:new Map(), historicalPrices:new Map(),
+    startTime:3600000,endTime:10800000 });
+  assert.equal(result.incomplete,true);
+});
