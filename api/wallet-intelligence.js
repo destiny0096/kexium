@@ -860,7 +860,7 @@ async function reconstructOnchain24hPnl(address) {
       const keys = tx.transaction?.message?.accountKeys || [];
       const ownerIndex = keys.findIndex(key => (typeof key === "string" ? key : key?.pubkey) === address);
       if (ownerIndex < 0) { detailsFailed++; return null; }
-      const feeSol = Number(tx.meta.fee || 0) / 1e9;
+      const feeSol = ownerIndex === 0 ? Number(tx.meta.fee || 0) / 1e9 : 0;
       const preLamports = Number(tx.meta.preBalances?.[ownerIndex] || 0);
       const postLamports = Number(tx.meta.postBalances?.[ownerIndex] || 0);
       const solDelta = (postLamports - preLamports) / 1e9;
