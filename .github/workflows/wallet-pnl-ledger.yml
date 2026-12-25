@@ -50,4 +50,7 @@ jobs:
           if (!response.ok || data.ok !== true || !String(data.source || '').includes('KEXIUM')) {
             throw new Error('Render wallet P&L endpoint did not return the KEXIUM on-chain result');
           }
+          if (data.pnlStatus === 'ready' && Number(data.coverage?.tradesDetected || 0) === 0) {
+            throw new Error('P&L must never report a verified $0 result when no swaps were detected');
+          }
           NODE
