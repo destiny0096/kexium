@@ -1,5 +1,5 @@
 import { neon } from "@neondatabase/serverless";
-import { decodeWalletSwap, calculateFifoLedger, SOL_MINT, STABLE_MINTS, ownerAssetDeltas } from "./wallet-pnl-ledger.js";
+import { decodeWalletSwap, calculateFifoLedger, historicalCandlePriceAt, SOL_MINT, STABLE_MINTS, ownerAssetDeltas } from "./wallet-pnl-ledger.js";
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const SIGNATURE_BASE58 = /^[1-9A-HJ-NP-Za-km-z]{80,90}$/;
@@ -908,9 +908,9 @@ async function reconstructOnchain24hPnl(address) {
   const historicalPrices = new Map(candleRows);
   const solCandles = historicalPrices.get(SOL_MINT);
   for (const event of tradeEvents) {
-    event.solPriceUsd = priceAt(solCandles, event.blockTime * 1000);
+    event.solPriceUsd = historicalCandlePriceAt(solCandles, event.blockTime * 1000);
   }
-  for (const fee of networkFees) fee.solPriceUsd = priceAt(solCandles, fee.blockTime * 1000);
+  for (const fee of networkFees) fee.solPriceUsd = historicalCandlePriceAt(solCandles, fee.blockTime * 1000);
 
   const ledger = calculateFifoLedger(tradeEvents, {
     currentHoldings, currentPrices, historicalPrices, networkFees, startTime:start, endTime:now
