@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { decodeWalletSwap, calculateFifoLedger } from "../api/wallet-pnl-ledger.js";
+import { decodeWalletSwap, calculateFifoLedger, SOL_MINT } from "../api/wallet-pnl-ledger.js";
 
 const OWNER = "Wallet111111111111111111111111111111111";
 const TOKEN = "TokenMint111111111111111111111111111111";
@@ -9,7 +9,7 @@ const JUPITER = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
 
 function tx({ preTokenBalances = [], postTokenBalances = [], programId = JUPITER, system = false } = {}) {
   const instructions = [{ programId }];
-  if (system) instructions.push({ program: "system", parsed: { type: "transfer" } });
+  if (system) instructions.push({ program: "system", parsed: { type: "transfer", info: { source: OWNER, destination: "UnrelatedDestination111111111111111111111" } } });
   return {
     transaction: { message: { instructions } },
     meta: { err: null, preTokenBalances, postTokenBalances, innerInstructions: [] }
@@ -46,6 +46,21 @@ test("does not treat an ambiguous swap with multiple non-quote assets as a trade
     owner: OWNER, blockTime: 1000
   });
   assert.equal(decoded, null);
+});
+
+
+test("accepts native SOL when the wallet transfer is routed to a DEX instruction account", () => {
+  const destination = "PoolVault1111111111111111111111111111111";
+  const fixture = {
+    transaction: { message: { instructions: [
+      { programId:JUPITER, accounts:[OWNER,destination] },
+      { program:"system", parsed:{ type:"transfer", info:{ source:OWNER, destination, lamports:1000000000 } } }
+    ]}},
+    meta:{ err:null, preTokenBalances:[], postTokenBalances:[balance(TOKEN,10)], innerInstructions:[] }
+  };
+  const decoded = decodeWalletSwap({ tx:fixture, owner:OWNER, blockTime:1000, solDelta:-1.000005, feeSol:0.000005 });
+  assert.equal(decoded?.quoteMint,SOL_MINT);
+  assert.equal(decoded?.quoteAmount,1);
 });
 
 test("does not use native SOL movement when the transaction also has an unrelated system transfer", () => {
