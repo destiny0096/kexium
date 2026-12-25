@@ -47,3 +47,28 @@ test("provider failures are reported and are not mistaken for empty history", as
   assert.equal(result.emptyProviders.length, 1);
   assert.deepEqual(result.signatures, []);
 });
+
+test("provider cooldowns prevent repeated calls to a rate-limited RPC", async () => {
+  const cooldowns = new Map();
+  let calls = 0;
+  const result = await fetchMultiProviderSignaturePage({
+    endpoints:["https://rpc-a.example","https://rpc-b.example"],
+    address:"wallet",
+    cooldownUntil:cooldowns,
+    fetchImpl:async url => {
+      calls++;
+      return url.includes("rpc-a") ? response([],429) : response([]);
+    }
+  });
+  assert.equal(calls,2);
+  assert.equal(result.successfulProviders.length,1);
+  assert.equal(result.failedProviders.length,1);
+  assert.ok(cooldowns.get("https://rpc-a.example") > Date.now());
+  await fetchMultiProviderSignaturePage({
+    endpoints:["https://rpc-a.example","https://rpc-b.example"],
+    address:"wallet",
+    cooldownUntil:cooldowns,
+    fetchImpl:async () => { calls++; return response([]); }
+  });
+  assert.equal(calls,3, "the cooling provider must be skipped on the next scan");
+});
