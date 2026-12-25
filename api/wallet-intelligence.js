@@ -945,6 +945,21 @@ async function reconstructOnchain24hPnlUncached(address) {
   const windowTradeMints = new Set(tradeEvents
     .filter(event => event.blockTime * 1000 >= start && event.blockTime * 1000 <= now)
     .map(event => event.mint));
+  if (windowTradeMints.size === 0) {
+    const result = {
+      ok:true, pnlStatus:detailsFailed ? "partial" : "no_trades",
+      source:"KEXIUM on-chain trade ledger", period:"24H",
+      points:[], summary:null,
+      coverage:{ transactionsRead:validDetails.length, transactionsInWindow:allInWindow.length,
+        transactionDetailsFailed:detailsFailed, tradesDetected:0, historyPages:pagesFetched,
+        historyComplete },
+      message:detailsFailed
+        ? "KEXIUM could not verify every transaction, so it cannot confirm whether this wallet traded in the selected 24-hour window. No P&L is reported."
+        : "No verified swaps were detected in this 24-hour window. KEXIUM is not presenting zero as a calculated trading result."
+    };
+    onchainPnlCache.set(address,{data:result,expiresAt:Date.now()+60000});
+    return result;
+  }
   const ledgerEvents = tradeEvents.filter(event => windowTradeMints.has(event.mint));
   const currentHoldings = new Map(current.positions
     .filter(position => windowTradeMints.has(position.mint) && position.mint !== SOL_MINT && !STABLE_MINTS.has(position.mint))
