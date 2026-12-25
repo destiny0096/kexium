@@ -137,7 +137,7 @@ export function calculateFifoLedger(events, { currentHoldings = new Map(), curre
   let realizedUsd = 0, realizedInWindow = 0, feesUsd = 0, feesInWindow = 0, trades = 0, incomplete = false;\n  const feeRows = [...networkFees].sort((a,b) => a.blockTime - b.blockTime);\n  let feeIndex = 0;
   const sorted = [...events].sort((a,b) => a.blockTime - b.blockTime);
   const timeline = [];
-  for (let time = Math.ceil(startTime / 3600000) * 3600000; time <= endTime; time += 3600000) timeline.push(time);
+  timeline.push(startTime);\n  for (let time = Math.ceil(startTime / 3600000) * 3600000; time <= endTime; time += 3600000) {\n    if (time > startTime) timeline.push(time);\n  }
   if (!timeline.length || timeline[timeline.length - 1] < endTime) timeline.push(endTime);
   const points = [];
   let eventIndex = 0, realizedInWindow = 0, feesInWindow = 0, openingUnrealized = null;
