@@ -132,9 +132,9 @@ function candlePriceAt(candles, timestamp) {
 }
 
 export function calculateFifoLedger(events, { currentHoldings = new Map(), currentPrices = new Map(),
-  historicalPrices = new Map(), startTime = 0, endTime = Date.now() } = {}) {
+  historicalPrices = new Map(), networkFees = [], startTime = 0, endTime = Date.now() } = {}) {
   const lots = new Map();
-  let realizedUsd = 0, realizedInWindow = 0, feesUsd = 0, feesInWindow = 0, trades = 0, incomplete = false;
+  let realizedUsd = 0, realizedInWindow = 0, feesUsd = 0, feesInWindow = 0, trades = 0, incomplete = false;\n  const feeRows = [...networkFees].sort((a,b) => a.blockTime - b.blockTime);\n  let feeIndex = 0;
   const sorted = [...events].sort((a,b) => a.blockTime - b.blockTime);
   const timeline = [];
   for (let time = Math.ceil(startTime / 3600000) * 3600000; time <= endTime; time += 3600000) timeline.push(time);
@@ -156,7 +156,7 @@ export function calculateFifoLedger(events, { currentHoldings = new Map(), curre
   }
 
   for (const timestamp of timeline) {
-    while (eventIndex < sorted.length && sorted[eventIndex].blockTime * 1000 <= timestamp) {
+    while (feeIndex < feeRows.length && feeRows[feeIndex].blockTime * 1000 <= timestamp) {\n      const fee = feeRows[feeIndex++];\n      const feeUsd = Number(fee.feeSol || 0) * Number(fee.solPriceUsd || 0);\n      if (!Number.isFinite(feeUsd) || (fee.feeSol > 0 && !fee.solPriceUsd)) incomplete = true;\n      else { feesUsd += feeUsd; if (fee.blockTime * 1000 >= startTime) feesInWindow += feeUsd; }\n    }\n    while (eventIndex < sorted.length && sorted[eventIndex].blockTime * 1000 <= timestamp) {
       const event = sorted[eventIndex++];
       const quoteUsd = event.quoteMint === SOL_MINT
         ? event.quoteAmount * Number(event.solPriceUsd || 0)
