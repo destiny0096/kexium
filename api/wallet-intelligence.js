@@ -541,19 +541,23 @@ const historicalPnlCache = new Map();
 const GECKO = "https://api.geckoterminal.com/api/v2";
 let geckoRequestQueue = Promise.resolve();
 let geckoLastRequestAt = 0;
+let geckoCooldownUntil = 0;
 async function geckoJsonRequest(path) {
-  const wait = Math.max(0, 1400 - (Date.now() - geckoLastRequestAt));
-  if (wait) await new Promise(resolve => setTimeout(resolve, wait));
-  geckoLastRequestAt = Date.now();
   for (let attempt = 0; attempt < 2; attempt++) {
+    const wait = Math.max(0, geckoCooldownUntil - Date.now(),
+      2100 - (Date.now() - geckoLastRequestAt));
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    geckoLastRequestAt = Date.now();
     const response = await fetch(GECKO + path, {
       headers: { accept: "application/json;version=20230302" },
-      signal: AbortSignal.timeout(9000)
+      signal: AbortSignal.timeout(12000)
     });
-    if (response.status === 429 && attempt === 0) {
-      await new Promise(resolve => setTimeout(resolve, 4000));
-      geckoLastRequestAt = Date.now();
-      continue;
+    if (response.status === 429) {
+      const retryAfter = Number(response.headers.get("retry-after"));
+      const cooldown = Math.max(10000, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 0);
+      geckoCooldownUntil = Date.now() + cooldown;
+      if (attempt === 0) continue;
+      throw new Error("GeckoTerminal rate limit persists after cooldown");
     }
     if (!response.ok) throw new Error("GeckoTerminal HTTP " + response.status);
     return response.json();
@@ -566,8 +570,6 @@ function geckoJson(path) {
   return task;
 }
 
-const historicalPoolSeriesCache = new Map();
-const historicalPoolSeriesInFlight = new Map();
 async function historicalPoolSeries(mint, timeframe, startAt) {
   const cacheKey = mint + ":" + timeframe;
   const cached = historicalPoolSeriesCache.get(cacheKey);
