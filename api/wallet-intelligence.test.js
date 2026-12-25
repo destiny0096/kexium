@@ -87,3 +87,32 @@ test("wallet tracker rejects invalid addresses without calling providers", async
   assert.equal(res.statusCode, 400);
   assert.equal(calls, 0);
 });
+
+
+test("24H P&L does not present a zero-trade provider response as zero profit", async t => {
+  const originalFetch = globalThis.fetch;
+  const originalKey = process.env.MEMECOIN_API_KEY;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.MEMECOIN_API_KEY;
+    else process.env.MEMECOIN_API_KEY = originalKey;
+  });
+  process.env.MEMECOIN_API_KEY = "test-key";
+  globalThis.fetch = async () => response({
+    data: {
+      realized_usd: 0, unrealized_usd: 0, total_usd: 0,
+      coverage: { transactions_read: 27, transactions_in_window: 0, trades: 0, complete: true },
+      method: "Average cost"
+    }
+  });
+  const res = mockResponse();
+  await walletIntelligence({
+    method: "GET",
+    query: { address: "F2SuErm4MviWJ2HzKXk2nuzBC6xe883CFWUDCPz6cyWm", pnl: "1", period: "24H" }
+  }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.payload.pnlStatus, "no_trades");
+  assert.equal(res.payload.summary, null);
+  assert.deepEqual(res.payload.points, []);
+  assert.equal(res.payload.coverage.transactionsRead, 27);
+});
