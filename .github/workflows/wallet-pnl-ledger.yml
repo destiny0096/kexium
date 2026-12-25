@@ -1,0 +1,26 @@
+name: Wallet P&L ledger checks
+on:
+  push:
+    branches:
+      - feature/wallet-tracker
+    paths:
+      - "api/wallet-pnl-ledger.js"
+      - "api/wallet-intelligence.js"
+      - "tests/wallet-pnl-ledger.test.js"
+      - ".github/workflows/wallet-pnl-ledger.yml"
+permissions:
+  contents: read
+jobs:
+  wallet-pnl:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check wallet P&L module syntax
+        run: |
+          node --check api/wallet-pnl-ledger.js
+          node --check api/wallet-intelligence.js
+      - name: Run wallet P&L ledger tests
+        run: node --test tests/wallet-pnl-ledger.test.js
