@@ -918,12 +918,14 @@ async function reconstructOnchain24hPnlUncached(address) {
   const validDetails = decoded.filter(Boolean);
   const tradeEvents = [], networkFees = [];
   for (const detail of validDetails) {
-    if (detail.blockTime * 1000 >= start && detail.blockTime * 1000 <= now) {
-      networkFees.push({ blockTime:detail.blockTime, feeSol:detail.feeSol, solPriceUsd:null });
-    }
     const event = decodeWalletSwap({ tx:detail.tx, owner:address, blockTime:detail.blockTime,
       solDelta:detail.solDelta, feeSol:detail.feeSol });
-    if (event) tradeEvents.push(event);
+    if (event) {
+      tradeEvents.push(event);
+      if (detail.blockTime * 1000 >= start && detail.blockTime * 1000 <= now) {
+        networkFees.push({ blockTime:detail.blockTime, feeSol:detail.feeSol, solPriceUsd:null });
+      }
+    }
   }
   if (!tradeEvents.length) {
     const result = { ok:true, pnlStatus:detailsFailed ? "partial" : "no_trades", source:"KEXIUM on-chain trade ledger",
@@ -938,23 +940,29 @@ async function reconstructOnchain24hPnlUncached(address) {
     return result;
   }
 
-  const currentHoldings = new Map(current.positions.filter(position => position.mint !== SOL_MINT && !STABLE_MINTS.has(position.mint))
+  const windowTradeMints = new Set(tradeEvents
+    .filter(event => event.blockTime * 1000 >= start && event.blockTime * 1000 <= now)
+    .map(event => event.mint));
+  const ledgerEvents = tradeEvents.filter(event => windowTradeMints.has(event.mint));
+  const currentHoldings = new Map(current.positions
+    .filter(position => windowTradeMints.has(position.mint) && position.mint !== SOL_MINT && !STABLE_MINTS.has(position.mint))
     .map(position => [position.mint, Number(position.amount || 0)]));
-  const currentPrices = new Map(current.positions.filter(position => position.mint !== SOL_MINT && !STABLE_MINTS.has(position.mint) && Number(position.priceUsd) > 0)
+  const currentPrices = new Map(current.positions
+    .filter(position => windowTradeMints.has(position.mint) && position.mint !== SOL_MINT && !STABLE_MINTS.has(position.mint) && Number(position.priceUsd) > 0)
     .map(position => [position.mint, Number(position.priceUsd)]));
-  const mints = [...new Set([SOL_MINT, ...currentHoldings.keys(), ...tradeEvents.map(event => event.mint)])];
+  const mints = [...new Set([SOL_MINT, ...windowTradeMints])];
   const candleRows = await mapLimit(mints, 2, async mint => {
     try { return [mint, await historicalPoolSeries(mint, "hour", start - 86400000)]; }
     catch (error) { console.warn("KEXIUM P&L historical price unavailable:", mint, errorText(error)); return [mint,null]; }
   });
   const historicalPrices = new Map(candleRows);
   const solCandles = historicalPrices.get(SOL_MINT);
-  for (const event of tradeEvents) {
+  for (const event of ledgerEvents) {
     event.solPriceUsd = historicalCandlePriceAt(solCandles, event.blockTime * 1000);
   }
   for (const fee of networkFees) fee.solPriceUsd = historicalCandlePriceAt(solCandles, fee.blockTime * 1000);
 
-  const ledger = calculateFifoLedger(tradeEvents, {
+  const ledger = calculateFifoLedger(ledgerEvents, {
     currentHoldings, currentPrices, historicalPrices, networkFees, startTime:start, endTime:now
   });
   const finitePoints = ledger.points.filter(point => Number.isFinite(point.profitLoss));
@@ -972,7 +980,7 @@ async function reconstructOnchain24hPnlUncached(address) {
     } : null,
     coverage:{
       transactionsRead:validDetails.length, transactionsInWindow:allInWindow.length,
-      transactionDetailsFailed:detailsFailed, tradesDetected:tradeEvents.length,
+      transactionDetailsFailed:detailsFailed, tradesDetected:ledgerEvents.filter(event => event.blockTime * 1000 >= start && event.blockTime * 1000 <= now).length,
       historyPages:pagesFetched, historyComplete,
       supportedPrograms:"Jupiter, Raydium, Pump.fun/PumpSwap, Meteora, Orca, Phoenix",
       assetsWithHistoricalPrices:candleRows.filter(([,series])=>Array.isArray(series)&&series.length).length,
@@ -983,7 +991,7 @@ async function reconstructOnchain24hPnlUncached(address) {
       ? "24-hour trading P&L reconstructed from verified on-chain swaps using FIFO cost basis, historical market prices and Solana network fees."
       : "KEXIUM found on-chain swaps, but the available history or historical prices could not fully verify every cost basis and open position. The P&L is withheld rather than guessed."
   };
-  console.info("KEXIUM verified 24H P&L ledger completed:", { address, status:result.pnlStatus, trades:tradeEvents.length, transactions:validDetails.length, detailsFailed, holdingsMatched:ledger.positions.length, points:result.points.length });
+  console.info("KEXIUM verified 24H P&L ledger completed:", { address, status:result.pnlStatus, trades:ledgerEvents.length, transactions:validDetails.length, detailsFailed, holdingsMatched:ledger.positions.length, points:result.points.length });
   onchainPnlCache.set(address,{data:result,expiresAt:Date.now()+120000});
   return result;
 }
