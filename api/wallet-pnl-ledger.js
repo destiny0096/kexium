@@ -118,7 +118,7 @@ export function decodeWalletSwap({ tx, owner, blockTime, solDelta = 0, feeSol = 
   };
 }
 
-function candlePriceAt(candles, timestamp) {
+export function historicalCandlePriceAt(candles, timestamp) {
   if (!Array.isArray(candles) || !candles.length) return null;
   let low = 0, high = candles.length - 1, found = -1;
   while (low <= high) {
@@ -152,7 +152,7 @@ export function calculateFifoLedger(events, {
     for (const [mint, queue] of lots.entries()) {
       const amount = queue.reduce((sum, lot) => sum + lot.amount, 0);
       if (amount <= 1e-10) continue;
-      const price = candlePriceAt(historicalPrices.get(mint), timestamp);
+      const price = historicalCandlePriceAt(historicalPrices.get(mint), timestamp);
       if (price == null) return null;
       const basis = queue.reduce((sum, lot) => sum + lot.amount * lot.unitCostUsd, 0);
       value += amount * price - basis;
