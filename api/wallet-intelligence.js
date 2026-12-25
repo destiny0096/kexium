@@ -890,7 +890,7 @@ async function reconstructOnchain24hPnlUncached(address) {
   for (let page = 0; page < maxPages; page++) {
     const result = await fetchMultiProviderSignaturePage({
       endpoints: RPC_ENDPOINTS, address, before, limit:1000,
-      timeoutMs:RPC_TIMEOUT_MS
+      timeoutMs:RPC_TIMEOUT_MS, cooldownUntil:rpcCooldownUntil
     });
     pagesFetched++;
     for (const provider of result.successfulProviders) historyProviders.add(provider);
