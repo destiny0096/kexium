@@ -539,32 +539,66 @@ async function buildWalletResponse(address) {
 
 const historicalPnlCache = new Map();
 const GECKO = "https://api.geckoterminal.com/api/v2";
-async function geckoJson(path) {
-  const response = await fetch(GECKO + path, {
-    headers: { accept: "application/json;version=20230302" },
-    signal: AbortSignal.timeout(9000)
-  });
-  if (!response.ok) throw new Error("GeckoTerminal HTTP " + response.status);
-  return response.json();
+let geckoRequestQueue = Promise.resolve();
+let geckoLastRequestAt = 0;
+async function geckoJsonRequest(path) {
+  const wait = Math.max(0, 1400 - (Date.now() - geckoLastRequestAt));
+  if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+  geckoLastRequestAt = Date.now();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetch(GECKO + path, {
+      headers: { accept: "application/json;version=20230302" },
+      signal: AbortSignal.timeout(9000)
+    });
+    if (response.status === 429 && attempt === 0) {
+      await new Promise(resolve => setTimeout(resolve, 4000));
+      geckoLastRequestAt = Date.now();
+      continue;
+    }
+    if (!response.ok) throw new Error("GeckoTerminal HTTP " + response.status);
+    return response.json();
+  }
+  throw new Error("GeckoTerminal rate limit persists");
 }
+function geckoJson(path) {
+  const task = geckoRequestQueue.then(() => geckoJsonRequest(path));
+  geckoRequestQueue = task.catch(() => null);
+  return task;
+}
+
+const historicalPoolSeriesCache = new Map();
+const historicalPoolSeriesInFlight = new Map();
 async function historicalPoolSeries(mint, timeframe, startAt) {
-  const poolsPayload = await geckoJson("/networks/solana/tokens/" + encodeURIComponent(mint) + "/pools?page=1");
-  const pools = Array.isArray(poolsPayload?.data) ? poolsPayload.data : [];
-  const pool = pools.sort((a,b) =>
-    Number(b?.attributes?.reserve_in_usd || 0) - Number(a?.attributes?.reserve_in_usd || 0))[0];
-  const poolAddress = pool?.attributes?.address;
-  if (!poolAddress) return null;
-  const before = Math.floor(Date.now() / 1000);
-  const path = "/networks/solana/pools/" + encodeURIComponent(poolAddress) +
-    "/ohlcv/" + timeframe + "?aggregate=1&limit=1000&before_timestamp=" + before;
-  const payload = await geckoJson(path);
-  const rows = payload?.data?.attributes?.ohlcv_list;
-  if (!Array.isArray(rows) || !rows.length) return null;
-  const candles = rows.map(row => ({ time: Number(row[0]) * 1000, close: Number(row[4]) }))
-    .filter(row => Number.isFinite(row.time) && Number.isFinite(row.close) && row.close > 0)
-    .sort((a,b) => a.time - b.time);
-  return candles.length ? candles : null;
+  const cacheKey = mint + ":" + timeframe;
+  const cached = historicalPoolSeriesCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  if (historicalPoolSeriesInFlight.has(cacheKey)) return historicalPoolSeriesInFlight.get(cacheKey);
+  const pending = (async () => {
+    const poolsPayload = await geckoJson("/networks/solana/tokens/" + encodeURIComponent(mint) + "/pools?page=1");
+    const pools = Array.isArray(poolsPayload?.data) ? poolsPayload.data : [];
+    const pool = pools.sort((a,b) =>
+      Number(b?.attributes?.reserve_in_usd || 0) - Number(a?.attributes?.reserve_in_usd || 0))[0];
+    const poolAddress = pool?.attributes?.address;
+    if (!poolAddress) return null;
+    const before = Math.floor(Date.now() / 1000);
+    const path = "/networks/solana/pools/" + encodeURIComponent(poolAddress) +
+      "/ohlcv/" + timeframe + "?aggregate=1&limit=1000&before_timestamp=" + before;
+    const payload = await geckoJson(path);
+    const rows = payload?.data?.attributes?.ohlcv_list;
+    if (!Array.isArray(rows) || !rows.length) return null;
+    const candles = rows.map(row => ({ time:Number(row[0]) * 1000, close:Number(row[4]) }))
+      .filter(row => Number.isFinite(row.time) && Number.isFinite(row.close) && row.close > 0)
+      .sort((a,b) => a.time - b.time);
+    return candles.length ? candles : null;
+  })();
+  historicalPoolSeriesInFlight.set(cacheKey,pending);
+  try {
+    const value = await pending;
+    historicalPoolSeriesCache.set(cacheKey,{value,expiresAt:Date.now()+(value?10*60*1000:60000)});
+    return value;
+  } finally { historicalPoolSeriesInFlight.delete(cacheKey); }
 }
+
 function priceAt(candles, timestamp) {
   if (!candles?.length) return null;
   let low = 0, high = candles.length - 1, found = -1;
