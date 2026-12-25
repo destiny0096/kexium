@@ -134,7 +134,7 @@ function candlePriceAt(candles, timestamp) {
 export function calculateFifoLedger(events, { currentHoldings = new Map(), currentPrices = new Map(),
   historicalPrices = new Map(), startTime = 0, endTime = Date.now() } = {}) {
   const lots = new Map();
-  let realizedUsd = 0, feesUsd = 0, trades = 0, incomplete = false;
+  let realizedUsd = 0, realizedInWindow = 0, feesUsd = 0, feesInWindow = 0, trades = 0, incomplete = false;
   const sorted = [...events].sort((a,b) => a.blockTime - b.blockTime);
   const timeline = [];
   for (let time = Math.ceil(startTime / 3600000) * 3600000; time <= endTime; time += 3600000) timeline.push(time);
