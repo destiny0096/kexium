@@ -356,15 +356,9 @@ function renderChart(){
   headline.textContent=fmt(summary.totalUsd);
   headline.style.color=Number(summary.totalUsd)>=0?"#62dfae":"#ff8ca5";
   document.getElementById("performanceCaption").textContent="24H trading P&L · net change from start to latest";
-  if(points.length<2){
-   const net=Number(summary.totalUsd);
-   const end=Date.now();
-   points=[{date:new Date(end-86400000).toISOString(),profitLoss:0,profitLossPercent:0},
-           {date:new Date(end).toISOString(),profitLoss:net,profitLossPercent:null}];
-   if(footnote)footnote.textContent="Purple line: 24H net trading P&L from a $0 starting baseline to the current Memecoin API result ("+fmt(net)+"). This is an endpoint summary, not fabricated hourly history. Average-cost method · "+Number(c.trades||0)+" trades · "+Number(c.transactionsRead||0)+" transactions read · Fees excluded.";
-  } else if(footnote)footnote.textContent="Purple line: KEXIUM stored portfolio-value movement; trading P&L is shown separately. Memecoin API average-cost method · "+Number(c.trades||0)+" trades · "+Number(c.transactionsRead||0)+" transactions read · Fees excluded.";
+  if(footnote)footnote.textContent="Memecoin API aggregate trading P&L · "+Number(c.trades||0)+" trades · "+Number(c.transactionsRead||0)+" transactions read · Fees excluded. This provider does not supply an hourly P&L series, so no synthetic line is drawn.";
  }
- if(!points.length){el.innerHTML='<div class="empty-chart"><div><strong>'+(pnlData?.pnlStatus==="collecting"?"Building KEXIUM wallet history":"Wallet P&amp;L unavailable for this period")+'</strong>'+esc(pnlError||pnlData?.message||"No historical points are available for this selected period.")+'</div></div>';return;}
+ if(!points.length){const noTrades=pnlData?.pnlStatus==="no_trades";el.innerHTML='<div class="empty-chart"><div><strong>'+(noTrades?"No trades detected in this window":(pnlData?.pnlStatus==="collecting"?"Building KEXIUM wallet history":"P&amp;L chart history unavailable"))+'</strong>'+esc(pnlError||pnlData?.message||"The connected P&L provider returned an aggregate only, not timestamped chart points. KEXIUM will not invent a performance curve.")+'</div></div>';return;}
  const chartDate=value=>{const n=Number(value);if(Number.isFinite(n)&&n>0)return new Date(n<1e12?n*1000:n);return new Date(value);};
  const values=points.map(p=>Number(p.profitLoss)).filter(Number.isFinite);
  if(!values.length){el.innerHTML='<div class="empty-chart"><div><strong>No chart values returned</strong>Historical pricing has not returned usable P&amp;L values for this period.</div></div>';return;}
@@ -397,7 +391,7 @@ async function loadPnl(period=performancePeriod,attempt=0,requestId=null){
   }
   pnlLoading=false;
   if(!response.ok||!data.ok||["error","unconfigured","stale"].includes(data.pnlStatus)){pnlError=data.error||data.message||"Wallet P&L provider could not return a result.";pnlData=null;}
-  else{pnlData={...data,period};pnlError=data.pnlStatus==="empty"?data.message:"";}
+  else{pnlData={...data,period};pnlError=["empty","no_trades"].includes(data.pnlStatus)?data.message:"";}
   renderChart();
  }catch(error){if(requestId!==pnlRequestId)return;pnlLoading=false;pnlData=null;pnlError="P&L provider request failed: "+error.message;renderChart();}
 }
