@@ -94,6 +94,29 @@ test("FIFO ledger calculates realised, unrealised and hourly P&L from verified l
   assert.equal(result.points[2].profitLoss,10);
 });
 
+
+test("subtracts wallet-paid Solana network fees from hourly trading P&L", () => {
+  const start = 3600000, end = 10800000;
+  const events = [
+    { side:"buy", mint:TOKEN, tokenAmount:10, quoteMint:USDC, quoteAmount:10, blockTime:3600, solPriceUsd:100 },
+    { side:"sell", mint:TOKEN, tokenAmount:4, quoteMint:USDC, quoteAmount:8, blockTime:7200, solPriceUsd:100 }
+  ];
+  const result = calculateFifoLedger(events, {
+    currentHoldings:new Map([[TOKEN,6]]),
+    currentPrices:new Map([[TOKEN,2]]),
+    historicalPrices:new Map([[TOKEN,[
+      {time:start,close:1},{time:7200000,close:1.5},{time:end,close:2}
+    ]]]),
+    networkFees:[{blockTime:7200,feeSol:0.01,solPriceUsd:100}],
+    startTime:start,endTime:end
+  });
+  assert.equal(result.feesWindowUsd,1);
+  assert.equal(result.realizedWindowUsd,3);
+  assert.equal(result.totalUsd,9);
+  assert.equal(result.points[1].profitLoss,6);
+  assert.equal(result.points[2].profitLoss,9);
+});
+
 test("marks a sell with missing acquisition history as incomplete, never zero-cost profit", () => {
   const result = calculateFifoLedger([
     { side:"sell", mint:TOKEN, tokenAmount:5, quoteMint:USDC, quoteAmount:50, blockTime:7200, feeSol:0, solPriceUsd:100 }
