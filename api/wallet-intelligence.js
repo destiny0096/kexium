@@ -914,7 +914,13 @@ async function reconstructOnchain24hPnlUncached(address) {
       }
     }
     historyProviderResults.push(...result.providerResults, indexerResult);
-    const independentSources = result.successfulProviders.length + (indexerResult.ok ? 1 : 0);
+    // The two Solana Foundation public URLs are aliases operated by the same
+    // public RPC service; do not count them as two independent providers.
+    const independentRpcSources = new Set(result.successfulProviders.map(host =>
+      host === "api.mainnet-beta.solana.com" || host === "api.mainnet.solana.com"
+        ? "solana-foundation-public" : host
+    ));
+    const independentSources = independentRpcSources.size + (indexerResult.ok ? 1 : 0);
     signatures.push(...pageRows);
     // Require two independent successful sources before treating a short/empty
     // page as complete. RPC + indexed history is valid; two RPCs is also valid.
