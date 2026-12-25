@@ -6,6 +6,8 @@ on:
     paths:
       - "api/wallet-pnl-ledger.js"
       - "api/wallet-intelligence.js"
+      - "api/wallet-history.js"
+      - "tests/wallet-history.test.js"
       - "tests/wallet-pnl-ledger.test.js"
       - ".github/workflows/wallet-pnl-ledger.yml"
 concurrency:
@@ -25,5 +27,6 @@ jobs:
         run: |
           node --check api/wallet-pnl-ledger.js
           node --check api/wallet-intelligence.js
+          node --check api/wallet-history.js
       - name: Run wallet P&L ledger tests
-        run: node --test tests/wallet-pnl-ledger.test.js
+        run: node --test tests/wallet-pnl-ledger.test.js tests/wallet-history.test.js
