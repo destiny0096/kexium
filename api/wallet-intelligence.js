@@ -20,6 +20,7 @@ const RPC_ENDPOINTS = [...new Set([
   ...(process.env.SOLANA_RPC_URLS || "").split(",").map(value => value.trim()).filter(Boolean),
   process.env.SOLANA_RPC_URL,
   "https://solana-rpc.publicnode.com",
+  "https://api.mainnet-beta.solana.com",
   "https://api.mainnet.solana.com"
 ].filter(Boolean))];
 const rpcCooldownUntil = new Map();
@@ -180,9 +181,10 @@ async function solscanRpcFallback(method, params) {
   }
   throw new Error("No Solscan fallback is available for " + method + ".");
 }
-async function rpcUncached(method, params) {
+async function rpcUncached(method, params, allowCooldownRetry = true) {
   let lastError = null;
   const attempts = [];
+  let earliestCooldownMs = Infinity;
   const now = Date.now();
   const ordered = [...RPC_ENDPOINTS].sort((a, b) =>
     (rpcCooldownUntil.get(a) || 0) - (rpcCooldownUntil.get(b) || 0));
@@ -190,7 +192,9 @@ async function rpcUncached(method, params) {
     const host = (() => { try { return new URL(endpoint).host; } catch { return "configured-rpc"; } })();
     const cooldownUntil = rpcCooldownUntil.get(endpoint) || 0;
     if (cooldownUntil > Date.now()) {
-      attempts.push({ host, outcome: "cooldown", waitMs: cooldownUntil - Date.now() });
+      const waitMs = cooldownUntil - Date.now();
+      earliestCooldownMs = Math.min(earliestCooldownMs, waitMs);
+      attempts.push({ host, outcome: "cooldown", waitMs });
       continue;
     }
     const startedAt = Date.now();
@@ -205,7 +209,7 @@ async function rpcUncached(method, params) {
         lastError = new Error("Solana RPC HTTP " + response.status);
         attempts.push({ host, outcome: "http_error", status: response.status, elapsedMs });
         const retryAfter = Number(response.headers.get("retry-after"));
-        const cooldownMs = response.status === 429 ? Math.max(90000, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 0) : 15000;
+        const cooldownMs = response.status === 429 ? Math.max(90000, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 0) : response.status === 403 || response.status === 401 ? 10 * 60 * 1000 : 15000;
         rpcCooldownUntil.set(endpoint, Date.now() + cooldownMs);
         continue;
       }
@@ -228,6 +232,11 @@ async function rpcUncached(method, params) {
       rpcCooldownUntil.set(endpoint, Date.now() + (rateLimited ? 90000 : 15000));
       continue;
     }
+  }
+  if (allowCooldownRetry && earliestCooldownMs <= 20000) {
+    console.info("KEXIUM waiting briefly for Solana RPC cooldown:", JSON.stringify({ method, waitMs:earliestCooldownMs }));
+    await new Promise(resolve => setTimeout(resolve, earliestCooldownMs + 100));
+    return rpcUncached(method, params, false);
   }
   // Solscan transaction/detail is not available on the configured key tier.
   // Do not spend another request on a known-unauthorized endpoint.
