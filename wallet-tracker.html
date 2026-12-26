@@ -290,13 +290,16 @@ async function inspectWalletAlertTransaction(wallet,signature,slot,blockTime){
   if(!r.ok||!payload?.ok||!payload.transaction||payload.transaction.failed)return;
   const tx=payload.transaction,deltas=Array.isArray(tx.tokenDeltas)?tx.tokenDeltas:[];
   const incoming=deltas.filter(d=>Number(d.amountDelta)>0),outgoing=deltas.filter(d=>Number(d.amountDelta)<0);
-  const swap=incoming.length>0&&outgoing.length>0;
+  const solMovement=Number(tx.solDelta||0);
+  const buy=incoming.length>0&&(outgoing.length>0||solMovement< -0.0001);
+  const sell=outgoing.length>0&&(incoming.length>0||solMovement>0.0001);
+  const swap=buy||sell;
   const mintName=m=>{const p=(currentData?.positions||[]).find(x=>x.mint===m);return p?.tokenSymbol||p?.tokenName||String(m).slice(0,5)+"…"};
-  if(swap&&incoming.length){
+  if(buy){
    deliverWalletAlert(wallet,0,"Wallet bought a token",wallet.name+" bought "+incoming.map(d=>mintName(d.mint)).join(", "),signature);
    for(const d of incoming){if(alertEnabled(wallet,3)&&await isNewlyLaunchedMint(d.mint)){deliverWalletAlert(wallet,3,"New-launch purchase",wallet.name+" bought a token whose pool was created within the last 24 hours.",signature);break}}
   }
-  if(swap&&outgoing.length)deliverWalletAlert(wallet,1,"Wallet sold a token",wallet.name+" sold "+outgoing.map(d=>mintName(d.mint)).join(", "),signature);
+  if(sell)deliverWalletAlert(wallet,1,"Wallet sold a token",wallet.name+" sold "+outgoing.map(d=>mintName(d.mint)).join(", "),signature);
   if(outgoing.some(d=>Number(d.postAmount)<=0.000000001))deliverWalletAlert(wallet,2,"Entire position sold",wallet.name+" appears to have closed a token position.",signature);
   if(Math.abs(Number(tx.solDelta||0))>=5)deliverWalletAlert(wallet,4,"Large transaction detected","At least 5 SOL net movement was detected ("+Number(tx.solDelta).toFixed(3)+" SOL).",signature);
   if(tx.type==="sol-received")deliverWalletAlert(wallet,5,"SOL received",wallet.name+" received "+Number(tx.solDelta).toFixed(4)+" SOL.",signature);
