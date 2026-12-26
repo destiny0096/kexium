@@ -71,6 +71,57 @@ test("does not use native SOL movement when the transaction also has an unrelate
   assert.equal(decoded, null);
 });
 
+
+test("decodes an Axiom-routed Pump.fun buy while excluding a separate tip and account rent", () => {
+  const pumpFun = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
+  const curve = "PumpCurveVault111111111111111111111111111";
+  const tip = "AxiomTip11111111111111111111111111111111";
+  const swapSol = 0.460908295;
+  const tipSol = 0.004655639;
+  const rentSol = 0.002729124;
+  const fixture = {
+    transaction: { message: { instructions: [
+      { programId: "FLASHX8DrLbgeR8FcfNV1F5krxYcYMUdBkrP1EPBtxB9" },
+      { program: "system", parsed: { type: "transfer", info: {
+        source: OWNER, destination: curve, lamports: Math.round(swapSol * 1e9)
+      } } },
+      { program: "system", parsed: { type: "transfer", info: {
+        source: OWNER, destination: tip, lamports: Math.round(tipSol * 1e9)
+      } } },
+      { program: "system", parsed: { type: "createAccount", info: {
+        source: OWNER, newAccount: "NewTokenAccount1111111111111111111111111",
+        lamports: Math.round(rentSol * 1e9)
+      } } }
+    ]}},
+    meta: { err: null, preTokenBalances: [], postTokenBalances: [balance(TOKEN, 16038269.182219)],
+      innerInstructions: [{ index: 0, instructions: [
+        { programId: pumpFun, accounts: [OWNER, curve, TOKEN] }
+      ]}] }
+  };
+  const totalOutflow = swapSol + tipSol + rentSol;
+  const decoded = decodeWalletSwap({
+    tx: fixture, owner: OWNER, blockTime: 1798290005,
+    solDelta: -totalOutflow, feeSol: 0
+  });
+  assert.equal(decoded?.venue, "Pump.fun");
+  assert.equal(decoded?.side, "buy");
+  assert.equal(decoded?.mint, TOKEN);
+  assert.equal(decoded?.tokenAmount, 16038269.182219);
+  assert.equal(decoded?.quoteMint, SOL_MINT);
+  assert.ok(Math.abs(decoded?.quoteAmount - swapSol) < 1e-9);
+});
+
+test("keeps ambiguous external SOL transfers from being counted as a swap when their amount is unavailable", () => {
+  const fixture = tx({
+    postTokenBalances: [balance(TOKEN, 10)],
+    system: true
+  });
+  const decoded = decodeWalletSwap({
+    tx: fixture, owner: OWNER, blockTime: 1000, solDelta: -1, feeSol: 0.00001
+  });
+  assert.equal(decoded, null);
+});
+
 test("FIFO ledger calculates realised, unrealised and hourly P&L from verified lots", () => {
   const start = 3600000, end = 10800000;
   const events = [
