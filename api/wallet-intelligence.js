@@ -15,6 +15,9 @@ const TOKEN_PROGRAMS = [
 const RPC_TIMEOUT_MS = 12000;
 // Rotate across public Solana RPC endpoints when one provider rate-limits.
 const RPC_ENDPOINTS = [...new Set([
+  // Prefer the private QuickNode endpoint when configured. Its dedicated
+  // rate limit avoids depending on shared public RPC capacity for P&L details.
+  process.env.QUICKNODE_SOLANA_RPC_URL,
   // Prefer OnFinality's public Solana endpoint. The configured Chainstack
   // endpoint previously returned HTTP 403, so do not keep retrying a blocked host.
   process.env.ONFINALITY_SOLANA_RPC_URL,
