@@ -179,7 +179,7 @@ async function monitor() {
         fresh.push(signature);
       }
       // Process oldest-first and advance the cursor only after a successful decode.
-      for (const signature of fresh.slice(0, 12).reverse()) {
+      for (const signature of fresh.slice(-12).reverse()) {
         if (signature.err) {
           await db`UPDATE wallet_alert_subscriptions SET last_signature = ${signature.signature},
             last_activity_at = GREATEST(COALESCE(last_activity_at, 0), ${Number(signature.blockTime || 0)}),
