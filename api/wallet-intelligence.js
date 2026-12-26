@@ -403,7 +403,12 @@ async function fetchWalletTransactionDetails(address, signature, fallbackSlot = 
   const incoming = tokenDeltas.some(delta => delta.amountDelta > 0);
   const outgoing = tokenDeltas.some(delta => delta.amountDelta < 0);
   const solDelta = (postLamports - preLamports + Number(tx.meta.fee || 0)) / 1e9;
-  const type = tx.meta.err ? "failed" : incoming && outgoing ? "swap" :
+  // A SOL/token swap has only one token-side delta; distinguish it from a
+  // plain transfer by requiring meaningful SOL movement beyond ordinary fees.
+  const solSwapOut = solDelta < -0.0001;
+  const solSwapIn = solDelta > 0.0001;
+  const type = tx.meta.err ? "failed" :
+    (incoming && (outgoing || solSwapOut)) || (outgoing && (incoming || solSwapIn)) ? "swap" :
     incoming ? "received" : outgoing ? "sent" : solDelta > 0 ? "sol-received" :
     solDelta < 0 ? "sol-sent" : "program";
   return {
