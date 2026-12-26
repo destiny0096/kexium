@@ -267,7 +267,7 @@ function deliverWalletAlert(wallet,index,title,body,signature){
  catch(error){console.warn("KEXIUM browser notification failed:",error.message)}
 }
 function urlBase64ToUint8Array(value){const padding="=".repeat((4-value.length%4)%4),base64=(value+padding).replace(/-/g,"+").replace(/_/g,"/"),raw=atob(base64);return Uint8Array.from([...raw].map(c=>c.charCodeAt(0)))}
-function queueRemoteWalletSync(){if(!remotePushReady)return;if(remoteSyncTimer)clearTimeout(remoteSyncTimer);remoteSyncTimer=setTimeout(()=>{void syncRemoteWalletAlerts()},1200)}
+function queueRemoteWalletSync(){if(!remotePushReady)return;if(remoteSyncTimer)clearTimeout(remoteSyncTimer);remoteSyncTimer=setTimeout(async()=>{try{await syncRemoteWalletAlerts()}catch(error){remotePushReady=false;console.warn("KEXIUM background push sync failed:",error.message);renderAlerts();toast("Background push needs reconnecting: "+error.message)}},1200)}
 async function syncRemoteWalletAlerts(){
  if(!remotePushSubscription||!remotePushClientId)return;
  const wallets=state.wallets.filter(w=>Array.isArray(w.alerts)&&w.alerts.length).map(w=>({address:w.address,name:w.name,alerts:w.alerts}));
@@ -287,11 +287,14 @@ async function setupRemoteWalletPush(){
  if(!remotePushSubscription)remotePushSubscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlBase64ToUint8Array(keyData.publicKey)});
  remotePushClientId=localStorage.getItem(REMOTE_CLIENT_KEY);
  if(!remotePushClientId){remotePushClientId=crypto.randomUUID?crypto.randomUUID():uid()+"-"+uid();localStorage.setItem(REMOTE_CLIENT_KEY,remotePushClientId)}
- remotePushReady=true;
+ remotePushReady=false;
  const synced=await syncRemoteWalletAlerts();
+ if(!synced||synced.saved<1)throw new Error("No wallet alert preferences were saved to the background monitor.");
  const testResponse=await fetch("/api/wallet-alerts",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"test",clientId:remotePushClientId}),cache:"no-store"});
  const testData=await testResponse.json().catch(()=>({}));
  if(!testResponse.ok||!testData?.ok||testData.sent<1)throw new Error("Wallet preferences synced, but the test push could not be confirmed.");
+ remotePushReady=true;
+ renderAlerts();
  return {saved:synced.saved,sent:testData.sent};
 }
 async function primeAlertBaseline(wallet){
