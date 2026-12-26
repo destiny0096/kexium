@@ -58,7 +58,11 @@ export function ownerAssetDeltas(tx, owner) {
     .filter(item => Number.isFinite(item.amount) && Math.abs(item.amount) > 1e-12);
 }
 
-function hasUnrelatedNativeTransfers(tx, owner) {
+// Return owner-funded SOL outflows that are not part of the recognised DEX
+// instruction. These include router tips/transfers and account-rent funding.
+// They must be removed from the wallet's net SOL delta before using that delta
+// as the swap quote; rejecting the whole transaction loses valid routed swaps.
+function unrelatedNativeOutflowSol(tx, owner) {
   const allInstructions = [
     ...(tx?.transaction?.message?.instructions || []),
     ...(tx?.meta?.innerInstructions || []).flatMap(group => group?.instructions || [])
@@ -72,17 +76,30 @@ function hasUnrelatedNativeTransfers(tx, owner) {
       if (key) dexAccounts.add(key);
     }
   }
-  const ownerTransfers = [];
+
+  let excludedLamports = 0;
   for (const instruction of allInstructions) {
     if (instruction?.program !== "system") continue;
     const type = String(instruction?.parsed?.type || "").toLowerCase();
     const info = instruction?.parsed?.info || {};
-    if (type.includes("createaccount") && (info.source === owner || info.from === owner)) return true;
-    if (type === "transfer" && info.source === owner) ownerTransfers.push(info.destination);
+    const ownerFunded = info.source === owner || info.from === owner;
+    if (!ownerFunded) continue;
+
+    if (type.includes("createaccount")) {
+      const lamports = Number(info.lamports);
+      if (!Number.isFinite(lamports) || lamports < 0) return null;
+      excludedLamports += lamports;
+      continue;
+    }
+    if (type === "transfer") {
+      const destination = info.destination;
+      if (!destination || dexAccounts.has(destination)) continue;
+      const lamports = Number(info.lamports);
+      if (!Number.isFinite(lamports) || lamports < 0) return null;
+      excludedLamports += lamports;
+    }
   }
-  if (ownerTransfers.length > 1) return true;
-  if (ownerTransfers.length === 1 && !dexAccounts.has(ownerTransfers[0])) return true;
-  return false;
+  return excludedLamports / 1e9;
 }
 
 export function decodeWalletSwap({ tx, owner, blockTime, solDelta = 0, feeSol = 0 }) {
@@ -101,10 +118,11 @@ export function decodeWalletSwap({ tx, owner, blockTime, solDelta = 0, feeSol = 
   if (quoteDeltas.length === 1) {
     quoteMint = quoteDeltas[0].mint;
     quoteAmount = quoteDeltas[0].amount;
-  } else if (quoteDeltas.length === 0 && Math.abs(solDelta + feeSol) > 1e-9 &&
-      !hasUnrelatedNativeTransfers(tx, owner)) {
+  } else if (quoteDeltas.length === 0 && Math.abs(solDelta + feeSol) > 1e-9) {
+    const unrelatedOutflowSol = unrelatedNativeOutflowSol(tx, owner);
+    if (unrelatedOutflowSol == null) return null;
     quoteMint = SOL_MINT;
-    quoteAmount = solDelta + feeSol;
+    quoteAmount = solDelta + feeSol + unrelatedOutflowSol;
   } else return null;
 
   if ((token.amount > 0 && quoteAmount >= 0) || (token.amount < 0 && quoteAmount <= 0)) return null;
