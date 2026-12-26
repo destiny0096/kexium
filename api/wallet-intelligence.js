@@ -380,7 +380,10 @@ function ownerTokenDeltas(tx, owner) {
   for (const row of tx?.meta?.postTokenBalances || []) if (row.owner === owner)
     post.set(row.mint, (post.get(row.mint) || 0) + Number(row.uiTokenAmount?.uiAmountString || 0));
   return [...new Set([...pre.keys(), ...post.keys()])].map(mint => ({
-    mint, amountDelta: (post.get(mint) || 0) - (pre.get(mint) || 0)
+    mint,
+    preAmount: pre.get(mint) || 0,
+    postAmount: post.get(mint) || 0,
+    amountDelta: (post.get(mint) || 0) - (pre.get(mint) || 0)
   })).filter(x => Number.isFinite(x.amountDelta) && Math.abs(x.amountDelta) > 0);
 }
 
