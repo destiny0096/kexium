@@ -36,6 +36,15 @@ app.all("/api/cpmm-devnet-trade-prepare", (req, res) => cpmmDevnetTradePrepareHa
 app.all("/api/launchlab-devnet-platform-prepare", (req, res) => launchlabDevnetPlatformPrepareHandler(req, res));
 app.all("/api/token-metadata-upload", (req, res) => tokenMetadataUploadHandler(req, res));
 app.all("/api/token-metadata-latest", (req, res) => latestTokenMetadataHandler(req, res));
+app.all("/api/wallet-alerts", async (req, res) => {
+  try {
+    const { default: walletAlertsHandler } = await import("./api/wallet-alerts.js");
+    await walletAlertsHandler(req, res);
+  } catch (error) {
+    console.error("KEXIUM wallet alerts route failed:", error?.stack || error?.message || error);
+    if (!res.headersSent) res.status(500).json({ ok: false, error: "Wallet alert service encountered an internal error." });
+  }
+});
 app.all("/api/wallet-intelligence", async (req, res) => {
   try {
     await walletIntelligenceHandler(req, res);
