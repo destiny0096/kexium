@@ -59,6 +59,12 @@ function validateSubscription(value) {
   } catch { return false; }
 }
 
+function walletNotificationUrl(address, signature) {
+  const params = new URLSearchParams({ wallet: address });
+  if (signature) params.set("signature", signature);
+  return "/wallet-tracker.html?" + params.toString() + "#activity";
+}
+
 async function sendPush(subscription, payload) {
   vapidReady();
   try {
@@ -224,7 +230,7 @@ async function monitor() {
           const result = await sendPush(row.subscription, {
             title: "KEXIUM · " + event.title,
             body: event.body,
-            url: "/wallet-tracker.html"
+            url: walletNotificationUrl(row.wallet_address, signature.signature)
           });
           if (result === true) notifications++;
           if (result === "expired") {
@@ -245,7 +251,7 @@ async function monitor() {
         const result = await sendPush(row.subscription, {
           title: "KEXIUM · Wallet inactive",
           body: row.wallet_name + " has had no new transaction for at least 24 hours.",
-          url: "/wallet-tracker.html"
+          url: walletNotificationUrl(row.wallet_address)
         });
         if (result === true) notifications++;
         await db`UPDATE wallet_alert_subscriptions SET inactivity_notified_at = ${now},
@@ -317,7 +323,7 @@ export function startWalletAlertWebSocket() {
       }
       for (const event of classified.events) {
         const sent = await sendPush(row.subscription, {
-          title: "KEXIUM · " + event.title, body: event.body, url: "/wallet-tracker.html"
+          title: "KEXIUM · " + event.title, body: event.body, url: walletNotificationUrl(address, signature)
         });
         if (sent === "expired") {
           await db`UPDATE wallet_alert_subscriptions SET enabled = FALSE, updated_at = NOW()
