@@ -282,6 +282,33 @@ export function startWalletAlertWebSocket() {
   let requestId = 1, reconnectDelay = 2000, stopped = false;
   const pending = new Map(), subscriptions = new Map(), rowsByAddress = new Map();
   const processing = new Set();
+  // Bound concurrent HTTP transaction lookups. Hot exchange wallets can emit
+  // bursts of logs; firing every getTransaction request at once exhausts the
+  // free RPC providers and makes wallet alerts appear to stop.
+  const transactionQueue = [];
+  let activeTransactionLookups = 0;
+  const MAX_TRANSACTION_LOOKUPS = 2;
+  const MAX_PENDING_TRANSACTION_LOOKUPS = 300;
+  function scheduleTransactionLookup(task) {
+    return new Promise((resolve, reject) => {
+      if (transactionQueue.length >= MAX_PENDING_TRANSACTION_LOOKUPS) {
+        reject(new Error("Wallet alert transaction queue is full; waiting for RPC capacity."));
+        return;
+      }
+      transactionQueue.push({ task, resolve, reject });
+      drainTransactionQueue();
+    });
+  }
+  function drainTransactionQueue() {
+    while (activeTransactionLookups < MAX_TRANSACTION_LOOKUPS && transactionQueue.length) {
+      const item = transactionQueue.shift();
+      activeTransactionLookups++;
+      Promise.resolve().then(item.task).then(item.resolve, item.reject).finally(() => {
+        activeTransactionLookups--;
+        drainTransactionQueue();
+      });
+    }
+  }
 
   const subscribe = (address) => {
     if (!socket || socket.readyState !== WebSocket.OPEN || subscriptions.has(address)) return;
@@ -306,9 +333,11 @@ export function startWalletAlertWebSocket() {
         row.last_signature = signature;
         return;
       }
-      const detail = await fetchWalletTransactionWithRetry(
-        (process.env.KEXIUM_BASE_URL || "https://kexium-wallet-tracker-test.onrender.com").replace(/\/$/, ""),
-        address, signature
+      const detail = await scheduleTransactionLookup(() =>
+        fetchWalletTransactionWithRetry(
+          (process.env.KEXIUM_BASE_URL || "https://kexium-wallet-tracker-test.onrender.com").replace(/\/$/, ""),
+          address, signature
+        )
       );
       const tx = detail.transaction;
       if (!tx || tx.failed) throw new Error("Transaction detail unavailable; will retry on a later signature.");
