@@ -16,6 +16,7 @@ import launchlabDevnetPlatformPrepareHandler from "./api/launchlab-devnet-platfo
 import tokenMetadataUploadHandler from "./api/token-metadata-upload.js";
 import latestTokenMetadataHandler from "./api/token-metadata-latest.js";
 import walletIntelligenceHandler from "./api/wallet-intelligence.js";
+import { startWalletAlertWebSocket } from "./api/wallet-alerts.js";
 import { startJ7Feed, getJ7FeedStatus } from "./api/j7-feed.js";
 
 const app = express();
@@ -529,4 +530,5 @@ app.listen(port, "0.0.0.0", () => {
   console.log(`KEXIUM server listening on port ${port}`);
   startShrineStreams();
   startJ7Feed();
+  startWalletAlertWebSocket();
 });
