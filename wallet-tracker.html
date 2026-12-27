@@ -570,6 +570,21 @@ async function loadOlderHistory(autoLoadAll=false){
   toast("Could not load older history: "+error.message);
  }finally{historyLoading=false;updateHistoryPager();renderChart();}
 }
+async function fetchWalletSummaryWithRetry(url,id){
+ const delays=[700,1500,3000];let lastError=null;
+ for(let attempt=0;attempt<=delays.length;attempt++){
+  if(selectedId!==id)return null;
+  try{
+   const response=await fetch(url+"&summary=1",{headers:{accept:"application/json"},cache:"no-store"});
+   const summary=await response.json().catch(()=>({}));
+   if(response.ok&&summary?.ok)return summary;
+   lastError=new Error(summary?.error||("Wallet summary unavailable (HTTP "+response.status+")"));
+   if(response.status<500&&response.status!==429)throw lastError;
+  }catch(error){lastError=error}
+  if(attempt<delays.length)await new Promise(resolve=>setTimeout(resolve,delays[attempt]));
+ }
+ throw lastError||new Error("Wallet summary unavailable. Please retry.");
+}
 async function loadWallet(id){
  if(snapshotRefreshTimer){clearInterval(snapshotRefreshTimer);snapshotRefreshTimer=null;}
  const w=state.wallets.find(x=>x.id===id);if(!w)return;
@@ -577,9 +592,8 @@ async function loadWallet(id){
  document.getElementById("performanceChart").innerHTML='<div class="empty-chart">Loading wallet activity…</div>';
  try{
   const url="/api/wallet-intelligence?address="+encodeURIComponent(w.address);
-  const response=await fetch(url+"&summary=1",{headers:{accept:"application/json"},cache:"no-store"});
-  const summary=await response.json();
-  if(!response.ok||!summary?.ok)throw new Error(summary?.error||("Wallet summary unavailable (HTTP "+response.status+")"));
+  const summary=await fetchWalletSummaryWithRetry(url,id);
+  if(!summary)return;
   if(selectedId!==id)return;
   currentData={...summary,tokens:[],signatures:summary.signatures||[]};
   historyComplete=summary.history?.complete===true;updateHistoryPager();
@@ -598,7 +612,10 @@ async function loadWallet(id){
       .find(row=>row.dataset.loadTransaction===requestedSignature);
     target?.scrollIntoView({behavior:"smooth",block:"center"});
   },250);
-  // Enrichment is non-blocking: balances and recent activity are already usable.
+  // Enrichment is non-blocking. Wait briefly and skip it if the user has
+  // already switched wallets; this avoids unnecessary RPC bursts while browsing.
+  await new Promise(resolve=>setTimeout(resolve,900));
+  if(selectedId!==id)return;
   fetch(url,{headers:{accept:"application/json"},cache:"no-store"}).then(async fullResponse=>{
    const full=await fullResponse.json();
    if(!fullResponse.ok||!full?.ok)throw new Error(full?.error||"Wallet details are still unavailable");
