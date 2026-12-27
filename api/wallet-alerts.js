@@ -116,6 +116,26 @@ async function fetchWalletData(base, address, suffix) {
   return payload;
 }
 
+async function fetchWalletTransactionWithRetry(base, address, signature) {
+  // A logsSubscribe notification can arrive just before the RPC transaction
+  // index is ready. Retry the detail lookup instead of dropping that event.
+  const delays = [500, 1000, 2000, 3500, 5000];
+  let lastError = null;
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      return await fetchWalletData(base, address,
+        "&transaction=1&signature=" + encodeURIComponent(signature));
+    } catch (error) {
+      lastError = error;
+      const message = String(error?.message || "");
+      const retryable = /temporarily unavailable|transaction details are unavailable|transaction detail unavailable|HTTP 404|HTTP 502|rate limit|429/i.test(message);
+      if (!retryable || attempt === delays.length) break;
+      await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+    }
+  }
+  throw lastError || new Error("Transaction details could not be loaded after retries.");
+}
+
 async function isNewLaunch(mint) {
   try {
     const response = await fetch("https://api.dexscreener.com/token-pairs/v1/solana/" +
@@ -279,9 +299,9 @@ export function startWalletAlertWebSocket() {
         row.last_signature = signature;
         return;
       }
-      const detail = await fetchWalletData(
+      const detail = await fetchWalletTransactionWithRetry(
         (process.env.KEXIUM_BASE_URL || "https://kexium-wallet-tracker-test.onrender.com").replace(/\/$/, ""),
-        address, "&transaction=1&signature=" + encodeURIComponent(signature)
+        address, signature
       );
       const tx = detail.transaction;
       if (!tx || tx.failed) throw new Error("Transaction detail unavailable; will retry on a later signature.");
