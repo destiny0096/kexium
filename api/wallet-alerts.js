@@ -241,6 +241,163 @@ async function monitor() {
   return { ok: true, wallets, transactions, notifications, failed };
 }
 
+
+// Real-time wallet alert stream. Uses the existing QuickNode HTTP RPC URL's
+// matching WebSocket endpoint; no separate polling loop or new provider key.
+export function startWalletAlertWebSocket() {
+  const rpc = process.env.QUICKNODE_SOLANA_RPC_URL;
+  if (!rpc || typeof WebSocket === "undefined") {
+    console.warn("KEXIUM wallet WebSocket monitor not started: QuickNode RPC or WebSocket support is unavailable.");
+    return;
+  }
+  const wsUrl = rpc.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:");
+  let socket = null, reconnectTimer = null, refreshTimer = null;
+  let requestId = 1, reconnectDelay = 2000, stopped = false;
+  const pending = new Map(), subscriptions = new Map(), rowsByAddress = new Map();
+  const processing = new Set();
+
+  const subscribe = (address) => {
+    if (!socket || socket.readyState !== WebSocket.OPEN || subscriptions.has(address)) return;
+    const id = requestId++;
+    pending.set(id, address);
+    socket.send(JSON.stringify({
+      jsonrpc: "2.0", id, method: "logsSubscribe",
+      params: [{ mentions: [address] }, { commitment: "confirmed" }]
+    }));
+  };
+
+  async function handleSignature(address, signature, failed) {
+    const key = address + ":" + signature;
+    if (processing.has(key)) return;
+    processing.add(key);
+    try {
+      const row = rowsByAddress.get(address);
+      if (!row || !row.enabled || row.last_signature === signature) return;
+      if (failed) {
+        await db`UPDATE wallet_alert_subscriptions SET last_signature = ${signature},
+          updated_at = NOW() WHERE client_id = ${row.client_id} AND wallet_address = ${address}`;
+        row.last_signature = signature;
+        return;
+      }
+      const detail = await fetchWalletData(
+        (process.env.KEXIUM_BASE_URL || "https://kexium-wallet-tracker-test.onrender.com").replace(/\/$/, ""),
+        address, "&transaction=1&signature=" + encodeURIComponent(signature)
+      );
+      const tx = detail.transaction;
+      if (!tx || tx.failed) throw new Error("Transaction detail unavailable; will retry on a later signature.");
+      const classified = eventList(row, tx);
+      if (classified.buy && Array.isArray(row.alerts) && row.alerts.includes(3)) {
+        for (const token of classified.incoming) {
+          if (await isNewLaunch(token.mint)) {
+            classified.events.push({ title: "New-launch purchase",
+              body: row.wallet_name + " bought a token with a pool created in the last 24 hours." });
+            break;
+          }
+        }
+      }
+      for (const event of classified.events) {
+        const sent = await sendPush(row.subscription, {
+          title: "KEXIUM · " + event.title, body: event.body, url: "/wallet-tracker.html"
+        });
+        if (sent === "expired") {
+          await db`UPDATE wallet_alert_subscriptions SET enabled = FALSE, updated_at = NOW()
+            WHERE client_id = ${row.client_id} AND wallet_address = ${address}`;
+          row.enabled = false;
+        }
+      }
+      await db`UPDATE wallet_alert_subscriptions SET last_signature = ${signature},
+        last_activity_at = ${Math.floor(Date.now() / 1000)}, updated_at = NOW()
+        WHERE client_id = ${row.client_id} AND wallet_address = ${address}`;
+      row.last_signature = signature;
+      row.last_activity_at = Math.floor(Date.now() / 1000);
+    } catch (error) {
+      console.warn("KEXIUM real-time wallet alert failed:", error?.message || error);
+    } finally {
+      processing.delete(key);
+    }
+  }
+
+  async function refreshWalletSubscriptions() {
+    try {
+      await ready();
+      const rows = await db`SELECT client_id, wallet_address, wallet_name, alerts, subscription,
+        last_signature, last_activity_at, inactivity_notified_at, enabled
+        FROM wallet_alert_subscriptions WHERE enabled = TRUE ORDER BY updated_at DESC LIMIT 100`;
+      rowsByAddress.clear();
+      for (const row of rows) {
+        rowsByAddress.set(row.wallet_address, row);
+        subscribe(row.wallet_address);
+      }
+    } catch (error) {
+      console.warn("KEXIUM wallet WebSocket subscription refresh failed:", error?.message || error);
+    }
+  }
+
+  function connect() {
+    if (stopped) return;
+    try {
+      socket = new WebSocket(wsUrl);
+      socket.addEventListener("open", () => {
+        reconnectDelay = 2000;
+        console.info("KEXIUM wallet WebSocket connected to Solana RPC.");
+        subscriptions.clear();
+        void refreshWalletSubscriptions();
+      });
+      socket.addEventListener("message", event => {
+        try {
+          const message = JSON.parse(String(event.data));
+          if (message.id && pending.has(message.id)) {
+            const address = pending.get(message.id);
+            pending.delete(message.id);
+            if (message.result != null) {
+              subscriptions.set(address, message.result);
+              console.info("KEXIUM wallet WebSocket subscribed", { wallet: address.slice(0, 6) + "…" });
+            } else {
+              console.warn("KEXIUM wallet WebSocket subscription rejected:", message.error?.message || "Unknown RPC error");
+            }
+            return;
+          }
+          if (message.method !== "logsNotification") return;
+          const result = message.params?.result;
+          const signature = result?.value?.signature;
+          const subscriptionId = message.params?.subscription;
+          const address = [...subscriptions.entries()].find(([, id]) => id === subscriptionId)?.[0];
+          if (address && typeof signature === "string" && SIGNATURE.test(signature)) {
+            void handleSignature(address, signature, Boolean(result?.value?.err));
+          }
+        } catch (error) {
+          console.warn("KEXIUM wallet WebSocket message could not be parsed:", error?.message || error);
+        }
+      });
+      socket.addEventListener("error", () => {
+        try { socket?.close(); } catch {}
+      });
+      socket.addEventListener("close", () => {
+        subscriptions.clear();
+        pending.clear();
+        if (stopped) return;
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connect, reconnectDelay);
+        reconnectDelay = Math.min(30000, reconnectDelay * 2);
+      });
+    } catch (error) {
+      console.warn("KEXIUM wallet WebSocket connection failed:", error?.message || error);
+      reconnectTimer = setTimeout(connect, reconnectDelay);
+      reconnectDelay = Math.min(30000, reconnectDelay * 2);
+    }
+  }
+
+  void connect();
+  refreshTimer = setInterval(() => { void refreshWalletSubscriptions(); }, 30000);
+  refreshTimer.unref?.();
+  return () => {
+    stopped = true;
+    clearTimeout(reconnectTimer);
+    clearInterval(refreshTimer);
+    try { socket?.close(); } catch {}
+  };
+}
+
 export default async function walletAlerts(req, res) {
   try {
     if (req.method === "GET" && req.query?.vapid === "1") {
