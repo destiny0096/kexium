@@ -59,9 +59,10 @@ function validateSubscription(value) {
   } catch { return false; }
 }
 
-function walletNotificationUrl(address, signature) {
+function walletNotificationUrl(address, signature, alertTitle) {
   const params = new URLSearchParams({ wallet: address });
   if (signature) params.set("signature", signature);
+  if (alertTitle) params.set("alert", alertTitle);
   return "/wallet-tracker.html?" + params.toString() + "#activity";
 }
 
@@ -230,7 +231,7 @@ async function monitor() {
           const result = await sendPush(row.subscription, {
             title: "KEXIUM · " + event.title,
             body: event.body,
-            url: walletNotificationUrl(row.wallet_address, signature.signature)
+            url: walletNotificationUrl(row.wallet_address, signature.signature, event.title)
           });
           if (result === true) notifications++;
           if (result === "expired") {
@@ -323,7 +324,7 @@ export function startWalletAlertWebSocket() {
       }
       for (const event of classified.events) {
         const sent = await sendPush(row.subscription, {
-          title: "KEXIUM · " + event.title, body: event.body, url: walletNotificationUrl(address, signature)
+          title: "KEXIUM · " + event.title, body: event.body, url: walletNotificationUrl(address, signature, event.title)
         });
         if (sent === "expired") {
           await db`UPDATE wallet_alert_subscriptions SET enabled = FALSE, updated_at = NOW()
