@@ -358,7 +358,38 @@ async function pricesFor(mints) {
         pairAddress: pair.pairAddress || null, dexId: pair.dexId || null,
         source: "DexScreener", observedAt: new Date().toISOString()
       });
-    } catch { /* Keep missing/illiquid assets unpriced. */ }
+    } catch { /* Try the independent GeckoTerminal pool index next. */ }
+  });
+  // GeckoTerminal can expose pools for newer and thinly traded Solana tokens
+  // that are not yet returned by Jupiter or DexScreener. Keep this fallback
+  // tightly bounded so wallet refreshes do not create a burst of public API calls.
+  const geckoFallbackMints = fallbackMints.filter(mint => !output.has(mint)).slice(0, 20);
+  await mapLimit(geckoFallbackMints, 2, async mint => {
+    try {
+      const response = await fetch(
+        "https://api.geckoterminal.com/api/v2/networks/solana/tokens/" + encodeURIComponent(mint) + "/pools?page=1",
+        { headers: { accept: "application/json;version=20230302" }, signal: AbortSignal.timeout(7000) }
+      );
+      if (!response.ok) return;
+      const payload = await response.json();
+      const pools = Array.isArray(payload?.data) ? payload.data : [];
+      const candidates = pools.map(pool => {
+        const attrs = pool?.attributes || {};
+        const relationships = pool?.relationships || {};
+        const baseId = String(relationships.base_token?.data?.id || "");
+        const isBase = baseId.endsWith("_" + mint) || baseId === mint;
+        const priceUsd = Number(isBase ? attrs.base_token_price_usd : attrs.quote_token_price_usd);
+        const liquidityUsd = Number(attrs.reserve_in_usd || 0);
+        return { priceUsd, liquidityUsd, pairAddress: attrs.address || null };
+      }).filter(pool => Number.isFinite(pool.priceUsd) && pool.priceUsd > 0 &&
+        Number.isFinite(pool.liquidityUsd) && pool.liquidityUsd > 0)
+        .sort((a, b) => b.liquidityUsd - a.liquidityUsd);
+      const best = candidates[0];
+      if (best) output.set(mint, {
+        ...best, dexId: "GeckoTerminal", source: "GeckoTerminal",
+        observedAt: new Date().toISOString()
+      });
+    } catch { /* Keep the token unpriced when no verifiable pool quote exists. */ }
   });
   for (const [mint, details] of metadata) {
     const existing = output.get(mint) || {};
