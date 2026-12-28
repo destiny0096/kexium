@@ -116,3 +116,46 @@ test("24H P&L does not present a zero-trade provider response as zero profit", a
   assert.deepEqual(res.payload.points, []);
   assert.equal(res.payload.coverage.transactionsRead, 27);
 });
+
+test("wallet valuation falls back to GeckoTerminal for thin-liquidity Solana pools", async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const address = "11111111111111111111111111111111";
+  const mint = "So11111111111111111111111111111111111111112";
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.includes("jup.ag/price/v3")) return response({});
+    if (target.includes("jup.ag/tokens/v2/search")) return response([]);
+    if (target.includes("dexscreener.com")) return response([]);
+    if (target.includes("/networks/solana/tokens/") && target.endsWith("/pools?page=1")) {
+      if (target.includes(encodeURIComponent(mint))) return response({ data: [{
+        attributes: { base_token_price_usd: "0.0002", quote_token_price_usd: "1", reserve_in_usd: "85", address: "thin-pool" },
+        relationships: { base_token: { data: { id: "solana_" + mint } } }
+      }] });
+      return response({ data: [] });
+    }
+    const body = JSON.parse(options.body);
+    const method = body.method;
+    if (method === "getBalance") return response({ result: { value: 1_000_000_000 } });
+    if (method === "getSignaturesForAddress") return response({ result: [] });
+    if (method === "getTokenAccountsByOwner") {
+      const programId = body.params[1].programId;
+      return response({ result: { value: programId.startsWith("Tokenkeg") ? [{
+        account: { data: { parsed: { info: {
+          mint, tokenAmount: { uiAmountString: "100000" }
+        } } } }
+      }] : [] } });
+    }
+    throw new Error("Unexpected request: " + target);
+  };
+  const res = mockResponse();
+  await walletIntelligence({ method: "GET", query: { address } }, res);
+  assert.equal(res.statusCode, 200);
+  const position = res.payload.positions.find(row => row.mint === mint);
+  assert.ok(position, "token position should be returned");
+  assert.equal(position.priceSource, "GeckoTerminal");
+  assert.equal(position.priceUsd, 0.0002);
+  assert.equal(position.liquidityUsd, 85);
+  assert.equal(position.valuationConfidence, "low");
+  assert.ok(position.estimatedExitValueUsd <= 21.25);
+});
