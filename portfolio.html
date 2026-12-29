@@ -264,7 +264,7 @@ function render(data){
  const solAllocation=allocation.find(a=>a.symbol==='SOL')?.value||0;
  const topAllocation=allocation[0]||null;
  const pricedAssetCount=allocation.length;
- const excludedCount=unpriced.length+unvalued.filter(p=>!p.hasPriceQuote).length;
+ const excludedCount=unpriced.length+unvalued.filter(p=>p.hasPriceQuote).length;
  if(allocationTotal>0&&allocation.length){
   const visibleAllocation=allocation.slice(0,5);
   const rest=allocation.slice(5);
