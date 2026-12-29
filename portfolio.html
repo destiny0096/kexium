@@ -55,6 +55,45 @@
 .chart-legend .partial-dot{background:#e5b85d}
 @media(max-width:650px){.chart-insights{grid-template-columns:1.2fr 1fr 1fr;gap:6px}.chart-kpi{padding:8px}.chart-kpi small{font-size:7px}.chart-kpi strong{font-size:11px}.chart-kpi:first-child strong{font-size:15px}.chart-stage{height:230px}.performance-foot{display:block}.chart-legend{margin-top:7px}}
 
+
+/* FOMO-inspired portfolio performance chart */
+.performance-panel{grid-column:1/-1;background:#080610;border-color:#251a35;box-shadow:none;padding:18px 20px 16px}
+.performance-panel .panel-head{margin-bottom:15px}
+.performance-panel .panel-head h2{font-size:14px;letter-spacing:-.025em}
+.performance-panel .panel-head p{font-size:9px;color:#82778f}
+.performance-panel #historyCount{background:#120d1d;border-color:#30213e;color:#a89ab8}
+.performance-panel .history-controls{display:flex;justify-content:flex-end;gap:7px;margin:-42px 0 17px}
+.performance-panel .history-controls .row-action{min-width:42px;padding:6px 10px;border-radius:7px;background:transparent;border-color:transparent;color:#777080;font-size:10px;font-weight:800}
+.performance-panel .history-controls .row-action.active{background:#292039;border-color:#49365f;color:#fff;box-shadow:none}
+.chart-summary{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin:6px 0 10px;padding:2px 0}
+.chart-total-label{font-size:8px;font-weight:800;letter-spacing:.14em;color:#81788d}
+.chart-total-value{font-size:clamp(29px,5vw,43px);line-height:1.12;font-weight:850;letter-spacing:-.055em;color:#f9f7fc;font-variant-numeric:tabular-nums;margin-top:3px}
+.chart-period-change{font-size:12px;font-weight:800;color:#24c875;margin-top:4px;min-height:18px}
+.chart-period-change.neutral{color:#95899f;font-size:9px;font-weight:600}
+.chart-summary-meta{display:flex;flex-direction:column;align-items:flex-end;gap:4px;color:#746b80;font-size:8px;text-align:right}
+.chart-stage{height:270px;position:relative;border:0;border-radius:0;overflow:hidden;background-color:#080610;background-image:radial-gradient(#ffffff0d .7px,transparent .7px);background-size:13px 13px}
+.chart-stage:after{display:none}
+.performance-svg{width:100%;height:100%;display:block;overflow:visible}
+.performance-svg text{fill:#777082;font:9px Inter,ui-sans-serif,system-ui}
+.performance-svg .gridline{stroke:#ffffff09;stroke-width:1;stroke-dasharray:1 7}
+.performance-svg .axis-label{fill:#777082;font-size:9px}
+.performance-svg .area{fill:url(#fomoArea)}
+.performance-svg .line{fill:none;stroke:#18c66b;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 5px #18c66b35)}
+.performance-svg .partial-line{fill:none;stroke:#d2a44a;stroke-width:2.5;stroke-dasharray:5 6;stroke-linecap:round;opacity:.85}
+.performance-svg .point{fill:#19d275;stroke:#080610;stroke-width:2}
+.performance-svg .partial-point{fill:#e2b653;stroke:#080610;stroke-width:2}
+.performance-svg .point-halo{fill:#19d275;opacity:.13}
+.performance-svg .point-hit{fill:transparent;stroke:transparent;cursor:pointer}
+.chart-tooltip{position:absolute;z-index:3;display:none;min-width:142px;padding:9px 11px;border:1px solid #3d765b;border-radius:8px;background:#111b17f5;box-shadow:0 10px 30px #0009;pointer-events:none;font-size:9px;color:#b7c9bd}
+.chart-tooltip strong{display:block;color:#fff;font-size:13px;margin:2px 0}
+.chart-tooltip span{color:#9aafa1}
+.performance-foot{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-top:6px;color:#746d7d;font-size:8px;line-height:1.55}
+.chart-legend{display:flex;align-items:center;gap:12px;flex:none;white-space:nowrap}
+.chart-legend span{display:inline-flex;align-items:center;gap:5px}
+.chart-legend i{width:7px;height:7px;border-radius:50%;display:inline-block;background:#19c96f}
+.chart-legend .partial-dot{background:#e2b653}
+@media(max-width:650px){.performance-panel{padding:15px 13px 13px}.performance-panel .history-controls{margin:12px 0 9px;justify-content:flex-start}.chart-summary{align-items:flex-start}.chart-total-value{font-size:34px}.chart-stage{height:245px}.chart-summary-meta{font-size:7px}}
+
 </style>
 </head>
 <body>
@@ -80,7 +119,7 @@
 </section>
 <section class="grid-main">
 <div class="card panel"><div class="panel-head"><div><h2>Asset Allocation</h2><p>Current marked value by asset</p></div><span class="pill" id="allocationPill">LIVE BALANCES</span></div><div id="allocationContent"><div class="state"><b>Your portfolio starts here</b>Connect a Solana wallet to see your assets and allocation.<br><button class="connect" id="connectInline">Connect Wallet</button></div></div></div>
-<div class="card panel performance-panel"><div class="panel-head"><div><h2>Performance</h2><p>Recorded portfolio value over time</p></div><span class="pill" id="historyCount">WAITING FOR SNAPSHOTS</span></div><div class="history-controls" role="group" aria-label="Performance history range"><button class="row-action active" type="button" data-history-period="24H">24H</button><button class="row-action" type="button" data-history-period="7D">7D</button><button class="row-action" type="button" data-history-period="30D">30D</button></div><div class="chart-insights" id="chartInsights"><div class="chart-kpi"><small>Latest recorded value</small><strong>—</strong></div><div class="chart-kpi"><small>Snapshots</small><strong>—</strong></div><div class="chart-kpi"><small>Data quality</small><strong class="quality">—</strong></div></div><div class="chart-stage" id="performanceChart"><div class="chart-empty"><b>Loading recorded history…</b>Fetching verified portfolio snapshots.</div></div><div class="chart-tooltip" id="chartTooltip"></div><div class="performance-foot"><span id="performanceMeta">Snapshots are recorded when you load Portfolio and periodically while this page remains open.</span><span class="chart-legend"><span><i></i>Complete</span><span><i class="partial-dot"></i>Partial</span></span></div></div>
+<div class="card panel performance-panel"><div class="panel-head"><div><h2>Performance</h2><p>Recorded portfolio value over time</p></div><span class="pill" id="historyCount">WAITING FOR SNAPSHOTS</span></div><div class="history-controls" role="group" aria-label="Performance history range"><button class="row-action active" type="button" data-history-period="24H">24H</button><button class="row-action" type="button" data-history-period="7D">7D</button><button class="row-action" type="button" data-history-period="30D">30D</button></div><div class="chart-summary"><div><div class="chart-total-label">PORTFOLIO VALUE</div><div class="chart-total-value" id="chartLatestValue">—</div><div class="chart-period-change" id="chartPeriodChange">Collecting verified history…</div></div><div class="chart-summary-meta"><span id="chartSnapshotCount">0 snapshots</span><span id="chartQuality">Building history</span></div></div><div class="chart-stage" id="performanceChart"><div class="chart-empty"><b>Loading recorded history…</b>Fetching verified portfolio snapshots.</div></div><div class="chart-tooltip" id="chartTooltip"></div><div class="performance-foot"><span id="performanceMeta">Snapshots are recorded when you load Portfolio and periodically while this page remains open.</span><span class="chart-legend"><span><i></i>Complete</span><span><i class="partial-dot"></i>Partial</span></span></div></div>
 </section>
 <section class="holdings-activity">
 <div class="card panel"><div class="panel-head"><div><h2>Holdings</h2><p id="holdingsSubtitle">Your token balances and current market marks</p></div><div style="display:flex;align-items:center;gap:7px"><button class="row-action" id="toggleHidden" type="button" hidden>Show hidden</button><span class="pill" id="holdingsPill">0 ASSETS</span></div></div><div class="table-wrap"><table class="table"><thead><tr><th>ASSET</th><th>BALANCE</th><th>PRICE</th><th>VALUE</th><th>24H</th><th>VALUATION</th><th>DISPLAY</th></tr></thead><tbody id="holdingsRows"><tr><td colspan="6" class="empty-row">Connect your wallet to view holdings.</td></tr></tbody></table></div></div>
@@ -108,27 +147,48 @@ function positionValue(p){const exit=p.estimatedExitValueUsd;const spot=p.spotVa
  function renderHistory(data){
   const points=Array.isArray(data.points)?data.points:[],complete=points.filter(p=>p.valuationStatus==="complete"),partial=points.filter(p=>p.valuationStatus!=="complete"),latest=points[points.length-1]||null;
   $('historyCount').textContent=points.length+' SNAPSHOT'+(points.length===1?'':'S');
-  const quality=partial.length===0&&points.length>=2?'Verified':complete.length?'Mixed':'Building';
-  $('chartInsights').innerHTML='<div class="chart-kpi"><small>Latest recorded value</small><strong>'+(latest?money(latest.portfolioValue):'—')+'</strong></div><div class="chart-kpi"><small>Snapshots</small><strong>'+points.length+'</strong></div><div class="chart-kpi"><small>Data quality</small><strong class="quality">'+quality+'</strong></div>';
+  $('chartLatestValue').textContent=latest?money(latest.portfolioValue):'—';
+  $('chartSnapshotCount').textContent=points.length+' recorded snapshot'+(points.length===1?'':'s');
+  const quality=partial.length===0&&points.length>=2?'Verified history':complete.length?'Mixed data coverage':'Building history';
+  $('chartQuality').textContent=quality;
+  const delta=$('chartPeriodChange');
+  if(data.coverageComplete&&Number.isFinite(Number(data.periodChangeUsd))){
+   const change=Number(data.periodChangeUsd),pct=Number(data.periodChangePercent);
+   delta.textContent=(change>0?'+':'')+money(change)+(Number.isFinite(pct)?' ('+(pct>0?'+':'')+pct.toFixed(2)+'%)':'')+' this '+historyPeriod;
+   delta.classList.remove('neutral');delta.style.color=change<0?'#f16c82':'#20c875';
+   $('dailyPnl').textContent=(change>0?'+':'')+money(change)+(Number.isFinite(pct)?' ('+(pct>0?'+':'')+pct.toFixed(2)+'%)':'');
+   $('dailyPnl').classList.toggle('up',change>0);$('dailyPnl').classList.toggle('down',change<0);
+   $('dailyNote').textContent='Verified snapshot-to-snapshot value change · includes wallet cash flows';
+  }else{
+   delta.textContent='Period change unavailable · history coverage incomplete';delta.classList.add('neutral');delta.style.color='';
+   $('dailyPnl').textContent='—';$('dailyPnl').classList.remove('up','down');
+   $('dailyNote').textContent=data.curveMessage||'A complete snapshot window is needed';
+  }
   if(!points.length){$('performanceChart').innerHTML='<div class="chart-empty"><b>No history recorded yet</b>'+esc(data.curveMessage||'KEXIUM will draw your portfolio history as verified snapshots are collected.')+'</div>';}
   else{
-   const values=points.map(p=>Number(p.portfolioValue)).filter(Number.isFinite),min=Math.min(...values),max=Math.max(...values),pad=Math.max((max-min)*.22,Math.max(Math.abs(max),.01)*.035,.005),low=Math.max(0,min-pad),high=max+pad,span=Math.max(high-low,.005);
-   const left=76,right=738,top=22,bottom=202,times=points.map(p=>new Date(p.date).getTime()),firstTime=Math.min(...times),lastTime=Math.max(...times);
+   const values=points.map(p=>Number(p.portfolioValue)).filter(Number.isFinite),min=Math.min(...values),max=Math.max(...values),pad=Math.max((max-min)*.2,Math.max(Math.abs(max),.01)*.06,.004),low=Math.max(0,min-pad),high=max+pad,span=Math.max(high-low,.005);
+   const left=8,right=752,top=20,bottom=202,times=points.map(p=>new Date(p.date).getTime()),firstTime=Math.min(...times),lastTime=Math.max(...times);
    const xAt=i=>left+(lastTime>firstTime?(times[i]-firstTime)/(lastTime-firstTime):i/Math.max(points.length-1,1))*(right-left),yAt=v=>bottom-((Number(v)-low)/span)*(bottom-top);
-   const grid=Array.from({length:4},(_,i)=>{const y=top+i*(bottom-top)/3,v=high-i*span/3;return '<line class="gridline" x1="'+left+'" y1="'+y.toFixed(1)+'" x2="'+right+'" y2="'+y.toFixed(1)+'"/><text x="'+(left-12)+'" y="'+(y+3).toFixed(1)+'" text-anchor="end">'+money(v)+'</text>';}).join('');
-   const segments=[];let active=[];points.forEach((p,i)=>{if(p.valuationStatus==="complete")active.push({p,i});else if(active.length){segments.push(active);active=[];}});if(active.length)segments.push(active);
-   const paths=segments.map(segment=>{if(segment.length<2)return '';const line=segment.map((v,i)=>(i?'L':'M')+xAt(v.i).toFixed(1)+' '+yAt(v.p.portfolioValue).toFixed(1)).join(' '),area=line+' L'+xAt(segment[segment.length-1].i).toFixed(1)+' '+bottom+' L'+xAt(segment[0].i).toFixed(1)+' '+bottom+' Z';return '<path class="area" d="'+area+'"/><path class="line-glow" d="'+line+'"/><path class="line" d="'+line+'"/>';}).join('');
-   const markers=points.map((p,i)=>{const x=xAt(i),y=yAt(p.portfolioValue),ok=p.valuationStatus==="complete",label=new Date(p.date).toLocaleString();return (ok?'<circle class="point-halo" cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="10"/>':'')+'<circle class="'+(ok?'point':'partial-point')+'" cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="'+(ok?4.5:4)+'"/><circle class="point-hit" data-point-index="'+i+'" data-value="'+Number(p.portfolioValue)+'" data-date="'+esc(label)+'" data-quality="'+(ok?'Complete valuation':'Partial valuation')+'" cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="13" tabindex="0" role="button" aria-label="'+esc(label+' · '+money(p.portfolioValue)+' · '+(ok?'Complete':'Partial')+' valuation')+'"><title>'+esc(label+' · '+money(p.portfolioValue)+' · '+(ok?'Complete':'Partial')+' valuation')+'</title></circle>';}).join('');
-   const first=new Date(points[0].date),last=new Date(points[points.length-1].date),middle=new Date((firstTime+lastTime)/2);
-   const labels='<text class="axis-label" x="'+left+'" y="232">'+first.toLocaleDateString([], {month:'short',day:'numeric'})+' '+first.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+'</text>'+(points.length>2?'<text class="axis-label" x="'+((left+right)/2)+'" y="232" text-anchor="middle">'+middle.toLocaleDateString([], {month:'short',day:'numeric'})+'</text>':'')+'<text class="axis-label" x="'+right+'" y="232" text-anchor="end">'+last.toLocaleDateString([], {month:'short',day:'numeric'})+' '+last.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+'</text>';
-   $('performanceChart').innerHTML='<svg class="performance-svg" viewBox="0 0 760 250" preserveAspectRatio="none" role="img" aria-label="Portfolio value history. Solid purple segments connect complete snapshots only; amber markers indicate partial valuations."><defs><linearGradient id="portfolioLine" x1="0" x2="1" y1="0" y2="0"><stop offset="0%" stop-color="#8e5bd0"/><stop offset="100%" stop-color="#d1a8ff"/></linearGradient><linearGradient id="portfolioArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#a875ed" stop-opacity=".2"/><stop offset="100%" stop-color="#a875ed" stop-opacity="0"/></linearGradient></defs>'+grid+paths+markers+labels+'</svg>';
+   const grid=Array.from({length:4},(_,i)=>{const y=top+i*(bottom-top)/3;return '<line class="gridline" x1="'+left+'" y1="'+y.toFixed(1)+'" x2="'+right+'" y2="'+y.toFixed(1)+'"/>';}).join('');
+   const pathBetween=(a,b)=>{const x1=xAt(a.i),y1=yAt(a.p.portfolioValue),x2=xAt(b.i),y2=yAt(b.p.portfolioValue),dx=(x2-x1)*.42;return 'M'+x1.toFixed(1)+' '+y1.toFixed(1)+' C'+(x1+dx).toFixed(1)+' '+y1.toFixed(1)+' '+(x2-dx).toFixed(1)+' '+y2.toFixed(1)+' '+x2.toFixed(1)+' '+y2.toFixed(1);};
+   let completePaths='',partialPaths='',areaPaths='';
+   for(let i=1;i<points.length;i++){
+    const a={p:points[i-1],i:i-1},b={p:points[i],i},path=pathBetween(a,b);
+    if(a.p.valuationStatus==="complete"&&b.p.valuationStatus==="complete"){
+     completePaths+='<path class="line" d="'+path+'"/>';
+     if(!areaPaths)areaPaths='M'+xAt(a.i).toFixed(1)+' '+bottom+' '+path.slice(1);
+     else areaPaths+=' '+path.slice(1);
+    }else partialPaths+='<path class="partial-line" d="'+path+'"/>';
+   }
+   if(areaPaths){const lastPoint=points[points.length-1];areaPaths+=' L'+xAt(points.length-1).toFixed(1)+' '+bottom+' Z';}
+   const markers=points.map((p,i)=>{const x=xAt(i),y=yAt(p.portfolioValue),ok=p.valuationStatus==="complete",label=new Date(p.date).toLocaleString();return (ok?'<circle class="point-halo" cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="10"/>':'')+'<circle class="'+(ok?'point':'partial-point')+'" cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="'+(i===points.length-1?5.5:4)+'"/><circle class="point-hit" data-point-index="'+i+'" data-value="'+Number(p.portfolioValue)+'" data-date="'+esc(label)+'" data-quality="'+(ok?'Complete valuation':'Partial valuation')+'" cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="14" tabindex="0" role="button" aria-label="'+esc(label+' · '+money(p.portfolioValue)+' · '+(ok?'Complete':'Partial')+' valuation')+'"><title>'+esc(label+' · '+money(p.portfolioValue)+' · '+(ok?'Complete':'Partial')+' valuation')+'</title></circle>';}).join('');
+   const first=new Date(points[0].date),last=new Date(points[points.length-1].date);
+   const labels='<text class="axis-label" x="'+left+'" y="232">'+first.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+'</text><text class="axis-label" x="'+right+'" y="232" text-anchor="end">'+last.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+'</text>';
+   $('performanceChart').innerHTML='<svg class="performance-svg" viewBox="0 0 760 250" preserveAspectRatio="none" role="img" aria-label="Portfolio value over time. Green line connects complete valuation snapshots; dashed amber segments include partial valuation data."><defs><linearGradient id="fomoArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#19c96f" stop-opacity=".2"/><stop offset="100%" stop-color="#19c96f" stop-opacity="0"/></linearGradient></defs>'+grid+(areaPaths?'<path class="area" d="'+areaPaths+'"/>':'')+completePaths+partialPaths+markers+labels+'</svg>';
   }
-  const partialCount=Number(data.coverage?.partialSnapshots??partial.length),completeCount=Number(data.coverage?.completeSnapshots??complete.length),coverage=data.coverageComplete?'Complete snapshot coverage':data.coverage?.baselineAt?'Incomplete valuation coverage':'Building history';
-  $('performanceMeta').textContent=(data.curveMessage||'')+' '+coverage+'. '+completeCount+' complete · '+partialCount+' partial. Partial snapshots are shown separately and are never connected into the trend line. Value movement includes wallet deposits and withdrawals; it is not trading P&L.';
+  $('performanceMeta').textContent=(data.curveMessage||'')+(data.coverageComplete?' Complete valuation coverage for this period.': ' Some snapshots have incomplete token pricing; dashed amber segments show intervals where coverage is partial. Historical values are recorded snapshots, not inferred trades or guaranteed P&L.');
   const tooltip=$('chartTooltip'),showPoint=target=>{if(!target?.dataset?.pointIndex)return;const stage=$('performanceChart'),rect=stage.getBoundingClientRect(),x=Number(target.getAttribute('cx'))/760*rect.width,y=Number(target.getAttribute('cy'))/250*rect.height;tooltip.innerHTML='<span>'+esc(target.dataset.date)+'</span><strong>'+money(Number(target.dataset.value))+'</strong><span>'+esc(target.dataset.quality)+'</span>';tooltip.style.display='block';tooltip.style.left=Math.max(8,Math.min(rect.width-158,x+12))+'px';tooltip.style.top=Math.max(8,Math.min(rect.height-82,y-65))+'px';};
   $('performanceChart').querySelectorAll('[data-point-index]').forEach(point=>{point.addEventListener('pointerenter',()=>showPoint(point));point.addEventListener('focus',()=>showPoint(point));point.addEventListener('pointerleave',()=>{tooltip.style.display='none'});point.addEventListener('blur',()=>{tooltip.style.display='none'});point.addEventListener('click',()=>showPoint(point));});
-  if(data.coverageComplete&&Number.isFinite(Number(data.periodChangeUsd))){const change=Number(data.periodChangeUsd),pct=Number(data.periodChangePercent);$('dailyPnl').textContent=(change>0?'+':'')+money(change)+(Number.isFinite(pct)?' ('+(pct>0?'+':'')+pct.toFixed(2)+'%)':'');$('dailyPnl').classList.toggle('up',change>0);$('dailyPnl').classList.toggle('down',change<0);$('dailyNote').textContent='Complete snapshot-to-snapshot value change · includes cash flows';}
-  else{$('dailyPnl').textContent='—';$('dailyPnl').classList.remove('up','down');$('dailyNote').textContent=data.curveMessage||'A complete snapshot window is needed';}
  }
  async function loadHistory(period=historyPeriod){
   if(!address)return;
