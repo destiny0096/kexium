@@ -1679,6 +1679,11 @@ export default async function walletIntelligence(req, res) {
       if (requestedProvider === "coinstats") {
         return coinStatsPnlHandler(address, "24H", res);
       }
+      // Restore the previously working 24H headline source: Memecoin API.
+      // Its aggregate reports actual 24H trading P&L; fees are excluded.
+      if (requestedProvider === "memecoin") {
+        return memecoinPnlHandler(address, res);
+      }
       if (requestedProvider === "solscan") {
         try { return res.status(200).json(await reconstructSolscan24hPnl(address)); }
         catch (error) {
