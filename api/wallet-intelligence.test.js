@@ -77,6 +77,21 @@ test("wallet tracker returns a JSON provider error when every core RPC source fa
   assert.ok(res.payload.sourceStatus);
 });
 
+test("portfolio snapshot history rejects unsupported periods", async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("history route must not call RPC providers"); };
+  const res = mockResponse();
+  await walletIntelligence({
+    method:"GET",
+    query:{ address:"11111111111111111111111111111111", history:"1", period:"2D" }
+  }, res);
+  assert.equal(res.statusCode,400);
+  assert.equal(res.payload.ok,false);
+  assert.equal(calls,0);
+});
+
 test("wallet tracker rejects invalid addresses without calling providers", async t => {
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; });
