@@ -1803,7 +1803,7 @@ export default async function walletIntelligence(req, res) {
     }
   }
 
-  const pending = buildWalletResponse(address, portfolioFast ? { includeTransactions: false, signatureLimit: 100 } : {});
+  const pending = buildWalletResponse(address, portfolioFast ? { includeTransactions: true, signatureLimit: 100 } : {});
   inFlight.set(cacheKey, pending);
   try {
     const data = await pending;
