@@ -94,6 +94,38 @@
 .chart-legend .partial-dot{background:#e2b653}
 @media(max-width:650px){.performance-panel{padding:15px 13px 13px}.performance-panel .history-controls{margin:12px 0 9px;justify-content:flex-start}.chart-summary{align-items:flex-start}.chart-total-value{font-size:34px}.chart-stage{height:245px}.chart-summary-meta{font-size:7px}}
 
+
+/* Asset allocation intelligence */
+.allocation-intel{display:grid;gap:14px}
+.allocation-overview{display:grid;grid-template-columns:minmax(128px,.9fr) minmax(0,1.1fr);align-items:center;gap:13px}
+.allocation-donut-wrap{position:relative;width:min(100%,190px);aspect-ratio:1;margin:auto;display:grid;place-items:center}
+.allocation-donut{width:100%;height:100%;border-radius:50%;position:relative;transform:rotate(-90deg);filter:drop-shadow(0 8px 18px #0005)}
+.allocation-donut:after{content:"";position:absolute;inset:17%;border-radius:50%;background:radial-gradient(circle at 35% 25%,#211431,#100a1b 72%);border:1px solid #49305f;box-shadow:inset 0 2px 12px #0008}
+.allocation-donut-center{position:absolute;z-index:1;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none}
+.allocation-donut-center small{color:#a895bd;font-size:8px;letter-spacing:.12em;font-weight:800}
+.allocation-donut-center strong{font-size:clamp(15px,2vw,20px);letter-spacing:-.04em;margin-top:4px;font-variant-numeric:tabular-nums}
+.allocation-donut-center span{font-size:8px;color:#9d8eac;margin-top:3px}
+.allocation-legend{display:grid;gap:4px;min-width:0}
+.allocation-item{display:grid;grid-template-columns:9px minmax(0,1fr) auto;align-items:center;gap:7px;width:100%;border:1px solid transparent;border-radius:7px;background:transparent;padding:7px 6px;text-align:left;color:#e9e0f2;cursor:pointer}
+.allocation-item:hover,.allocation-item.selected{background:#281a39;border-color:#67458a}
+.allocation-item .legend-dot{width:8px;height:8px;border-radius:3px}
+.allocation-item-copy{min-width:0}
+.allocation-item-copy b{display:block;font-size:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.allocation-item-copy small{display:block;font-size:7px;color:#9787a8;margin-top:1px}
+.allocation-item-value{text-align:right;font-size:9px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.allocation-item-value small{display:block;color:#a394b3;font-size:7px;font-weight:600;margin-top:1px}
+.allocation-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.allocation-metric{min-width:0;border:1px solid #352447;border-radius:8px;background:linear-gradient(145deg,#1c112b,#120b1e);padding:9px}
+.allocation-metric small{display:block;color:#9787a8;font-size:7px;letter-spacing:.08em;text-transform:uppercase}
+.allocation-metric b{display:block;color:#f6efff;font-size:11px;margin-top:4px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.allocation-metric span{display:block;color:#a797b8;font-size:7px;margin-top:2px}
+.allocation-coverage{display:flex;justify-content:space-between;gap:8px;align-items:center;color:#a696b7;font-size:8px;line-height:1.5}
+.allocation-coverage strong{color:#e8def2}
+.allocation-coverage .coverage-track{height:4px;flex:1;max-width:100px;background:#382747;border-radius:9px;overflow:hidden}
+.allocation-coverage .coverage-track i{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#8c55d2,#42d7ad)}
+.allocation-note{font-size:7px;line-height:1.55;color:#82758f}
+@media(max-width:650px){.allocation-overview{grid-template-columns:minmax(112px,.82fr) minmax(0,1.18fr);gap:7px}.allocation-donut-wrap{max-width:150px}.allocation-metrics{gap:5px}.allocation-metric{padding:7px}.allocation-metric b{font-size:10px}.allocation-item{padding:6px 4px;gap:5px}.allocation-item-copy b,.allocation-item-value{font-size:8px}}
+
 </style>
 </head>
 <body>
@@ -224,8 +256,46 @@ function render(data){
  $('walletLabel').textContent=short(address);$('networkLabel').textContent='Solana Mainnet · Read only';
  $('holdingsPill').textContent=rows.length+' TOKENS';$('holdingsSubtitle').textContent='Updated '+new Date(data.generatedAt||Date.now()).toLocaleTimeString();
  $('holdingsRows').innerHTML=(data.sol!=null?'<tr><td><div class="asset"><span class="asset-icon">◎</span><span><b>Solana</b><small>SOL · Native asset</small></span></div></td><td>'+compact(data.sol)+'</td><td>'+(data.solPriceUsd?money(data.solPriceUsd):'—')+'</td><td>'+(solValue==null?'—':money(solValue))+'</td><td class="muted">—</td><td><span class="up">Market quote</span></td><td>—</td></tr>':'')+tableRows.map(p=>{const hidden=hiddenMints.has(p.mint);return '<tr class="'+(hidden?'hidden-row':'')+'"><td><div class="asset"><span class="asset-icon">'+(p.tokenIcon?'<img src="'+esc(p.tokenIcon)+'" alt="">':esc(formatAsset(p).slice(0,2).toUpperCase()))+'</span><span><b>'+esc(p.tokenName||formatAsset(p))+'</b><small>'+esc(formatAsset(p))+' · '+esc(short(p.mint))+'</small></span></div></td><td>'+compact(p.amount)+'</td><td>'+(p.hasPriceQuote?money(p.priceUsd):'—')+'</td><td>'+(p.displayValue==null?'Unpriced':money(p.displayValue))+'</td><td class="muted">—</td><td>'+(p.valuationConfidence==='high'?'<span class="up" title="Strong observed pool depth">Deep liquidity</span>':p.valuationConfidence==='medium'?'<span title="Moderate observed pool depth">Moderate depth</span>':p.valuationConfidence==='low'?'<span style="color:#e2b44d" title="Price found, but pool depth is thin. Displayed value is a rough estimate.">Low-liquidity estimate</span>':p.hasPriceQuote?'<span class="muted" title="Spot price exists, but no usable pool depth was observed.">Spot only · no depth</span>':'<span class="muted">No market quote</span>')+'</td><td><button class="row-action" type="button" data-token-action="'+(hidden?'restore':'hide')+'" data-mint="'+esc(p.mint)+'">'+(hidden?'Restore':'Hide')+'</button></td></tr>'}).join('')||'<tr><td colspan="7" class="empty-row">No visible token balances. Use Show hidden to review hidden assets.</td></tr>';
- const allocation=[...(solValue!=null&&solValue>0?[{name:'SOL',value:solValue,color:'#8b45df'}]:[]),...valued.filter(p=>p.displayValue>0).map((p,i)=>({name:formatAsset(p),value:p.displayValue,color:['#3566ed','#1bb8aa','#e2b44d','#9a70ff','#e879b7'][i%5]}))].sort((a,b)=>b.value-a.value);
- if(total!=null&&total>0&&allocation.length){let acc=0;const stops=allocation.map(a=>{const start=acc/total*100;acc+=a.value;return a.color+' '+start+'% '+acc/total*100+'%'}).join(', ');$('allocationContent').innerHTML='<div class="allocation"><div class="donut" style="background:conic-gradient('+stops+')"><div class="donut-center"><small>TOTAL VALUE</small><b>'+money(total)+'</b></div></div><div class="legend">'+allocation.slice(0,6).map(a=>'<div class="legend-row"><span class="legend-dot" style="background:'+a.color+'"></span>'+esc(a.name)+'<strong>'+money(a.value)+'</strong></div>').join('')+(allocation.length>6?'<div class="muted">+'+(allocation.length-6)+' more assets</div>':'')+'</div></div>'}else{$('allocationContent').innerHTML='<div class="state"><b>Allocation unavailable</b>Some balance or price data could not be verified.</div>'}
+ const allocationColors=['#a56df0','#3984ed','#20c7b1','#e3b653','#e879b7','#8d7cf5','#55c5e8','#df8a55'];
+ const allocation=[...(solValue!=null&&solValue>0?[{name:'Solana',symbol:'SOL',value:solValue,color:allocationColors[0],kind:'Native asset'}]:[]),...valued.filter(p=>p.displayValue>0).map(p=>({name:formatAsset(p),symbol:formatAsset(p),value:p.displayValue,color:null,kind:p.tokenName||'Token'}))].sort((a,b)=>b.value-a.value);
+ allocation.forEach((a,i)=>{if(!a.color)a.color=allocationColors[(i+(solValue!=null&&solValue>0?0:1))%allocationColors.length]});
+ const allocationTotal=allocation.reduce((sum,a)=>sum+a.value,0);
+ const tokenAllocation=allocation.filter(a=>a.symbol!=='SOL').reduce((sum,a)=>sum+a.value,0);
+ const solAllocation=allocation.find(a=>a.symbol==='SOL')?.value||0;
+ const topAllocation=allocation[0]||null;
+ const pricedAssetCount=allocation.length;
+ const excludedCount=unpriced.length+unvalued.filter(p=>!p.hasPriceQuote).length;
+ if(allocationTotal>0&&allocation.length){
+  const visibleAllocation=allocation.slice(0,5);
+  const rest=allocation.slice(5);
+  const displayAllocation=[...visibleAllocation];
+  if(rest.length)displayAllocation.push({name:'Other assets',symbol:'OTHER',value:rest.reduce((sum,a)=>sum+a.value,0),color:'#675879',kind:rest.length+' additional assets',members:rest});
+  let offset=0;
+  const gradient=displayAllocation.map(a=>{const from=offset/allocationTotal*100;offset+=a.value;return a.color+' '+from.toFixed(3)+'% '+(offset/allocationTotal*100).toFixed(3)+'%'}).join(',');
+  const solPct=solAllocation/allocationTotal*100,tokenPct=tokenAllocation/allocationTotal*100,topPct=topAllocation?topAllocation.value/allocationTotal*100:0;
+  const pricedPct=rows.length?priced.length/rows.length*100:100;
+  $('allocationPill').textContent=pricedAssetCount+' PRICED ASSET'+(pricedAssetCount===1?'':'S');
+  $('allocationContent').innerHTML='<div class="allocation-intel">'+
+   '<div class="allocation-overview"><div class="allocation-donut-wrap"><div class="allocation-donut" id="allocationDonut" role="img" aria-label="Asset allocation donut chart" style="background:conic-gradient('+gradient+')"></div><div class="allocation-donut-center"><small id="allocationCenterLabel">MARKED VALUE</small><strong id="allocationCenterValue">'+money(allocationTotal)+'</strong><span id="allocationCenterShare">'+pricedAssetCount+' assets</span></div></div>'+
+   '<div class="allocation-legend">'+displayAllocation.map((a,i)=>'<button type="button" class="allocation-item" data-allocation-index="'+i+'" aria-label="Show '+esc(a.name)+' allocation"><span class="legend-dot" style="background:'+a.color+'"></span><span class="allocation-item-copy"><b>'+esc(a.name)+'</b><small>'+esc(a.kind)+'</small></span><span class="allocation-item-value">'+money(a.value)+'<small>'+(a.value/allocationTotal*100).toFixed(1)+'%</small></span></button>').join('')+'</div></div>'+
+   '<div class="allocation-metrics"><div class="allocation-metric"><small>SOL allocation</small><b>'+money(solAllocation)+'</b><span>'+solPct.toFixed(1)+'% of marked value</span></div><div class="allocation-metric"><small>Token allocation</small><b>'+money(tokenAllocation)+'</b><span>'+tokenPct.toFixed(1)+'% of marked value</span></div><div class="allocation-metric"><small>Largest position</small><b>'+esc(topAllocation.name)+'</b><span>'+topPct.toFixed(1)+'% concentration</span></div></div>'+
+   '<div class="allocation-coverage"><span><strong>'+priced.length+'/'+rows.length+'</strong> token balances priced</span><span class="coverage-track"><i style="width:'+Math.max(0,Math.min(100,pricedPct)).toFixed(1)+'%"></i></span><span>'+excludedCount+' without reliable value</span></div>'+
+   (excludedCount?'<div class="allocation-note">Unpriced or unvalued token balances are excluded from this breakdown because their current USD value cannot be reliably established.</div>':'')+
+   '</div>';
+  const items=[...$('allocationContent').querySelectorAll('[data-allocation-index]')];
+  items.forEach((button,index)=>button.addEventListener('click',()=>{
+   const selected=displayAllocation[index],wasSelected=button.classList.contains('selected');
+   items.forEach(item=>item.classList.remove('selected'));
+   if(wasSelected){$('allocationCenterLabel').textContent='MARKED VALUE';$('allocationCenterValue').textContent=money(allocationTotal);$('allocationCenterShare').textContent=pricedAssetCount+' assets';return}
+   button.classList.add('selected');
+   $('allocationCenterLabel').textContent=selected.symbol==='OTHER'?'OTHER ASSETS':esc(selected.name).toUpperCase();
+   $('allocationCenterValue').textContent=money(selected.value);
+   $('allocationCenterShare').textContent=(selected.value/allocationTotal*100).toFixed(1)+'% of allocation';
+  }));
+ }else{
+  $('allocationPill').textContent='NO PRICED ASSETS';
+  $('allocationContent').innerHTML='<div class="state"><b>Allocation unavailable</b>No assets currently have a usable positive USD value. Connect a wallet with priced balances or check again when market quotes are available.</div>';
+ }
  const sigs=Array.isArray(data.signatures)?data.signatures.slice(0,5):[];const txMap=new Map((data.transactions||[]).map(t=>[t.signature,t]));
  $('activityList').innerHTML=sigs.length?sigs.map(s=>{const tx=txMap.get(s.signature),type=tx?.type||'transaction',label=type==='swap'?'Swap':type==='received'||type==='sol-received'?'Received':type==='sent'||type==='sol-sent'?'Sent':'On-chain activity',amt=tx&&Math.abs(Number(tx.solDelta||0))>.000001?(tx.solDelta>0?'+':'')+Number(tx.solDelta).toFixed(4)+' SOL':'Transaction';return '<a class="activity-row" target="_blank" rel="noopener" href="https://solscan.io/tx/'+encodeURIComponent(s.signature)+'"><span class="activity-icon">'+(type==='swap'?'⇄':label==='Received'?'↓':'↗')+'</span><span class="activity-copy"><b>'+label+'</b><small>'+new Date((s.blockTime||0)*1000).toLocaleString()+' · '+short(s.signature)+'</small></span><span class="activity-amount">'+esc(amt)+'<small>'+(s.err?'Failed':'Solscan ↗')+'</small></span></a>'}).join(''):'<div class="state">No recent transactions were returned.</div>';
  $('topAssets').innerHTML=valued.filter(p=>p.displayValue>0).slice().sort((a,b)=>b.displayValue-a.displayValue).slice(0,5).map(p=>'<div class="rank-row"><span class="asset-icon">'+esc(formatAsset(p).slice(0,2).toUpperCase())+'</span><span class="rank-copy"><b>'+esc(formatAsset(p))+'</b><small>'+compact(p.amount)+' units</small></span><span class="rank-value">'+money(p.displayValue)+'</span></div>').join('')||'<div class="state">No priced holdings yet.</div>';
