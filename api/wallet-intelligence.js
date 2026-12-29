@@ -486,11 +486,11 @@ async function buildWalletSummary(address) {
   };
 }
 
-async function buildWalletResponse(address, { includeTransactions = true } = {}) {
+async function buildWalletResponse(address, { includeTransactions = true, signatureLimit = 1000 } = {}) {
   const [balanceResult, signatureResult, ...tokenResults] = await Promise.all([
     rpc("getBalance", [address, { commitment: "confirmed" }]).then(value => ({ status: "ok", value }))
       .catch(error => ({ status: "error", error: errorText(error) })),
-    rpc("getSignaturesForAddress", [address, { limit: 1000, commitment: "confirmed" }]).then(value => ({ status: "ok", value }))
+    rpc("getSignaturesForAddress", [address, { limit: signatureLimit, commitment: "confirmed" }]).then(value => ({ status: "ok", value }))
       .catch(error => ({ status: "error", error: errorText(error) })),
     ...TOKEN_PROGRAMS.map(programId => rpc("getTokenAccountsByOwner", [
       address, { programId }, { encoding: "jsonParsed", commitment: "confirmed" }
@@ -1719,25 +1719,27 @@ export default async function walletIntelligence(req, res) {
     }
   }
 
-  const cached = responseCache.get(address);
+  const portfolioFast = req.query?.portfolio === "1";
+  const cacheKey = portfolioFast ? "portfolio:" + address : address;
+  const cached = responseCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     responseCache.delete(address);
     responseCache.set(address, cached);
     return res.status(200).json(cached.data);
   }
-  if (inFlight.has(address)) {
-    try { return res.status(200).json(await inFlight.get(address)); }
+  if (inFlight.has(cacheKey)) {
+    try { return res.status(200).json(await inFlight.get(cacheKey)); }
     catch (error) {
       return res.status(error.statusCode || 502).json(error.payload || { error: errorText(error) });
     }
   }
 
-  const pending = buildWalletResponse(address);
-  inFlight.set(address, pending);
+  const pending = buildWalletResponse(address, portfolioFast ? { includeTransactions: false, signatureLimit: 100 } : {});
+  inFlight.set(cacheKey, pending);
   try {
     const data = await pending;
     await persistWalletSnapshot(data);
-    responseCache.set(address, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+    responseCache.set(cacheKey, { data, expiresAt: Date.now() + CACHE_TTL_MS });
     while (responseCache.size > CACHE_MAX_ENTRIES) responseCache.delete(responseCache.keys().next().value);
     return res.status(200).json(data);
   } catch (error) {
@@ -1747,6 +1749,6 @@ export default async function walletIntelligence(req, res) {
       detail: errorText(error)
     });
   } finally {
-    inFlight.delete(address);
+    inFlight.delete(cacheKey);
   }
 }
