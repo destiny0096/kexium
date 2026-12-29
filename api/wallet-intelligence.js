@@ -908,6 +908,66 @@ async function reconstructSolscan24hPnl(address) {
 }
 
 
+
+const totalInvestedCache = new Map();
+const totalInvestedInFlight = new Map();
+async function calculateTotalInvested(address) {
+  const cached = totalInvestedCache.get(address);
+  if (cached && cached.expiresAt > Date.now()) return cached.data;
+  if (totalInvestedInFlight.has(address)) return totalInvestedInFlight.get(address);
+  const pending = (async () => {
+    const signatures = await rpc("getSignaturesForAddress", [address, { limit:1000, commitment:"confirmed" }]);
+    if (!Array.isArray(signatures) || signatures.length >= 1000)
+      return { ok:true, totalInvestedUsd:null, complete:false };
+    let detailsFailed = 0;
+    const decoded = await mapLimit(signatures.filter(row => row?.err == null), 3, async row => {
+      try {
+        const tx = await rpc("getTransaction", [row.signature, {
+          commitment:"confirmed", encoding:"jsonParsed", maxSupportedTransactionVersion:1
+        }]);
+        if (!tx?.meta || tx.meta.err) { detailsFailed++; return null; }
+        const keys = tx.transaction?.message?.accountKeys || [];
+        const ownerIndex = keys.findIndex(key => (typeof key === "string" ? key : key?.pubkey) === address);
+        if (ownerIndex < 0) { detailsFailed++; return null; }
+        const feeSol = ownerIndex === 0 ? Number(tx.meta.fee || 0) / 1e9 : 0;
+        const solDelta = (Number(tx.meta.postBalances?.[ownerIndex] || 0) -
+          Number(tx.meta.preBalances?.[ownerIndex] || 0)) / 1e9;
+        return decodeWalletSwap({ tx, owner:address, blockTime:Number(tx.blockTime || row.blockTime || 0),
+          solDelta, feeSol });
+      } catch (error) {
+        detailsFailed++;
+        console.warn("KEXIUM total-invested transaction decode failed:", errorText(error));
+        return null;
+      }
+    });
+    if (detailsFailed > 0) return { ok:true, totalInvestedUsd:null, complete:false };
+    const buys = decoded.filter(event => event?.side === "buy");
+    const solBuys = buys.filter(event => event.quoteMint === SOL_MINT);
+    let solCandles = null;
+    if (solBuys.length) {
+      try {
+        solCandles = await historicalPoolSeries(SOL_MINT, "hour", Math.min(...solBuys.map(event => event.blockTime * 1000)));
+      } catch { return { ok:true, totalInvestedUsd:null, complete:false }; }
+    }
+    let total = 0;
+    for (const event of buys) {
+      if (STABLE_MINTS.has(event.quoteMint)) total += event.quoteAmount;
+      else if (event.quoteMint === SOL_MINT) {
+        const solPrice = historicalCandlePriceAt(solCandles, event.blockTime * 1000);
+        if (solPrice == null) return { ok:true, totalInvestedUsd:null, complete:false };
+        total += event.quoteAmount * solPrice;
+      } else return { ok:true, totalInvestedUsd:null, complete:false };
+    }
+    const result = { ok:true, totalInvestedUsd:total, complete:true,
+      transactionsChecked:signatures.length, buysDetected:buys.length };
+    totalInvestedCache.set(address, { data:result, expiresAt:Date.now()+300000 });
+    return result;
+  })();
+  totalInvestedInFlight.set(address, pending);
+  try { return await pending; }
+  finally { totalInvestedInFlight.delete(address); }
+}
+
 const onchainPnlCache = new Map();
 const onchainPnlInFlight = new Map();
 async function reconstructOnchain24hPnl(address) {
@@ -1582,6 +1642,15 @@ export default async function walletIntelligence(req, res) {
 
   const address = String(req.query?.address || "").trim();
   if (!BASE58.test(address)) return res.status(400).json({ error: "A valid Solana public address is required" });
+
+  if (req.query?.investment === "1") {
+    res.setHeader("Cache-Control", "private, no-store");
+    try { return res.status(200).json(await calculateTotalInvested(address)); }
+    catch (error) {
+      console.warn("KEXIUM total-invested calculation failed:", errorText(error));
+      return res.status(200).json({ ok:true, totalInvestedUsd:null, complete:false });
+    }
+  }
 
   if (req.query?.history === "1") {
     res.setHeader("Cache-Control", "private, no-store");
