@@ -1363,43 +1363,72 @@ async function persistWalletSnapshot(data) {
 
 async function readWalletSnapshotCurve(address, period = "24H") {
   const db = getSnapshotDb();
-  if (!db) return { points:[], pointCount:0, curveSource:"KEXIUM stored wallet snapshots",
-    curveMessage:"Wallet snapshot history is not configured on this test service." };
+  if (!db) return { ok:true, points:[], pointCount:0, coverageComplete:false,
+    curveSource:"KEXIUM stored wallet snapshots",
+    curveMessage:"Wallet snapshot storage is not configured on this test service." };
   const days = period === "24H" ? 1 : period === "7D" ? 7 : 30;
-  const rows = await db`SELECT captured_at, portfolio_value_usd, priced_token_count,
-      unpriced_token_count, valuation_status, pricing_source
-    FROM wallet_pnl_snapshots
-    WHERE wallet_address = ${address}
-      AND captured_at >= NOW() - (${days}::text || ' days')::interval
-    ORDER BY captured_at ASC LIMIT 300`;
+  const rows = await db`WITH cutoff AS (
+      SELECT NOW() - (${days}::text || ' days')::interval AS at
+    ), baseline AS (
+      SELECT s.captured_at, s.portfolio_value_usd, s.priced_token_count,
+        s.unpriced_token_count, s.valuation_status, s.pricing_source
+      FROM wallet_pnl_snapshots s, cutoff c
+      WHERE s.wallet_address = ${address} AND s.captured_at < c.at
+      ORDER BY s.captured_at DESC LIMIT 1
+    ), window_rows AS (
+      SELECT s.captured_at, s.portfolio_value_usd, s.priced_token_count,
+        s.unpriced_token_count, s.valuation_status, s.pricing_source
+      FROM wallet_pnl_snapshots s, cutoff c
+      WHERE s.wallet_address = ${address} AND s.captured_at >= c.at
+      ORDER BY s.captured_at ASC LIMIT 299
+    )
+    SELECT * FROM (
+      SELECT * FROM baseline
+      UNION ALL
+      SELECT * FROM window_rows
+    ) history ORDER BY captured_at ASC LIMIT 300`;
   const usable = rows.filter(row => Number.isFinite(Number(row.portfolio_value_usd)) &&
     Number(row.portfolio_value_usd) >= 0);
-  if (usable.length < 2) return {
-    points:[], pointCount:usable.length, curveSource:"KEXIUM stored wallet snapshots",
-    curveCoverage:{ snapshots:usable.length, requiredSnapshots:2,
-      latestSnapshotAt:usable.length ? usable[usable.length-1].captured_at : null },
-    curveMessage:usable.length
-      ? "KEXIUM has recorded the first portfolio snapshot. More snapshots are needed to draw a real performance line."
-      : "KEXIUM is waiting for its first stored portfolio snapshots. The line will appear after at least two snapshots have been collected."
-  };
-  const baseline = Number(usable[0].portfolio_value_usd);
-  const points = usable.map(row => {
-    const value = Number(row.portfolio_value_usd), change = value - baseline;
-    return { date:new Date(row.captured_at).toISOString(), portfolioValue:value,
-      profitLoss:change, profitLossPercent:baseline > 0 ? change / baseline * 100 : null,
-      pricedAssets:Number(row.priced_token_count || 0) + 1,
-      valuationStatus:row.valuation_status || "partial" };
-  });
-  return { points, pointCount:points.length,
+  const now = Date.now(), cutoffMs = now - days * 24 * 60 * 60 * 1000;
+  const first = usable[0] || null, latest = usable[usable.length - 1] || null;
+  const firstAt = first ? new Date(first.captured_at).getTime() : null;
+  const baselineNearWindow = firstAt != null && firstAt <= cutoffMs && cutoffMs - firstAt <= 30 * 60 * 1000;
+  const windowPoints = usable.filter(row => new Date(row.captured_at).getTime() >= cutoffMs);
+  const chartRows = baselineNearWindow && first ? [first, ...windowPoints] : windowPoints;
+  const points = chartRows.map(row => ({
+    date:new Date(row.captured_at).toISOString(),
+    portfolioValue:Number(row.portfolio_value_usd),
+    pricedAssets:Number(row.priced_token_count || 0) + 1,
+    unpricedAssets:Number(row.unpriced_token_count || 0),
+    valuationStatus:row.valuation_status || "partial"
+  }));
+  const allComplete = chartRows.length >= 2 && chartRows.every(row => row.valuation_status === "complete");
+  const coverageComplete = baselineNearWindow && allComplete && !!latest;
+  const baselineValue = coverageComplete ? Number(first.portfolio_value_usd) : null;
+  const latestValue = coverageComplete ? Number(latest.portfolio_value_usd) : null;
+  const periodChangeUsd = coverageComplete ? latestValue - baselineValue : null;
+  const periodChangePercent = coverageComplete && baselineValue > 0 ? periodChangeUsd / baselineValue * 100 : null;
+  let curveMessage;
+  if (points.length < 2) curveMessage = points.length
+    ? "KEXIUM has recorded the first portfolio snapshot. Keep Portfolio open or return later to collect another."
+    : "KEXIUM is waiting for portfolio snapshots. A snapshot is recorded when you load Portfolio.";
+  else if (!baselineNearWindow) curveMessage = "Historical snapshots are available, but there is not yet a snapshot close enough to the start of this period for a full-period comparison.";
+  else if (!allComplete) curveMessage = "The chart includes recorded values, but some snapshots have incomplete token pricing. A reliable period comparison is withheld.";
+  else curveMessage = "Verified portfolio value snapshots for the selected period.";
+  return {
+    ok:true, points, pointCount:points.length, coverageComplete,
+    periodChangeUsd, periodChangePercent,
     curveSource:"KEXIUM stored portfolio snapshots",
-    chartMetric:"estimated portfolio value change",
-    curveCoverage:{ snapshots:points.length,
-      valuationStatuses:[...new Set(usable.map(row => row.valuation_status || "partial"))],
-      firstSnapshotAt:usable[0].captured_at,
-      latestSnapshotAt:usable[usable.length-1].captured_at,
-      pricedTokensLatest:Number(usable[usable.length-1].priced_token_count || 0),
-      unpricedTokensLatest:Number(usable[usable.length-1].unpriced_token_count || 0) },
-    curveMessage:"Purple line: change in KEXIUM's stored portfolio valuation between snapshots. This is estimated portfolio movement, not Memecoin API trading P&L. Unpriced token positions may be excluded." };
+    coverage:{
+      snapshots:points.length, requiredSnapshots:2,
+      baselineAt:baselineNearWindow ? first.captured_at : null,
+      firstSnapshotAt:points[0]?.date || null,
+      latestSnapshotAt:points[points.length-1]?.date || null,
+      completeSnapshots:chartRows.filter(row => row.valuation_status === "complete").length,
+      partialSnapshots:chartRows.filter(row => row.valuation_status !== "complete").length
+    },
+    curveMessage
+  };
 }
 
 export default async function walletIntelligence(req, res) {
@@ -1553,6 +1582,20 @@ export default async function walletIntelligence(req, res) {
 
   const address = String(req.query?.address || "").trim();
   if (!BASE58.test(address)) return res.status(400).json({ error: "A valid Solana public address is required" });
+
+  if (req.query?.history === "1") {
+    res.setHeader("Cache-Control", "private, no-store");
+    const period = String(req.query?.period || "24H").toUpperCase();
+    if (!["24H","7D","30D"].includes(period))
+      return res.status(400).json({ ok:false, error:"Unsupported snapshot history period" });
+    try {
+      return res.status(200).json(await readWalletSnapshotCurve(address, period));
+    } catch (error) {
+      console.warn("KEXIUM portfolio snapshot history read failed:", errorText(error));
+      return res.status(200).json({ ok:true, points:[], pointCount:0, coverageComplete:false,
+        curveMessage:"Stored portfolio history is temporarily unavailable." });
+    }
+  }
 
 
   if (req.query?.pnl === "1") {
