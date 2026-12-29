@@ -76,7 +76,7 @@ function positionValue(p){const exit=p.estimatedExitValueUsd;const spot=p.spotVa
    const values=points.map(p=>Number(p.portfolioValue)).filter(Number.isFinite);
    const min=Math.min(...values),max=Math.max(...values),span=Math.max(max-min,Math.abs(max)*0.02,0.01);
    const left=54,right=620,top=18,bottom=166;
-   const xAt=i=>left+(points.length===1?0:i/(points.length-1))*(right-left);
+   const firstTime=new Date(points[0].date).getTime(),lastTime=new Date(points[points.length-1].date).getTime();const xAt=i=>left+(lastTime>firstTime?(new Date(points[i].date).getTime()-firstTime)/(lastTime-firstTime):i/(points.length-1))*(right-left);
    const yAt=v=>bottom-((Number(v)-(min-span*.12))/(span*1.24))*(bottom-top);
    const path=points.map((p,i)=>(i?'L':'M')+xAt(i).toFixed(1)+' '+yAt(p.portfolioValue).toFixed(1)).join(' ');
    const grid=[0,1,2,3].map(i=>{const y=top+i*(bottom-top)/3;const v=max+span*.12-i*(span*1.24)/3;return '<line class="gridline" x1="'+left+'" y1="'+y.toFixed(1)+'" x2="'+right+'" y2="'+y.toFixed(1)+'"/><text x="'+(left-8)+'" y="'+(y+3).toFixed(1)+'" text-anchor="end">'+money(v)+'</text>'}).join('');
