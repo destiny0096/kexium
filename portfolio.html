@@ -306,16 +306,15 @@ async function load24hPnl(addr){
   const data=await response.json();
   if(request!==pnlRequest||address!==addr)return;
   const value=Number(data?.summary?.totalUsd);
-  const trades=Number(data?.coverage?.trades||0);
-  if((data?.pnlStatus==='ready'||data?.pnlStatus==='partial')&&trades>0&&Number.isFinite(value)){
+  if(['ready','partial','no_trades'].includes(data?.pnlStatus)&&Number.isFinite(value)){
    $('dailyPnl').textContent=(value>0?'+':'')+money(value);
    $('dailyPnl').classList.toggle('up',value>0);
    $('dailyPnl').classList.toggle('down',value<0);
-   $('dailyNote').textContent=data.pnlStatus==='partial'?'Memecoin API · partial transaction coverage':'Memecoin API · 24H trading P&L';
+   $('dailyNote').textContent=data.pnlStatus==='no_trades'?'Memecoin API · no swaps detected in 24H':data.pnlStatus==='partial'?'Memecoin API · partial transaction coverage':'Memecoin API · 24H trading P&L';
   }else{
    $('dailyPnl').textContent='—';
    $('dailyPnl').classList.remove('up','down');
-   $('dailyNote').textContent=data?.pnlStatus==='no_trades'?'No trades detected in the last 24 hours':'24H P&L temporarily unavailable';
+   $('dailyNote').textContent='24H P&L temporarily unavailable';
   }
  }catch{
   if(request===pnlRequest&&address===addr){
