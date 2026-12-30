@@ -933,9 +933,23 @@ async function calculateTotalInvested(address) {
     let detailsFailed = 0;
     const decoded = await mapLimit(signatures.filter(row => row?.err == null), 2, async row => {
       try {
-        const tx = await rpc("getTransaction", [row.signature, {
-          commitment:"confirmed", encoding:"jsonParsed", maxSupportedTransactionVersion:1
-        }]);
+        let tx = null;
+        try {
+          tx = await rpc("getTransaction", [row.signature, {
+            commitment:"confirmed", encoding:"jsonParsed", maxSupportedTransactionVersion:1
+          }]);
+        } catch (primaryError) {
+          // Some RPC nodes retain a raw transaction payload when their parsed
+          // transaction decoder fails. Retry raw JSON before counting a gap.
+          try {
+            tx = await rpc("getTransaction", [row.signature, {
+              commitment:"confirmed", encoding:"json", maxSupportedTransactionVersion:1
+            }]);
+          } catch (fallbackError) {
+            console.warn("KEXIUM total-invested transaction fallback failed:",
+              errorText(primaryError), errorText(fallbackError));
+          }
+        }
         if (!tx?.meta || tx.meta.err) { detailsFailed++; return null; }
         const keys = (tx.transaction?.message?.accountKeys || []).map(key =>
           typeof key === "string" ? key : key?.pubkey);
