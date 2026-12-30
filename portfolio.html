@@ -308,9 +308,8 @@ async function load24hPnl(addr){
    $('dailyPnl').textContent=(value>0?'+':'')+money(value);
    $('dailyPnl').classList.toggle('up',value>0);
    $('dailyPnl').classList.toggle('down',value<0);
-   const pnlNote=data.pnlStatus==='no_trades'?'Memecoin API · no swaps detected in 24H':data.pnlStatus==='partial'?'Memecoin API · partial transaction coverage':'Memecoin API · 24H trading P&L';
-   $('dailyNote').textContent=pnlNote;
-   $('chartPeriodChange').textContent=(value>0?'+':'')+money(value)+' · '+pnlNote;
+   $('dailyNote').textContent='';
+   $('chartPeriodChange').textContent=(value>0?'+':'')+money(value);
    $('chartPeriodChange').classList.toggle('neutral',value===0);
    $('chartPeriodChange').style.color=value<0?'#f16c82':value>0?'#20c875':'';
   }else{
