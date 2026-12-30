@@ -183,46 +183,6 @@ body{height:auto!important;min-height:100%;overflow-x:hidden!important;overflow-
 .content{padding-bottom:calc(110px + env(safe-area-inset-bottom))!important}
 @media(max-width:700px){.topbar{position:sticky;top:0}.performance-panel{overflow:visible}.performance-chart{touch-action:pan-y}}
 </style>
-<style>
-/* Wallet DNA — isolated intelligence panel styles */
-.dna-feature{margin:14px 0 13px;padding:clamp(15px,2.3vw,22px);background:linear-gradient(135deg,rgba(36,19,57,.98),rgba(13,8,23,.99));border-color:#5a367b;box-shadow:0 18px 46px #0005,0 0 32px #8746c51a}
-.dna-feature-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:19px}
-.dna-feature-head h2{font-size:19px;letter-spacing:-.035em;margin:5px 0 4px;color:#fff}
-.dna-feature-head p{font-size:10px;color:#c2b2d7;margin:0}
-.dna-profile-row{display:flex;align-items:center;gap:13px;padding:15px;border:1px solid #54366f;border-radius:13px;background:linear-gradient(110deg,#26143b,#171025)}
-.dna-emblem{width:48px;height:48px;display:grid;place-items:center;flex:none;border-radius:13px;background:linear-gradient(145deg,#9259d0,#442064);box-shadow:0 0 25px #a76bea40;color:#fff;font-size:27px}
-.dna-profile-copy{min-width:0;flex:1;display:grid;gap:3px}
-.dna-kicker{font-size:8px;letter-spacing:.14em;color:#c7a6f1;font-weight:800}
-.dna-profile-copy strong{font-size:16px;letter-spacing:-.025em;color:#fff}
-.dna-profile-copy small{font-size:9px;color:#b9a8cd;overflow-wrap:anywhere}
-.dna-confidence{font-size:8px;font-weight:800;letter-spacing:.05em;border:1px solid #6b5481;color:#e0cbed;background:#30213f;border-radius:99px;padding:6px 9px;white-space:nowrap}
-.dna-confidence.active,.dna-confidence.buy{border-color:#477b68;background:#17372f;color:#9de9c8}
-.dna-confidence.sell{border-color:#86546b;background:#3b1e30;color:#ffb3c7}
-.dna-summary{font-size:10px;line-height:1.65;color:#d2c4e2;padding:13px 2px 15px}
-.dna-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
-.dna-metric{min-width:0;padding:13px;border:1px solid #3e2a55;border-radius:11px;background:linear-gradient(145deg,#1c112c,#120b1d);display:grid;gap:4px}
-.dna-metric span{font-size:8px;letter-spacing:.08em;text-transform:uppercase;color:#b5a2ca}
-.dna-metric strong{font-size:22px;letter-spacing:-.04em;color:#fff;font-variant-numeric:tabular-nums}
-.dna-metric small{font-size:8px;color:#a997bd}
-.dna-lower{display:grid;grid-template-columns:1.15fr .85fr;gap:12px;margin-top:12px}
-.dna-behaviour,.dna-evidence{border:1px solid #3e2a55;border-radius:12px;padding:15px;background:#110a1d}
-.dna-section-title{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10px;font-weight:800;color:#f4eaff;margin-bottom:14px}
-.dna-section-title span{font-size:8px;font-weight:500;color:#a997bd}
-.dna-trait{margin:12px 0}
-.dna-trait-top{display:flex;justify-content:space-between;gap:8px;font-size:9px;color:#d5c8e4;margin-bottom:6px}
-.dna-trait-top b{color:#fff;font-variant-numeric:tabular-nums}
-.dna-track{height:6px;background:#352343;border-radius:99px;overflow:hidden}
-.dna-track i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#7541bb,#c89aff);box-shadow:0 0 12px #a76be955}
-.dna-evidence-value{font-size:30px;font-weight:850;letter-spacing:-.05em;color:#d7b4ff;margin:5px 0 8px}
-.dna-evidence-value small{font-size:14px;color:#bca2d7;margin-left:2px}
-.dna-track.coverage{height:7px}
-.dna-evidence p{font-size:9px;line-height:1.6;color:#b8a9c9;margin:10px 0 0}
-.dna-empty{min-height:120px;border:1px dashed #5b4274;border-radius:12px;display:grid;align-content:center;justify-items:center;gap:7px;padding:22px;text-align:center;background:#140c20}
-.dna-empty strong{font-size:12px;color:#f1e5ff}
-.dna-empty span{max-width:440px;font-size:9px;line-height:1.6;color:#b7a5ca}
-@media(max-width:760px){.dna-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.dna-lower{grid-template-columns:1fr}.dna-feature-head{align-items:flex-start}.dna-profile-row{flex-wrap:wrap}.dna-confidence{margin-left:61px}}
-@media(max-width:380px){.dna-metric{padding:10px}.dna-metric strong{font-size:19px}.dna-profile-copy strong{font-size:14px}}
-</style>
 </head>
 <body>
 <div class="app">
@@ -257,14 +217,10 @@ body{height:auto!important;min-height:100%;overflow-x:hidden!important;overflow-
  
 </section>
 <section class="card panel" style="margin-bottom:13px"><div class="panel-head"><div><h2>Your Tracked Wallets</h2></div><span class="pill" id="walletCount">0 WALLETS</span></div><div class="wallet-toolbar"><div class="searchbox"><span>⌕</span><input id="walletSearch" placeholder="Search by name, address or label"></div><button class="btn secondary" id="refreshAll">↻ Refresh</button></div><div id="walletList" class="wallet-list"><div class="empty-chart" style="height:105px">No wallets tracked yet. Add a public Solana address to begin.</div></div></section>
-<section class="card panel dna-feature" id="dna">
- <div class="dna-feature-head"><div><div class="eyebrow">KEXIUM WALLET INTELLIGENCE</div><h2>Wallet DNA</h2><p>Evidence-based trader behaviour profile for the selected wallet.</p></div><span class="pill">BETA · READ-ONLY</span></div>
- <div id="dnaContent"><div class="dna-empty"><strong>Select a tracked wallet</strong><span>Wallet DNA will analyse its available on-chain activity here.</span></div></div>
-</section>
 <details class="card panel advanced-tools">
  <summary>Advanced wallet tools <span class="small-muted">Notes · groups · alerts · comparison · wallet profile</span></summary>
  <div class="advanced-grid">
-  
+  <div class="card panel" id="dna"><div class="panel-head"><div><h2>Wallet DNA</h2></div><span class="pill">BETA</span></div><div id="dnaContent"><div class="empty-chart" style="height:145px"></div></div></div>
   <div class="card panel" id="groups"><div class="panel-head"><div><h2>Watch Groups</h2></div><button class="btn secondary" id="addGroup">＋ Group</button></div><div id="groupList" class="group-chips"></div></div>
   <div class="card panel" id="alerts"><div class="panel-head"><div><h2>Notification Preferences</h2></div><span class="pill">CUSTOM RULES</span></div><button class="btn secondary" id="manageAlerts">⚙ Configure alerts</button><div class="small-muted" id="alertSummary" style="margin-top:10px">No notification rules configured.</div></div>
  </div>
@@ -287,7 +243,6 @@ const REMOTE_CLIENT_KEY="kexium.walletAlerts.client.v1";
 let remotePushReady=false,remotePushSubscription=null,remotePushClientId=null,remoteSyncTimer=null;
 const EVENTS=["Wallet buys a token","Wallet sells a token","Wallet sells entire position","Wallet buys a newly launched token","Large transaction detected","Wallet receives SOL","Wallet sends SOL","Wallet transfers tokens","Wallet becomes inactive"];
 let state=loadState(), selectedId=state.selectedId||null, currentData=null, activityFilter="all", activityExpanded=false;
-let dnaTransactions=[],dnaLoading=false,dnaError="",dnaWalletId=null,dnaRunId=0;
 let notificationAlertLabel="", notificationFocusSignature="";
 function loadState(){try{return JSON.parse(localStorage.getItem(KEY))||{wallets:[],groups:["Smart Money","Whales","Favourites"]}}catch{return{wallets:[],groups:["Smart Money","Whales","Favourites"]}}}
 function save(){localStorage.setItem(KEY,JSON.stringify(state));renderAll();queueRemoteWalletSync()}
@@ -418,163 +373,7 @@ function startWalletAlertEngine(){
 
 function renderNotes(){const w=active();document.getElementById("notesPanel").innerHTML=w?'<b>'+esc(w.name)+'</b><p>'+esc(w.notes||"No notes yet.")+'</p><div class="group-chips">'+(w.labels||[]).map(l=>'<span class="chip">'+esc(l)+'</span>').join("")+'</div>':'Select a wallet to add private notes and labels.'}
 function renderCompare(){document.getElementById("comparePanel").textContent=state.wallets.length>=2?"Ready to compare "+state.wallets.length+" tracked wallets using available activity and DNA metrics.":"Add another wallet to compare."}
-function renderDna(){
- const box=document.getElementById("dnaContent");
- if(!box)return;
- if(!currentData){
-  box.innerHTML='<div class="dna-empty"><strong>Select a tracked wallet</strong></div>';
-  return;
- }
- if(currentData.sourceStatus?.signatures?.ok===false){
-  box.innerHTML='<div class="dna-empty"><strong>Analysis unavailable</strong></div>';
-  return;
- }
- if(dnaLoading&&dnaWalletId===selectedId){
-  box.innerHTML='<div class="dna-empty"><strong>Analysing…</strong></div>';
-  return;
- }
- if(dnaError&&dnaWalletId===selectedId){
-  box.innerHTML='<div class="dna-empty"><strong>Analysis unavailable</strong></div>';
-  return;
- }
- const parsed=(Array.isArray(dnaTransactions)?dnaTransactions:[]).filter(tx=>tx&&!tx.failed);
- let buys=0,sells=0,swaps=0,transfers=0;
- for(const tx of parsed){
-  const deltas=Array.isArray(tx.tokenDeltas)?tx.tokenDeltas:[];
-  const incoming=deltas.filter(d=>Number(d.amountDelta)>0);
-  const outgoing=deltas.filter(d=>Number(d.amountDelta)<0);
-  const solDelta=Number(tx.solDelta||0);
-  const isBuy=incoming.length>0&&(outgoing.length>0||solDelta<-.0001);
-  const isSell=outgoing.length>0&&(incoming.length>0||solDelta>.0001);
-  if(isBuy){buys++;swaps++;}
-  else if(isSell){sells++;swaps++;}
-  else if(incoming.length||outgoing.length)transfers++;
- }
- let profile="Insufficient Data",tone="neutral";
- if(swaps>=8){profile="Active Trader";tone="active";}
- else if(buys>=3&&sells===0){profile="Accumulator";tone="buy";}
- else if(sells>=3&&buys===0){profile="Distributor";tone="sell";}
- else if(swaps>=3){profile="Regular Trader";tone="active";}
- else if((currentData.positions||[]).length){profile="Holder";tone="holder";}
- const metric=(label,value)=>'<div class="dna-metric"><span>'+label+'</span><strong>'+value.toLocaleString()+'</strong></div>';
- const analysisPercent=Array.isArray(currentData.signatures)&&currentData.signatures.length>100?30:50;
- box.innerHTML=
-  '<div class="dna-profile-row"><div class="dna-emblem"><span>◇</span></div><div class="dna-profile-copy"><span class="dna-kicker">WALLET DNA</span><strong>'+profile+'</strong><small>'+esc(currentData.address?short(currentData.address):"Selected wallet")+'</small></div><span class="dna-confidence '+tone+'">'+analysisPercent+'%</span></div>'+
-  '<div class="dna-metrics">'+metric("Buys",buys)+metric("Sells",sells)+metric("Transfers",transfers)+'</div>';
-}
-const DNA_RPC_ENDPOINTS=[
- "https://solana-rpc.publicnode.com",
- "https://solana.api.onfinality.io/public",
- "https://api.mainnet-beta.solana.com"
-];
-let dnaRpcNextRequestAt=0;
-async function waitForDnaRpcSlot(){
- const now=Date.now(),scheduled=Math.max(now,dnaRpcNextRequestAt);
- dnaRpcNextRequestAt=scheduled+350;
- if(scheduled>now)await new Promise(resolve=>setTimeout(resolve,scheduled-now));
-}
-async function fetchDnaRpcTransaction(address,signature,slot,blockTime,startIndex){
- let lastError=null;
- for(let offset=0;offset<DNA_RPC_ENDPOINTS.length;offset++){
-  const endpoint=DNA_RPC_ENDPOINTS[(startIndex+offset)%DNA_RPC_ENDPOINTS.length];
-  try{
-   await waitForDnaRpcSlot();
-   const response=await fetch(endpoint,{
-    method:"POST",headers:{"content-type":"application/json",accept:"application/json"},
-    body:JSON.stringify({jsonrpc:"2.0",id:1,method:"getTransaction",params:[signature,{commitment:"confirmed",encoding:"jsonParsed",maxSupportedTransactionVersion:1}]}),
-    signal:AbortSignal.timeout(9000),cache:"no-store"
-   });
-   if(!response.ok){lastError=new Error("RPC HTTP "+response.status);continue;}
-   const payload=await response.json();
-   if(payload?.error){lastError=new Error(payload.error.message||"RPC error");continue;}
-   const tx=payload?.result;
-   if(!tx?.meta){lastError=new Error("Transaction not indexed by this RPC");continue;}
-   const keys=tx.transaction?.message?.accountKeys||[];
-   const ownerIndex=keys.findIndex(key=>(typeof key==="string"?key:key?.pubkey)===address);
-   if(ownerIndex<0)return null;
-   const pre=new Map(),post=new Map();
-   for(const row of tx.meta.preTokenBalances||[])if(row.owner===address)pre.set(row.mint,(pre.get(row.mint)||0)+Number(row.uiTokenAmount?.uiAmountString||0));
-   for(const row of tx.meta.postTokenBalances||[])if(row.owner===address)post.set(row.mint,(post.get(row.mint)||0)+Number(row.uiTokenAmount?.uiAmountString||0));
-   const tokenDeltas=[...new Set([...pre.keys(),...post.keys()])].map(mint=>({mint,preAmount:pre.get(mint)||0,postAmount:post.get(mint)||0,amountDelta:(post.get(mint)||0)-(pre.get(mint)||0)})).filter(x=>Number.isFinite(x.amountDelta)&&Math.abs(x.amountDelta)>0);
-   const preLamports=Number(tx.meta.preBalances?.[ownerIndex]||0),postLamports=Number(tx.meta.postBalances?.[ownerIndex]||0);
-   const solDelta=(postLamports-preLamports+Number(tx.meta.fee||0))/1e9;
-   const incoming=tokenDeltas.some(d=>d.amountDelta>0),outgoing=tokenDeltas.some(d=>d.amountDelta<0);
-   const type=tx.meta.err?"failed":((incoming&&(outgoing||solDelta<-.0001))||(outgoing&&(incoming||solDelta>.0001)))?"swap":incoming?"received":outgoing?"sent":solDelta>0?"sol-received":solDelta<0?"sol-sent":"program";
-   return {signature,slot:slot??tx.slot??null,blockTime:tx.blockTime??blockTime??null,failed:!!tx.meta.err,type,solDelta,feeSol:Number(tx.meta.fee||0)/1e9,tokenDeltas};
-  }catch(error){lastError=error;}
- }
- throw lastError||new Error("Public Solana RPC providers did not return this transaction.");
-}
-function decodeDnaRpcResult(address,signature,slot,blockTime,tx){
- if(!tx?.meta)return null;
- const keys=tx.transaction?.message?.accountKeys||[];
- const ownerIndex=keys.findIndex(key=>(typeof key==="string"?key:key?.pubkey)===address);
- if(ownerIndex<0)return null;
- const pre=new Map(),post=new Map();
- for(const row of tx.meta.preTokenBalances||[])if(row.owner===address)pre.set(row.mint,(pre.get(row.mint)||0)+Number(row.uiTokenAmount?.uiAmountString||0));
- for(const row of tx.meta.postTokenBalances||[])if(row.owner===address)post.set(row.mint,(post.get(row.mint)||0)+Number(row.uiTokenAmount?.uiAmountString||0));
- const tokenDeltas=[...new Set([...pre.keys(),...post.keys()])].map(mint=>({mint,preAmount:pre.get(mint)||0,postAmount:post.get(mint)||0,amountDelta:(post.get(mint)||0)-(pre.get(mint)||0)})).filter(x=>Number.isFinite(x.amountDelta)&&Math.abs(x.amountDelta)>0);
- const preLamports=Number(tx.meta.preBalances?.[ownerIndex]||0),postLamports=Number(tx.meta.postBalances?.[ownerIndex]||0);
- const solDelta=(postLamports-preLamports+Number(tx.meta.fee||0))/1e9;
- const incoming=tokenDeltas.some(d=>d.amountDelta>0),outgoing=tokenDeltas.some(d=>d.amountDelta<0);
- const type=tx.meta.err?"failed":((incoming&&(outgoing||solDelta<-.0001))||(outgoing&&(incoming||solDelta>.0001)))?"swap":incoming?"received":outgoing?"sent":solDelta>0?"sol-received":solDelta<0?"sol-sent":"program";
- return {signature,slot:slot??tx.slot??null,blockTime:tx.blockTime??blockTime??null,failed:!!tx.meta.err,type,solDelta,feeSol:Number(tx.meta.fee||0)/1e9,tokenDeltas};
-}
-async function fetchDnaRpcBatch(address,items,startIndex){
- const requests=items.map((item,index)=>({jsonrpc:"2.0",id:index+1,method:"getTransaction",params:[item.signature,{commitment:"confirmed",encoding:"jsonParsed",maxSupportedTransactionVersion:1}]}));
- let lastError=null;
- for(let offset=0;offset<DNA_RPC_ENDPOINTS.length;offset++){
-  try{
-   await waitForDnaRpcSlot();
-   const response=await fetch(DNA_RPC_ENDPOINTS[(startIndex+offset)%DNA_RPC_ENDPOINTS.length],{
-    method:"POST",headers:{"content-type":"application/json",accept:"application/json"},
-    body:JSON.stringify(requests),signal:AbortSignal.timeout(18000),cache:"no-store"
-   });
-   if(!response.ok){lastError=new Error("RPC HTTP "+response.status);continue;}
-   const payload=await response.json();
-   if(!Array.isArray(payload)){lastError=new Error("RPC batch unsupported");continue;}
-   const byId=new Map(payload.map(row=>[Number(row.id),row]));
-   const decoded=items.map((item,index)=>{
-    const row=byId.get(index+1);
-    if(!row||row.error||!row.result?.meta)return null;
-    return decodeDnaRpcResult(address,item.signature,item.slot,item.blockTime,row.result);
-   });
-   return decoded;
-  }catch(error){lastError=error;}
- }
- throw lastError||new Error("Public Solana RPC providers did not return this transaction batch.");
-}
-async function analyseWalletDna(id,address,initialSignatures,runId){
- dnaWalletId=id;dnaLoading=true;dnaError="";dnaTransactions=[];renderDna();
- try{
-  if(selectedId!==id||runId!==dnaRunId)return;
-  // Keep the agreed 50% / 30% sample. Batch lookups to avoid one HTTP
-  // request per signature on high-activity wallets.
-  const available=Array.isArray(initialSignatures)?initialSignatures:[];
-  const analysisPercent=available.length>100?30:50;
-  const target=available.slice(0,Math.ceil(available.length*analysisPercent/100));
-  const decoded=[];
-  const batchSize=12;
-  for(let offset=0;offset<target.length;offset+=batchSize){
-   if(selectedId!==id||runId!==dnaRunId)return;
-   const batch=target.slice(offset,offset+batchSize);
-   try{
-    const results=await fetchDnaRpcBatch(address,batch,Math.floor(offset/batchSize)%DNA_RPC_ENDPOINTS.length);
-    decoded.push(...results.filter(Boolean));
-   }catch(error){
-    // Preserve useful partial analysis if one batch is unavailable.
-   }
-  }
-  if(selectedId!==id||runId!==dnaRunId)return;
-  dnaTransactions=decoded;
-  dnaLoading=false;
-  if(!dnaTransactions.length)dnaError="Analysis unavailable";
-  renderDna();
- }catch(error){
-  if(selectedId!==id||runId!==dnaRunId)return;
-  dnaLoading=false;dnaError="Analysis unavailable";renderDna();
- }
-}
+function renderDna(){const box=document.getElementById("dnaContent");if(!currentData){box.innerHTML='<div class="empty-chart" style="height:145px"></div>';return}const n=currentData.signatures.length;if(currentData.sourceStatus?.signatures?.ok===false){box.innerHTML='<div class="empty-chart" style="height:145px"><strong>Transaction history unavailable</strong>'+esc(currentData.sourceStatus.signatures.error||"Solana RPC did not return signatures.")+'</div>';return}const success=currentData.signatures.filter(s=>s.err==null).length;const score=n?Math.round(success/n*100):0;const trait1=Math.min(100,Math.round(n/25*100));const trait2=n?Math.round(success/n*100):0;const type=n>=18?"Active Operator":n>=7?"Regular Trader":"Low-Frequency Wallet";box.innerHTML='<div class="dna-score"><div class="dna-ring"><strong>'+score+'</strong></div><div class="dna-copy"><strong>'+type+'</strong><small>Success rate from latest '+n.toLocaleString()+' loaded signatures · sample only</small></div></div><div class="traits"><div class="trait"><span>Activity level</span><div class="bar"><i style="width:'+trait1+'%"></i></div><b>'+trait1+'%</b></div><div class="trait"><span>Sample success</span><div class="bar"><i style="width:'+trait2+'%"></i></div><b>'+trait2+'%</b></div></div>'}
 let transactionDetailLoading=new Set(),transactionDetailErrors=new Map();
 function renderActivity(){
  const rows=document.getElementById("activityRows"),toggle=document.getElementById("activityViewToggle");
@@ -789,7 +588,7 @@ async function fetchWalletSummaryWithRetry(url,id){
 async function loadWallet(id){
  if(snapshotRefreshTimer){clearInterval(snapshotRefreshTimer);snapshotRefreshTimer=null;}
  const w=state.wallets.find(x=>x.id===id);if(!w)return;
- selectedId=id;currentData=null;pnlData=null;pnlLoading=false;pnlError="";pnlRequestId++;dnaRunId++;dnaWalletId=id;dnaLoading=true;dnaError="";dnaTransactions=[];renderAll();
+ selectedId=id;currentData=null;pnlData=null;pnlLoading=false;pnlError="";pnlRequestId++;renderAll();
  document.getElementById("performanceChart").innerHTML='<div class="empty-chart">Loading wallet activity…</div>';
  try{
   const url="/api/wallet-intelligence?address="+encodeURIComponent(w.address);
@@ -823,7 +622,6 @@ async function loadWallet(id){
    if(selectedId!==id)return;
    currentData={...full,sol:full.sol??summary.sol,signatures:(full.signatures&&full.signatures.length)?full.signatures:summary.signatures,tokens:full.positions||[]};
    historyComplete=full.history?.complete===true;updateHistoryPager();renderAll();renderChart();loadPnl(performancePeriod);
-   void analyseWalletDna(id,w.address,currentData.signatures,dnaRunId);
    // Keep collecting while this wallet is open. The server enforces a 15-minute
    // per-wallet write throttle, so repeated refreshes cannot flood the database.
    if(snapshotRefreshTimer)clearInterval(snapshotRefreshTimer);
