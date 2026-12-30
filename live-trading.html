@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090611"><title>Live Trading | KEXIUM</title>
+<style>
+:root{color-scheme:dark;--bg:#080610;--panel:#110d1d;--panel2:#171126;--line:#302343;--muted:#a99bbd;--text:#f8f4ff;--purple:#a879f5;--purple2:#7138c8;--green:#55d6a2}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 15% -10%,#46236e 0,transparent 35%),radial-gradient(ellipse at 100% 10%,#281546 0,transparent 30%),var(--bg);color:var(--text);font:13px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+button,input{font:inherit}button,a{cursor:pointer}a{color:inherit;text-decoration:none}.shell{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:100vh}.side{padding:23px 15px;border-right:1px solid var(--line);background:#0b0814dd;display:flex;flex-direction:column;gap:27px}.brand{font-size:21px;font-weight:900;letter-spacing:.1em;padding:0 10px}.brand span{color:#c39aff}.brand small{display:block;color:#9583ae;font-size:9px;letter-spacing:.24em}.navlabel{color:#796a8d;font-size:9px;font-weight:800;letter-spacing:.16em;padding:0 10px;margin-bottom:8px}.nav a{display:flex;align-items:center;gap:11px;padding:10px 11px;margin:3px 0;border-radius:9px;color:#b7abc8;font-size:12px}.nav a.active{background:linear-gradient(100deg,#42245f,#21152f);border:1px solid #67458b;color:#fff}.nav i{width:18px;font-style:normal;text-align:center;color:#c69cff}.side-note{margin-top:auto;border:1px solid #3d2b53;background:#171026;border-radius:12px;padding:12px;color:#a99bbd;font-size:10px}.side-note strong{display:block;color:#e7d8ff;font-size:11px;margin-bottom:4px}.main{min-width:0}.top{height:67px;display:flex;align-items:center;justify-content:space-between;padding:0 clamp(15px,3vw,34px);border-bottom:1px solid var(--line);background:#0b0814d9;position:sticky;top:0;z-index:4;backdrop-filter:blur(14px)}.crumb{color:#a99bbd;font-size:11px}.crumb b{color:white}.topright{display:flex;align-items:center;gap:10px}.status{border:1px solid #315943;background:#10271f;color:#83e6b8;border-radius:99px;padding:6px 10px;font-size:9px;font-weight:800}.connect{border:1px solid #7450a1;background:linear-gradient(110deg,#a06bea,#6835b9);color:#fff;border-radius:9px;padding:9px 13px;font-size:10px;font-weight:800}.content{max-width:1500px;margin:auto;padding:27px clamp(14px,3vw,34px) 55px}.hero{display:flex;justify-content:space-between;gap:20px;align-items:flex-end;margin-bottom:21px}.eyebrow{color:#c29aff;font-size:9px;font-weight:900;letter-spacing:.2em}.hero h1{font-size:clamp(25px,3vw,34px);letter-spacing:-.04em;margin:6px 0}.hero p{margin:0;color:var(--muted);font-size:11px}.actions{display:flex;gap:8px;flex-wrap:wrap}.btn{border:1px solid #714b9b;background:linear-gradient(110deg,#9358dc,#5e31a7);color:white;border-radius:9px;padding:10px 13px;font-size:10px;font-weight:800}.btn.alt{background:#171126;border-color:#443354;color:#e2d6f2}.tabs{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:15px}.tab{border:1px solid #3d2d52;background:#130e20;color:#b7a9ca;border-radius:99px;padding:7px 12px;font-size:10px}.tab.active{background:#4a2a70;border-color:#9869cc;color:white}.layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(270px,.8fr);gap:14px}.panel{border:1px solid var(--line);border-radius:13px;background:linear-gradient(145deg,#181127,#0f0b19);padding:15px;min-width:0;box-shadow:0 12px 32px #0003}.panelhead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}.panelhead h2{font-size:12px;margin:0}.muted{color:var(--muted);font-size:10px}.player{aspect-ratio:16/9;background:radial-gradient(ellipse at 50% 40%,#302044,#090711 68%);border:1px solid #39274d;border-radius:10px;overflow:hidden;display:grid;place-items:center;position:relative}.player iframe{width:100%;height:100%;border:0}.placeholder{text-align:center;padding:25px;max-width:420px}.playicon{width:54px;height:54px;margin:0 auto 13px;border-radius:16px;background:#2a1a40;border:1px solid #7953a4;display:grid;place-items:center;color:#d6b8ff;font-size:22px}.placeholder h3{margin:0 0 5px;font-size:15px}.placeholder p{margin:0;color:#a99bbd;font-size:10px}.watchbar{display:flex;gap:8px;margin-top:12px}.watchbar input{flex:1;min-width:0;border:1px solid #49345f;background:#0b0813;color:#fff;border-radius:9px;padding:11px;font-size:11px;outline:none}.watchbar input:focus{border-color:#a879f5}.below{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:13px}.metric{border:1px solid #332442;background:#100c19;border-radius:10px;padding:12px}.metric small{display:block;color:#9e91b2;font-size:9px}.metric strong{display:block;margin-top:4px;font-size:12px}.sidecol{display:grid;gap:13px;align-content:start}.list{display:grid;gap:8px}.item{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #30243f;background:#100c19;border-radius:10px}.avatar{width:34px;height:34px;border-radius:10px;background:linear-gradient(145deg,#7248a1,#2b1b40);display:grid;place-items:center;font-weight:900;color:#f0e4ff;flex:none}.who{flex:1;min-width:0}.who strong{display:block;font-size:10px}.who small{display:block;color:#9588a8;font-size:9px}.tiny{border:1px solid #4d3865;background:#20152e;color:#ddc7fa;border-radius:7px;padding:6px 8px;font-size:9px}.featuregrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}.feature{border:1px solid #302341;background:#110d1c;border-radius:11px;padding:13px}.feature b{display:block;font-size:10px;margin:5px 0}.feature span{font-size:9px;color:#a99bbd}.feature i{font-style:normal;color:#c49bff;font-size:17px}.chatbox{height:260px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;border:1px dashed #443354;border-radius:10px;padding:15px}.chatbox p{font-size:10px;color:#a99bbd;max-width:230px}.chatbox strong{font-size:11px}.footer-note{font-size:9px;color:#887b9c;margin-top:14px}.hide{display:none!important}
+@media(max-width:980px){.shell{grid-template-columns:185px 1fr}.layout{grid-template-columns:1fr}.sidecol{grid-template-columns:1fr 1fr}.sidecol .panel:first-child{grid-row:span 2}}
+@media(max-width:680px){.shell{display:block}.side{display:none}.top{height:56px;padding:0 12px}.content{padding:19px 11px 35px}.hero{display:block}.actions{margin-top:13px}.layout{display:block}.sidecol{display:grid;grid-template-columns:1fr;margin-top:12px}.sidecol .panel:first-child{grid-row:auto}.featuregrid{grid-template-columns:1fr 1fr}.below{gap:8px}.panel{padding:12px}.watchbar{flex-direction:column}.watchbar .btn{width:100%}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside class="side">
+  <div class="brand">KEXIUM<span>.</span><small>CREATE. TRADE. DISCOVER.</small></div>
+  <div><div class="navlabel">PLATFORM</div><nav class="nav">
+    <a href="/"><i>⌂</i>Home</a><a href="/trade.html"><i>↗</i>Trade</a><a class="active" href="/live-trading.html"><i>◉</i>Live Trading</a><a href="/portfolio.html"><i>▦</i>Portfolio</a><a href="/wallet-tracker.html"><i>◎</i>Wallet Tracker</a>
+  </nav></div>
+  <div class="side-note"><strong>Twitch integration</strong>Watch public Twitch streams inside KEXIUM. No wallet connection is needed to watch.</div>
+</aside>
+<main class="main">
+<header class="top"><div class="crumb">KEXIUM <span> / </span> <b>Live Trading</b></div><div class="topright"><span class="status">TWITCH PLAYER</span><button class="connect" id="browseTop">Browse Twitch</button></div></header>
+<div class="content">
+<section class="hero"><div><div class="eyebrow">WATCH. LEARN. TRADE.</div><h1>Live Trading</h1><p>Watch traders live on Twitch without leaving KEXIUM.</p></div><div class="actions"><button class="btn alt" id="howBtn">How it works</button><button class="btn" id="browseBtn">Explore Twitch streams ↗</button></div></section>
+<div class="tabs"><button class="tab active" data-tab="featured">Featured</button><button class="tab" data-tab="following">Following</button><button class="tab" data-tab="discover">Discover</button></div>
+<div class="layout">
+<section>
+<div class="panel">
+  <div class="panelhead"><div><h2 id="playerTitle">Watch a Twitch trader</h2><div class="muted" id="playerSub">Enter a Twitch channel name to start watching</div></div><span class="status">LIVE VIDEO</span></div>
+  <div class="player" id="player"><div class="placeholder"><div class="playicon">▶</div><h3>Your next trading stream starts here</h3><p>Paste a Twitch username below. The stream will play right here inside KEXIUM.</p></div></div>
+  <form class="watchbar" id="watchForm"><input id="channelInput" placeholder="Enter Twitch channel username" autocomplete="off" maxlength="25" pattern="[A-Za-z0-9_]{1,25}" aria-label="Twitch channel username" required><button class="btn" type="submit">Watch stream</button></form>
+  <div class="below"><div class="metric"><small>STREAM SOURCE</small><strong>Twitch</strong></div><div class="metric"><small>WATCH MODE</small><strong>Embedded in KEXIUM</strong></div></div>
+  <div class="footer-note">Streams are provided by Twitch. Availability, stream status and chat are controlled by the streamer and Twitch.</div>
+</div>
+<div class="featuregrid">
+  <div class="feature"><i>◉</i><b>Watch live</b><span>Play Twitch streams inside KEXIUM.</span></div>
+  <div class="feature"><i>♡</i><b>Follow channels</b><span>Save channels to your personal list.</span></div>
+  <div class="feature"><i>↗</i><b>Open on Twitch</b><span>Visit the original stream anytime.</span></div>
+</div>
+</section>
+<aside class="sidecol">
+<div class="panel"><div class="panelhead"><h2>Followed channels</h2><span class="muted" id="followCount">0 saved</span></div><div class="list" id="followList"><div class="chatbox"><strong>No followed channels yet</strong><p>Watch a channel and tap Follow to save it here.</p></div></div></div>
+<div class="panel"><div class="panelhead"><h2>Live chat</h2><span class="muted">Twitch chat</span></div><div class="chatbox" id="chatBox"><strong>Chat appears when you open a stream</strong><p>Load a Twitch channel to view its chat here, when the channel allows embedded chat.</p></div></div>
+</aside>
+</div>
+<div class="footer-note" id="howText">KEXIUM is a viewing and discovery layer. This first version does not place trades, copy trades, or claim verified trader performance.</div>
+</div>
+</main>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const KEY="kexium.twitch.following.v1";
+let currentChannel="";
+let following=(()=>{try{const x=JSON.parse(localStorage.getItem(KEY)||"[]");return Array.isArray(x)?x.filter(v=>/^[A-Za-z0-9_]{1,25}$/.test(v)):[]}catch{return[]}})();
+function save(){localStorage.setItem(KEY,JSON.stringify(following));renderFollowing()}
+function renderFollowing(){
+ $("followCount").textContent=following.length+" saved";
+ if(!following.length){$("followList").innerHTML='<div class="chatbox"><strong>No followed channels yet</strong><p>Watch a channel and tap Follow to save it here.</p></div>';return}
+ $("followList").innerHTML=following.map(name=>'<div class="item"><div class="avatar">'+name.slice(0,1).toUpperCase()+'</div><div class="who"><strong>'+name.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+'</strong><small>Twitch channel</small></div><button class="tiny" data-watch="'+name+'">Watch</button><button class="tiny" data-remove="'+name+'">×</button></div>').join("");
+}
+function watch(channel){
+ channel=String(channel||"").trim();
+ if(!/^[A-Za-z0-9_]{1,25}$/.test(channel)){alert("Enter a valid Twitch username.");return}
+ currentChannel=channel;
+ const parent=location.hostname;
+ const safe=encodeURIComponent(channel);
+ $("playerTitle").textContent=channel;
+ $("playerSub").textContent="Twitch channel · Embedded player";
+ $("player").innerHTML='<iframe title="Twitch stream: '+channel+'" allowfullscreen="true" scrolling="no" allow="autoplay; fullscreen" src="https://player.twitch.tv/?channel='+safe+'&parent='+encodeURIComponent(parent)+'&autoplay=false&muted=true"></iframe>';
+ $("chatBox").className="";
+ $("chatBox").style.height="390px";
+ $("chatBox").style.padding="0";
+ $("chatBox").innerHTML='<iframe title="Twitch chat: '+channel+'" src="https://www.twitch.tv/embed/'+safe+'/chat?parent='+encodeURIComponent(parent)+'&darkpopout" style="width:100%;height:100%;border:0" loading="lazy"></iframe>';
+ $("channelInput").value=channel;
+ let followBtn=document.getElementById("followCurrent");
+ if(!followBtn){followBtn=document.createElement("button");followBtn.id="followCurrent";followBtn.className="btn alt";followBtn.style.marginTop="10px";$("watchForm").after(followBtn)}
+ followBtn.textContent=following.includes(channel)?"Following ✓":"＋ Follow channel";
+ followBtn.onclick=()=>{if(following.includes(channel)){following=following.filter(x=>x!==channel)}else{following.unshift(channel)}save();followBtn.textContent=following.includes(channel)?"Following ✓":"＋ Follow channel"};
+ $("player").scrollIntoView({behavior:"smooth",block:"nearest"});
+}
+$("watchForm").addEventListener("submit",e=>{e.preventDefault();watch($("channelInput").value)});
+$("followList").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.watch)watch(b.dataset.watch);if(b.dataset.remove){following=following.filter(x=>x!==b.dataset.remove);save()}});
+$("browseBtn").onclick=$("browseTop").onclick=()=>window.open("https://www.twitch.tv/directory/category/just-chatting","_blank","noopener");
+$("howBtn").onclick=()=>{$("howText").textContent="Enter a Twitch username, watch the embedded player, use Twitch chat where available, and follow channels to save them on this device. Twitch account linking and automatic live discovery require a Twitch developer application and will be added in a later integration step."};
+document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===b));if(b.dataset.tab==="following"){$("followList").scrollIntoView({behavior:"smooth",block:"center"})}else if(b.dataset.tab==="discover"){window.open("https://www.twitch.tv/directory","_blank","noopener")}else{$("player").scrollIntoView({behavior:"smooth",block:"center"})}}));
+renderFollowing();
+</script>
+</body></html>
