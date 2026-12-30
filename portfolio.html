@@ -146,7 +146,7 @@
 <div class="card stat total-card"><div class="stat-label">Total Portfolio Value <span class="stat-icon">◉</span></div><div class="stat-value" id="totalValue">—</div><div class="stat-note" id="totalNote">Connect your wallet to load live balances</div><div class="value-foot"><span class="value-status" id="valueStatus">Awaiting wallet</span><small id="valueUpdated">No balance snapshot yet</small></div></div>
 <div class="card stat"><div class="stat-label">Unrealized P&L <span class="stat-icon">↗</span></div><div class="stat-value" id="unrealized">—</div><div class="stat-note" id="unrealizedNote">Unavailable · needs verified cost basis</div></div>
 <div class="card stat"><div class="stat-label">24H Value Change <span class="stat-icon">◷</span></div><div class="stat-value" id="dailyPnl">—</div><div class="stat-note" id="dailyNote">Waiting for a complete 24H snapshot window</div></div>
-<div class="card stat"><div class="stat-label">Total Invested <span class="stat-icon">◎</span></div><div class="stat-value" id="invested">—</div></div>
+<div class="card stat"><div class="stat-label">Total Invested <span class="stat-icon">◎</span></div><div class="stat-value" id="invested">—</div><div class="stat-note" id="investedNote">Checking verified purchase history</div></div>
 <div class="card stat"><div class="stat-label">Token Holdings <span class="stat-icon">◈</span></div><div class="stat-value" id="holdingCount">—</div><div class="stat-note" id="holdingNote">SPL and Token-2022 assets</div></div>
 </section>
 <section class="grid-main">
@@ -328,13 +328,31 @@ async function load24hPnl(addr){
 let investmentRequest=0;
 async function loadTotalInvested(addr){
  const request=++investmentRequest;
+ $('investedNote').textContent='Checking verified purchase history';
  try{
   const response=await fetch('/api/wallet-intelligence?investment=1&address='+encodeURIComponent(addr),{headers:{accept:'application/json'},cache:'no-store'});
   const data=await response.json();
   if(request!==investmentRequest||address!==addr)return;
-  $('invested').textContent=data?.complete&&Number.isFinite(Number(data.totalInvestedUsd))
-   ? '$'+Number(data.totalInvestedUsd).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}) : '—';
- }catch{if(request===investmentRequest&&address===addr)$('invested').textContent='—';}
+  const complete=data?.complete&&Number.isFinite(Number(data.totalInvestedUsd));
+  $('invested').textContent=complete
+   ? '
+async function loadWallet(addr){if(busy)return;setBusy(true);try{const response=await fetch('/api/wallet-intelligence?portfolio=1&address='+encodeURIComponent(addr),{headers:{accept:'application/json'},cache:'no-store'});const data=await response.json();if(!response.ok||!data?.ok)throw new Error(data?.error||'Wallet data is temporarily unavailable.');address=addr;render(data);void loadHistory();void load24hPnl(addr);void loadTotalInvested(addr);try{localStorage.setItem('kexiumPortfolioWallet',addr)}catch{}toast('Portfolio updated from Solana Mainnet.')}catch(e){toast(e.message||'Could not load portfolio.');}finally{setBusy(false)}}
+async function connect(){if(busy)return;const solana=window.solana||window.phantom?.solana;if(!solana?.connect){toast('Install or open Phantom to connect a Solana wallet.');return}provider=solana;try{const result=await provider.connect();const addr=result?.publicKey?.toString?.()||provider.publicKey?.toString?.();if(!addr)throw new Error('Wallet did not return a public address.');address=addr;await loadWallet(addr)}catch(e){toast(e?.message||'Wallet connection was cancelled.')}}
+$('connectBtn').addEventListener('click',connect);$('connectInline').addEventListener('click',connect);$('refreshBtn').addEventListener('click',()=>address?loadWallet(address):connect());
+$('menuBtn').addEventListener('click',()=>$('sidebar').classList.toggle('open'));$('performanceChart').closest('.panel').querySelectorAll('[data-history-period]').forEach(button=>button.addEventListener('click',()=>{historyPeriod=button.dataset.historyPeriod;$('performanceChart').closest('.panel').querySelectorAll('[data-history-period]').forEach(item=>item.classList.toggle('active',item===button));void loadHistory(historyPeriod)}));window.setInterval(()=>{if(address&&document.visibilityState==='visible')void loadWallet(address)},15*60*1000);$('toggleHidden').addEventListener('click',()=>{showHidden=!showHidden;if(portfolio)render(portfolio)});$('holdingsRows').addEventListener('click',event=>{const button=event.target.closest('button[data-token-action]');if(!button)return;const mint=button.dataset.mint;if(!mint)return;if(button.dataset.tokenAction==='hide'){hiddenMints.add(mint);toast('Token hidden from this Portfolio view. On-chain balance is unchanged.')}else{hiddenMints.delete(mint);toast('Token restored to Portfolio.')}saveHidden();if(portfolio)render(portfolio)});
+if(window.solana?.isConnected&&window.solana.publicKey){address=window.solana.publicKey.toString();loadWallet(address)}else{try{const saved=localStorage.getItem('kexiumPortfolioWallet');if(saved&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(saved)){$('walletLabel').textContent=short(saved)+' · reconnect';}}catch{}}
+})();
+</script>
+</body></html>+Number(data.totalInvestedUsd).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}) : '—';
+  $('investedNote').textContent=complete
+   ? 'Verified remaining cost of current token holdings'
+   : (data?.reason||'Purchase history is incomplete; no estimate shown');
+ }catch{
+  if(request===investmentRequest&&address===addr){
+   $('invested').textContent='—';
+   $('investedNote').textContent='Purchase history could not be verified';
+  }
+ }
 }
 async function loadWallet(addr){if(busy)return;setBusy(true);try{const response=await fetch('/api/wallet-intelligence?portfolio=1&address='+encodeURIComponent(addr),{headers:{accept:'application/json'},cache:'no-store'});const data=await response.json();if(!response.ok||!data?.ok)throw new Error(data?.error||'Wallet data is temporarily unavailable.');address=addr;render(data);void loadHistory();void load24hPnl(addr);void loadTotalInvested(addr);try{localStorage.setItem('kexiumPortfolioWallet',addr)}catch{}toast('Portfolio updated from Solana Mainnet.')}catch(e){toast(e.message||'Could not load portfolio.');}finally{setBusy(false)}}
 async function connect(){if(busy)return;const solana=window.solana||window.phantom?.solana;if(!solana?.connect){toast('Install or open Phantom to connect a Solana wallet.');return}provider=solana;try{const result=await provider.connect();const addr=result?.publicKey?.toString?.()||provider.publicKey?.toString?.();if(!addr)throw new Error('Wallet did not return a public address.');address=addr;await loadWallet(addr)}catch(e){toast(e?.message||'Wallet connection was cancelled.')}}
