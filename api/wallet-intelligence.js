@@ -1858,30 +1858,6 @@ export default async function walletIntelligence(req, res) {
 
   if (req.query?.transaction === "1") {
     res.setHeader("Cache-Control", "no-store");
-    // Wallet DNA's isolated test service has no private RPC credentials.
-    // Reuse the already-configured Wallet Tracker TEST API as a read-only
-    // transaction-detail provider; this does not change that service or production.
-    const upstreamBase = String(process.env.WALLET_DNA_UPSTREAM_URL || "").trim();
-    if (upstreamBase) {
-      try {
-        const upstreamUrl = new URL("/api/wallet-intelligence", upstreamBase);
-        upstreamUrl.searchParams.set("address", address);
-        upstreamUrl.searchParams.set("transaction", "1");
-        upstreamUrl.searchParams.set("signature", String(req.query?.signature || "").trim());
-        const upstreamResponse = await fetch(upstreamUrl, {
-          headers: { accept: "application/json" },
-          cache: "no-store",
-          signal: AbortSignal.timeout(60000)
-        });
-        const upstreamPayload = await upstreamResponse.json().catch(() => ({}));
-        if (upstreamResponse.ok && upstreamPayload?.ok && upstreamPayload.transaction) {
-          return res.status(200).json(upstreamPayload);
-        }
-        console.warn("KEXIUM Wallet DNA upstream transaction detail returned:", upstreamResponse.status);
-      } catch (upstreamError) {
-        console.warn("KEXIUM Wallet DNA upstream transaction detail failed:", errorText(upstreamError));
-      }
-    }
     const signature = String(req.query?.signature || "").trim();
     if (!SIGNATURE_BASE58.test(signature)) {
       return res.status(400).json({ ok: false, error: "A valid Solana transaction signature is required." });
