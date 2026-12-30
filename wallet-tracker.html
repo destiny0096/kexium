@@ -457,18 +457,20 @@ function renderDna(){
  else if(swaps>=3){profile="Regular Trader";tone="active";}
  else if((currentData.positions||[]).length){profile="Holder";tone="holder";}
  const metric=(label,value)=>'<div class="dna-metric"><span>'+label+'</span><strong>'+value.toLocaleString()+'</strong></div>';
+ const analysisPercent=Array.isArray(currentData.signatures)&&currentData.signatures.length>100?30:50;
  box.innerHTML=
-  '<div class="dna-profile-row"><div class="dna-emblem"><span>◇</span></div><div class="dna-profile-copy"><span class="dna-kicker">WALLET DNA</span><strong>'+profile+'</strong><small>'+esc(currentData.address?short(currentData.address):"Selected wallet")+'</small></div><span class="dna-confidence '+tone+'">50%</span></div>'+
-  '<div class="dna-metrics">'+metric("Transactions analysed",parsed.length)+metric("Buys",buys)+metric("Sells",sells)+metric("Transfers",transfers)+'</div>';
+  '<div class="dna-profile-row"><div class="dna-emblem"><span>◇</span></div><div class="dna-profile-copy"><span class="dna-kicker">WALLET DNA</span><strong>'+profile+'</strong><small>'+esc(currentData.address?short(currentData.address):"Selected wallet")+'</small></div><span class="dna-confidence '+tone+'">'+analysisPercent+'%</span></div>'+
+  '<div class="dna-metrics">'+metric("Buys",buys)+metric("Sells",sells)+metric("Transfers",transfers)+'</div>';
 }
 async function analyseWalletDna(id,address,initialSignatures,runId){
  dnaWalletId=id;dnaLoading=true;dnaError="";dnaTransactions=[];renderDna();
  try{
   if(selectedId!==id||runId!==dnaRunId)return;
-  // Keep Wallet DNA lightweight: inspect at most 100 of the latest loaded signatures.
+  // Use 50% when 100 or fewer signatures are available; use 30% above 100.
   // The normal wallet history and Activity Timeline remain untouched.
   const available=Array.isArray(initialSignatures)?initialSignatures:[];
-  const target=available.slice(0,Math.min(100,Math.ceil(available.length*0.1)));
+  const analysisPercent=available.length>100?30:50;
+  const target=available.slice(0,Math.ceil(available.length*analysisPercent/100));
   const decoded=new Array(target.length);
   let next=0;
   async function worker(){
