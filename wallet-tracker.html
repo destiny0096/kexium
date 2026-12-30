@@ -287,6 +287,7 @@ const REMOTE_CLIENT_KEY="kexium.walletAlerts.client.v1";
 let remotePushReady=false,remotePushSubscription=null,remotePushClientId=null,remoteSyncTimer=null;
 const EVENTS=["Wallet buys a token","Wallet sells a token","Wallet sells entire position","Wallet buys a newly launched token","Large transaction detected","Wallet receives SOL","Wallet sends SOL","Wallet transfers tokens","Wallet becomes inactive"];
 let state=loadState(), selectedId=state.selectedId||null, currentData=null, activityFilter="all", activityExpanded=false;
+let dnaTransactions=[],dnaLoading=false,dnaError="",dnaWalletId=null,dnaRunId=0;
 let notificationAlertLabel="", notificationFocusSignature="";
 function loadState(){try{return JSON.parse(localStorage.getItem(KEY))||{wallets:[],groups:["Smart Money","Whales","Favourites"]}}catch{return{wallets:[],groups:["Smart Money","Whales","Favourites"]}}}
 function save(){localStorage.setItem(KEY,JSON.stringify(state));renderAll();queueRemoteWalletSync()}
@@ -421,15 +422,22 @@ function renderDna(){
  const box=document.getElementById("dnaContent");
  if(!box)return;
  if(!currentData){
-  box.innerHTML='<div class="dna-empty"><strong>Select a tracked wallet</strong><span>Choose a wallet above to generate its behaviour profile.</span></div>';
+  box.innerHTML='<div class="dna-empty"><strong>Select a tracked wallet</strong></div>';
   return;
  }
  if(currentData.sourceStatus?.signatures?.ok===false){
-  box.innerHTML='<div class="dna-empty"><strong>Transaction history unavailable</strong><span>'+esc(currentData.sourceStatus.signatures.error||"The Solana RPC provider did not return wallet history.")+'</span></div>';
+  box.innerHTML='<div class="dna-empty"><strong>Analysis unavailable</strong></div>';
   return;
  }
- const signatures=Array.isArray(currentData.signatures)?currentData.signatures:[];
- const parsed=(Array.isArray(currentData.transactions)?currentData.transactions:[]).filter(tx=>tx&&!tx.failed);
+ if(dnaLoading&&dnaWalletId===selectedId){
+  box.innerHTML='<div class="dna-empty"><strong>Analysing…</strong></div>';
+  return;
+ }
+ if(dnaError&&dnaWalletId===selectedId){
+  box.innerHTML='<div class="dna-empty"><strong>Analysis unavailable</strong></div>';
+  return;
+ }
+ const parsed=(Array.isArray(dnaTransactions)?dnaTransactions:[]).filter(tx=>tx&&!tx.failed);
  let buys=0,sells=0,swaps=0,transfers=0;
  for(const tx of parsed){
   const deltas=Array.isArray(tx.tokenDeltas)?tx.tokenDeltas:[];
@@ -442,29 +450,62 @@ function renderDna(){
   else if(isSell){sells++;swaps++;}
   else if(incoming.length||outgoing.length)transfers++;
  }
- const decoded=parsed.length,coverage=signatures.length?Math.round(decoded/signatures.length*100):0;
- const positions=Array.isArray(currentData.positions)?currentData.positions:[];
- let profile="Insufficient trading sample",detail="More decoded buy and sell activity is needed before KEXIUM can classify this wallet.";
- let profileTone="neutral";
- if(swaps>=8){profile="Active Trader";detail="Repeated swaps appear in the decoded sample. This profile describes observed activity, not profitability.";profileTone="active";}
- else if(buys>=3&&sells===0){profile="Accumulator Candidate";detail="The decoded sample contains repeated token purchases but no confirmed sells yet. More history is needed to validate the pattern.";profileTone="buy";}
- else if(sells>=3&&buys===0){profile="Distributor Candidate";detail="The decoded sample contains repeated token disposals but no confirmed buys yet. Transfers can resemble sells, so this remains provisional.";profileTone="sell";}
- else if(swaps>=3){profile="Regular Trader";detail="The decoded sample contains repeated swap activity. Longer history is needed to assess consistency.";profileTone="active";}
- else if(positions.length){profile="Holder Candidate";detail="The wallet currently holds token positions, but the available decoded sample does not show enough swaps to classify its trading style.";profileTone="holder";}
- const confidence=decoded>=20?"Higher sample":decoded>=8?"Moderate sample":"Limited sample";
- const confidenceText=decoded+" decoded of "+signatures.length+" loaded transactions";
- const scale=Math.max(1,Math.min(100,Math.round(swaps/10*100)));
- const buyScale=Math.max(0,Math.min(100,Math.round(buys/10*100)));
- const sellScale=Math.max(0,Math.min(100,Math.round(sells/10*100)));
- const transferScale=Math.max(0,Math.min(100,Math.round(transfers/10*100)));
- const metric=(label,value,note)=>'<div class="dna-metric"><span>'+label+'</span><strong>'+value+'</strong><small>'+note+'</small></div>';
- const trait=(label,value,count)=>'<div class="dna-trait"><div class="dna-trait-top"><span>'+label+'</span><b>'+count+'</b></div><div class="dna-track"><i style="width:'+value+'%"></i></div></div>';
+ let profile="Insufficient Data",tone="neutral";
+ if(swaps>=8){profile="Active Trader";tone="active";}
+ else if(buys>=3&&sells===0){profile="Accumulator";tone="buy";}
+ else if(sells>=3&&buys===0){profile="Distributor";tone="sell";}
+ else if(swaps>=3){profile="Regular Trader";tone="active";}
+ else if((currentData.positions||[]).length){profile="Holder";tone="holder";}
+ const metric=(label,value)=>'<div class="dna-metric"><span>'+label+'</span><strong>'+value.toLocaleString()+'</strong></div>';
  box.innerHTML=
-  '<div class="dna-profile-row"><div class="dna-emblem"><span>◇</span></div><div class="dna-profile-copy"><span class="dna-kicker">OBSERVED TRADER PROFILE</span><strong>'+profile+'</strong><small>'+esc(currentData.address?short(currentData.address):"Selected wallet")+' · Solana</small></div><span class="dna-confidence '+profileTone+'">'+confidence+'</span></div>'+
-  '<div class="dna-summary">'+esc(detail)+'</div>'+
-  '<div class="dna-metrics">'+metric("Decoded activity",decoded.toLocaleString(),"transactions analysed")+metric("Token buys",buys.toLocaleString(),"observed swaps")+metric("Token sells",sells.toLocaleString(),"observed swaps")+metric("Transfers",transfers.toLocaleString(),"token movements")+'</div>'+
-  '<div class="dna-lower"><div class="dna-behaviour"><div class="dna-section-title">Behaviour signals <span>Relative sample counts</span></div>'+trait("Buying activity",buyScale,buys)+trait("Selling activity",sellScale,sells)+trait("Swap frequency",scale,swaps)+trait("Token transfers",transferScale,transfers)+'</div>'+
-  '<div class="dna-evidence"><div class="dna-section-title">Evidence &amp; coverage</div><div class="dna-evidence-value">'+coverage+'<small>%</small></div><div class="dna-track coverage"><i style="width:'+coverage+'%"></i></div><p>'+esc(confidenceText)+'. '+(signatures.length>=100?"The loaded history is a recent sample, not a complete lifetime record.":"The available signature history is limited and may not represent lifetime behaviour.")+'</p><p>Average holding time, realised profitability and lifetime win rate are not estimated until complete entry/exit history is available.</p></div></div>';
+  '<div class="dna-profile-row"><div class="dna-emblem"><span>◇</span></div><div class="dna-profile-copy"><span class="dna-kicker">WALLET DNA</span><strong>'+profile+'</strong><small>'+esc(currentData.address?short(currentData.address):"Selected wallet")+'</small></div><span class="dna-confidence '+tone+'">50%</span></div>'+
+  '<div class="dna-metrics">'+metric("Transactions analysed",parsed.length)+metric("Buys",buys)+metric("Sells",sells)+metric("Transfers",transfers)+'</div>';
+}
+async function analyseWalletDna(id,address,initialSignatures,runId){
+ dnaWalletId=id;dnaLoading=true;dnaError="";dnaTransactions=[];renderDna();
+ try{
+  const signatures=Array.isArray(initialSignatures)?initialSignatures.slice():[];
+  let cursor=signatures.length?signatures[signatures.length-1].signature:null;
+  let hasMore=signatures.length>=1000;
+  while(hasMore&&selectedId===id&&runId===dnaRunId){
+   const pageUrl="/api/wallet-intelligence?address="+encodeURIComponent(address)+"&before="+encodeURIComponent(cursor||"")+"&limit=250";
+   const response=await fetch(pageUrl,{headers:{accept:"application/json"},cache:"no-store"});
+   const page=await response.json();
+   if(!response.ok||!page?.ok)throw new Error(page?.error||"Could not load wallet history");
+   const rows=Array.isArray(page.signatures)?page.signatures:[];
+   if(!rows.length)break;
+   signatures.push(...rows);
+   cursor=page.history?.nextBefore||rows[rows.length-1]?.signature||null;
+   hasMore=page.history?.hasMore===true&&!!cursor;
+  }
+  if(selectedId!==id||runId!==dnaRunId)return;
+  const target=signatures.slice(0,Math.ceil(signatures.length/2));
+  const decoded=new Array(target.length);
+  let next=0;
+  async function worker(){
+   while(true){
+    const index=next++;
+    if(index>=target.length||selectedId!==id||runId!==dnaRunId)return;
+    const signature=target[index];
+    for(let attempt=0;attempt<2;attempt++){
+     try{
+      const detailUrl="/api/wallet-intelligence?address="+encodeURIComponent(address)+"&transaction=1&signature="+encodeURIComponent(signature.signature);
+      const response=await fetch(detailUrl,{headers:{accept:"application/json"},cache:"no-store"});
+      const data=await response.json();
+      if(response.ok&&data?.ok&&data.transaction){decoded[index]=data.transaction;break;}
+      if(attempt===1)decoded[index]=null;
+     }catch(error){if(attempt===1)decoded[index]=null;}
+    }
+   }
+  }
+  await Promise.all([worker(),worker()]);
+  if(selectedId!==id||runId!==dnaRunId)return;
+  dnaTransactions=decoded.filter(Boolean);
+  dnaLoading=false;renderDna();
+ }catch(error){
+  if(selectedId!==id||runId!==dnaRunId)return;
+  dnaLoading=false;dnaError=error?.message||"Analysis unavailable";renderDna();
+ }
 }
 let transactionDetailLoading=new Set(),transactionDetailErrors=new Map();
 function renderActivity(){
@@ -680,7 +721,7 @@ async function fetchWalletSummaryWithRetry(url,id){
 async function loadWallet(id){
  if(snapshotRefreshTimer){clearInterval(snapshotRefreshTimer);snapshotRefreshTimer=null;}
  const w=state.wallets.find(x=>x.id===id);if(!w)return;
- selectedId=id;currentData=null;pnlData=null;pnlLoading=false;pnlError="";pnlRequestId++;renderAll();
+ selectedId=id;currentData=null;pnlData=null;pnlLoading=false;pnlError="";pnlRequestId++;dnaRunId++;dnaWalletId=id;dnaLoading=true;dnaError="";dnaTransactions=[];renderAll();
  document.getElementById("performanceChart").innerHTML='<div class="empty-chart">Loading wallet activity…</div>';
  try{
   const url="/api/wallet-intelligence?address="+encodeURIComponent(w.address);
@@ -714,6 +755,7 @@ async function loadWallet(id){
    if(selectedId!==id)return;
    currentData={...full,sol:full.sol??summary.sol,signatures:(full.signatures&&full.signatures.length)?full.signatures:summary.signatures,tokens:full.positions||[]};
    historyComplete=full.history?.complete===true;updateHistoryPager();renderAll();renderChart();loadPnl(performancePeriod);
+   void analyseWalletDna(id,w.address,currentData.signatures,dnaRunId);
    // Keep collecting while this wallet is open. The server enforces a 15-minute
    // per-wallet write throttle, so repeated refreshes cannot flood the database.
    if(snapshotRefreshTimer)clearInterval(snapshotRefreshTimer);
