@@ -183,6 +183,46 @@ body{height:auto!important;min-height:100%;overflow-x:hidden!important;overflow-
 .content{padding-bottom:calc(110px + env(safe-area-inset-bottom))!important}
 @media(max-width:700px){.topbar{position:sticky;top:0}.performance-panel{overflow:visible}.performance-chart{touch-action:pan-y}}
 </style>
+<style>
+/* Wallet DNA — isolated intelligence panel styles */
+.dna-feature{margin:14px 0 13px;padding:clamp(15px,2.3vw,22px);background:linear-gradient(135deg,rgba(36,19,57,.98),rgba(13,8,23,.99));border-color:#5a367b;box-shadow:0 18px 46px #0005,0 0 32px #8746c51a}
+.dna-feature-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:19px}
+.dna-feature-head h2{font-size:19px;letter-spacing:-.035em;margin:5px 0 4px;color:#fff}
+.dna-feature-head p{font-size:10px;color:#c2b2d7;margin:0}
+.dna-profile-row{display:flex;align-items:center;gap:13px;padding:15px;border:1px solid #54366f;border-radius:13px;background:linear-gradient(110deg,#26143b,#171025)}
+.dna-emblem{width:48px;height:48px;display:grid;place-items:center;flex:none;border-radius:13px;background:linear-gradient(145deg,#9259d0,#442064);box-shadow:0 0 25px #a76bea40;color:#fff;font-size:27px}
+.dna-profile-copy{min-width:0;flex:1;display:grid;gap:3px}
+.dna-kicker{font-size:8px;letter-spacing:.14em;color:#c7a6f1;font-weight:800}
+.dna-profile-copy strong{font-size:16px;letter-spacing:-.025em;color:#fff}
+.dna-profile-copy small{font-size:9px;color:#b9a8cd;overflow-wrap:anywhere}
+.dna-confidence{font-size:8px;font-weight:800;letter-spacing:.05em;border:1px solid #6b5481;color:#e0cbed;background:#30213f;border-radius:99px;padding:6px 9px;white-space:nowrap}
+.dna-confidence.active,.dna-confidence.buy{border-color:#477b68;background:#17372f;color:#9de9c8}
+.dna-confidence.sell{border-color:#86546b;background:#3b1e30;color:#ffb3c7}
+.dna-summary{font-size:10px;line-height:1.65;color:#d2c4e2;padding:13px 2px 15px}
+.dna-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.dna-metric{min-width:0;padding:13px;border:1px solid #3e2a55;border-radius:11px;background:linear-gradient(145deg,#1c112c,#120b1d);display:grid;gap:4px}
+.dna-metric span{font-size:8px;letter-spacing:.08em;text-transform:uppercase;color:#b5a2ca}
+.dna-metric strong{font-size:22px;letter-spacing:-.04em;color:#fff;font-variant-numeric:tabular-nums}
+.dna-metric small{font-size:8px;color:#a997bd}
+.dna-lower{display:grid;grid-template-columns:1.15fr .85fr;gap:12px;margin-top:12px}
+.dna-behaviour,.dna-evidence{border:1px solid #3e2a55;border-radius:12px;padding:15px;background:#110a1d}
+.dna-section-title{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10px;font-weight:800;color:#f4eaff;margin-bottom:14px}
+.dna-section-title span{font-size:8px;font-weight:500;color:#a997bd}
+.dna-trait{margin:12px 0}
+.dna-trait-top{display:flex;justify-content:space-between;gap:8px;font-size:9px;color:#d5c8e4;margin-bottom:6px}
+.dna-trait-top b{color:#fff;font-variant-numeric:tabular-nums}
+.dna-track{height:6px;background:#352343;border-radius:99px;overflow:hidden}
+.dna-track i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#7541bb,#c89aff);box-shadow:0 0 12px #a76be955}
+.dna-evidence-value{font-size:30px;font-weight:850;letter-spacing:-.05em;color:#d7b4ff;margin:5px 0 8px}
+.dna-evidence-value small{font-size:14px;color:#bca2d7;margin-left:2px}
+.dna-track.coverage{height:7px}
+.dna-evidence p{font-size:9px;line-height:1.6;color:#b8a9c9;margin:10px 0 0}
+.dna-empty{min-height:120px;border:1px dashed #5b4274;border-radius:12px;display:grid;align-content:center;justify-items:center;gap:7px;padding:22px;text-align:center;background:#140c20}
+.dna-empty strong{font-size:12px;color:#f1e5ff}
+.dna-empty span{max-width:440px;font-size:9px;line-height:1.6;color:#b7a5ca}
+@media(max-width:760px){.dna-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.dna-lower{grid-template-columns:1fr}.dna-feature-head{align-items:flex-start}.dna-profile-row{flex-wrap:wrap}.dna-confidence{margin-left:61px}}
+@media(max-width:380px){.dna-metric{padding:10px}.dna-metric strong{font-size:19px}.dna-profile-copy strong{font-size:14px}}
+</style>
 </head>
 <body>
 <div class="app">
@@ -217,10 +257,14 @@ body{height:auto!important;min-height:100%;overflow-x:hidden!important;overflow-
  
 </section>
 <section class="card panel" style="margin-bottom:13px"><div class="panel-head"><div><h2>Your Tracked Wallets</h2></div><span class="pill" id="walletCount">0 WALLETS</span></div><div class="wallet-toolbar"><div class="searchbox"><span>⌕</span><input id="walletSearch" placeholder="Search by name, address or label"></div><button class="btn secondary" id="refreshAll">↻ Refresh</button></div><div id="walletList" class="wallet-list"><div class="empty-chart" style="height:105px">No wallets tracked yet. Add a public Solana address to begin.</div></div></section>
+<section class="card panel dna-feature" id="dna">
+ <div class="dna-feature-head"><div><div class="eyebrow">KEXIUM WALLET INTELLIGENCE</div><h2>Wallet DNA</h2><p>Evidence-based trader behaviour profile for the selected wallet.</p></div><span class="pill">BETA · READ-ONLY</span></div>
+ <div id="dnaContent"><div class="dna-empty"><strong>Select a tracked wallet</strong><span>Wallet DNA will analyse its available on-chain activity here.</span></div></div>
+</section>
 <details class="card panel advanced-tools">
  <summary>Advanced wallet tools <span class="small-muted">Notes · groups · alerts · comparison · wallet profile</span></summary>
  <div class="advanced-grid">
-  <div class="card panel" id="dna"><div class="panel-head"><div><h2>Wallet DNA</h2></div><span class="pill">BETA</span></div><div id="dnaContent"><div class="empty-chart" style="height:145px"></div></div></div>
+  
   <div class="card panel" id="groups"><div class="panel-head"><div><h2>Watch Groups</h2></div><button class="btn secondary" id="addGroup">＋ Group</button></div><div id="groupList" class="group-chips"></div></div>
   <div class="card panel" id="alerts"><div class="panel-head"><div><h2>Notification Preferences</h2></div><span class="pill">CUSTOM RULES</span></div><button class="btn secondary" id="manageAlerts">⚙ Configure alerts</button><div class="small-muted" id="alertSummary" style="margin-top:10px">No notification rules configured.</div></div>
  </div>
@@ -373,7 +417,55 @@ function startWalletAlertEngine(){
 
 function renderNotes(){const w=active();document.getElementById("notesPanel").innerHTML=w?'<b>'+esc(w.name)+'</b><p>'+esc(w.notes||"No notes yet.")+'</p><div class="group-chips">'+(w.labels||[]).map(l=>'<span class="chip">'+esc(l)+'</span>').join("")+'</div>':'Select a wallet to add private notes and labels.'}
 function renderCompare(){document.getElementById("comparePanel").textContent=state.wallets.length>=2?"Ready to compare "+state.wallets.length+" tracked wallets using available activity and DNA metrics.":"Add another wallet to compare."}
-function renderDna(){const box=document.getElementById("dnaContent");if(!currentData){box.innerHTML='<div class="empty-chart" style="height:145px"></div>';return}const n=currentData.signatures.length;if(currentData.sourceStatus?.signatures?.ok===false){box.innerHTML='<div class="empty-chart" style="height:145px"><strong>Transaction history unavailable</strong>'+esc(currentData.sourceStatus.signatures.error||"Solana RPC did not return signatures.")+'</div>';return}const success=currentData.signatures.filter(s=>s.err==null).length;const score=n?Math.round(success/n*100):0;const trait1=Math.min(100,Math.round(n/25*100));const trait2=n?Math.round(success/n*100):0;const type=n>=18?"Active Operator":n>=7?"Regular Trader":"Low-Frequency Wallet";box.innerHTML='<div class="dna-score"><div class="dna-ring"><strong>'+score+'</strong></div><div class="dna-copy"><strong>'+type+'</strong><small>Success rate from latest '+n.toLocaleString()+' loaded signatures · sample only</small></div></div><div class="traits"><div class="trait"><span>Activity level</span><div class="bar"><i style="width:'+trait1+'%"></i></div><b>'+trait1+'%</b></div><div class="trait"><span>Sample success</span><div class="bar"><i style="width:'+trait2+'%"></i></div><b>'+trait2+'%</b></div></div>'}
+function renderDna(){
+ const box=document.getElementById("dnaContent");
+ if(!box)return;
+ if(!currentData){
+  box.innerHTML='<div class="dna-empty"><strong>Select a tracked wallet</strong><span>Choose a wallet above to generate its behaviour profile.</span></div>';
+  return;
+ }
+ if(currentData.sourceStatus?.signatures?.ok===false){
+  box.innerHTML='<div class="dna-empty"><strong>Transaction history unavailable</strong><span>'+esc(currentData.sourceStatus.signatures.error||"The Solana RPC provider did not return wallet history.")+'</span></div>';
+  return;
+ }
+ const signatures=Array.isArray(currentData.signatures)?currentData.signatures:[];
+ const parsed=(Array.isArray(currentData.transactions)?currentData.transactions:[]).filter(tx=>tx&&!tx.failed);
+ let buys=0,sells=0,swaps=0,transfers=0;
+ for(const tx of parsed){
+  const deltas=Array.isArray(tx.tokenDeltas)?tx.tokenDeltas:[];
+  const incoming=deltas.filter(d=>Number(d.amountDelta)>0);
+  const outgoing=deltas.filter(d=>Number(d.amountDelta)<0);
+  const solDelta=Number(tx.solDelta||0);
+  const isBuy=incoming.length>0&&(outgoing.length>0||solDelta<-.0001);
+  const isSell=outgoing.length>0&&(incoming.length>0||solDelta>.0001);
+  if(isBuy){buys++;swaps++;}
+  else if(isSell){sells++;swaps++;}
+  else if(incoming.length||outgoing.length)transfers++;
+ }
+ const decoded=parsed.length,coverage=signatures.length?Math.round(decoded/signatures.length*100):0;
+ const positions=Array.isArray(currentData.positions)?currentData.positions:[];
+ let profile="Insufficient trading sample",detail="More decoded buy and sell activity is needed before KEXIUM can classify this wallet.";
+ let profileTone="neutral";
+ if(swaps>=8){profile="Active Trader";detail="Repeated swaps appear in the decoded sample. This profile describes observed activity, not profitability.";profileTone="active";}
+ else if(buys>=3&&sells===0){profile="Accumulator Candidate";detail="The decoded sample contains repeated token purchases but no confirmed sells yet. More history is needed to validate the pattern.";profileTone="buy";}
+ else if(sells>=3&&buys===0){profile="Distributor Candidate";detail="The decoded sample contains repeated token disposals but no confirmed buys yet. Transfers can resemble sells, so this remains provisional.";profileTone="sell";}
+ else if(swaps>=3){profile="Regular Trader";detail="The decoded sample contains repeated swap activity. Longer history is needed to assess consistency.";profileTone="active";}
+ else if(positions.length){profile="Holder Candidate";detail="The wallet currently holds token positions, but the available decoded sample does not show enough swaps to classify its trading style.";profileTone="holder";}
+ const confidence=decoded>=20?"Higher sample":decoded>=8?"Moderate sample":"Limited sample";
+ const confidenceText=decoded+" decoded of "+signatures.length+" loaded transactions";
+ const scale=Math.max(1,Math.min(100,Math.round(swaps/10*100)));
+ const buyScale=Math.max(0,Math.min(100,Math.round(buys/10*100)));
+ const sellScale=Math.max(0,Math.min(100,Math.round(sells/10*100)));
+ const transferScale=Math.max(0,Math.min(100,Math.round(transfers/10*100)));
+ const metric=(label,value,note)=>'<div class="dna-metric"><span>'+label+'</span><strong>'+value+'</strong><small>'+note+'</small></div>';
+ const trait=(label,value,count)=>'<div class="dna-trait"><div class="dna-trait-top"><span>'+label+'</span><b>'+count+'</b></div><div class="dna-track"><i style="width:'+value+'%"></i></div></div>';
+ box.innerHTML=
+  '<div class="dna-profile-row"><div class="dna-emblem"><span>◇</span></div><div class="dna-profile-copy"><span class="dna-kicker">OBSERVED TRADER PROFILE</span><strong>'+profile+'</strong><small>'+esc(currentData.address?short(currentData.address):"Selected wallet")+' · Solana</small></div><span class="dna-confidence '+profileTone+'">'+confidence+'</span></div>'+
+  '<div class="dna-summary">'+esc(detail)+'</div>'+
+  '<div class="dna-metrics">'+metric("Decoded activity",decoded.toLocaleString(),"transactions analysed")+metric("Token buys",buys.toLocaleString(),"observed swaps")+metric("Token sells",sells.toLocaleString(),"observed swaps")+metric("Transfers",transfers.toLocaleString(),"token movements")+'</div>'+
+  '<div class="dna-lower"><div class="dna-behaviour"><div class="dna-section-title">Behaviour signals <span>Relative sample counts</span></div>'+trait("Buying activity",buyScale,buys)+trait("Selling activity",sellScale,sells)+trait("Swap frequency",scale,swaps)+trait("Token transfers",transferScale,transfers)+'</div>'+
+  '<div class="dna-evidence"><div class="dna-section-title">Evidence &amp; coverage</div><div class="dna-evidence-value">'+coverage+'<small>%</small></div><div class="dna-track coverage"><i style="width:'+coverage+'%"></i></div><p>'+esc(confidenceText)+'. '+(signatures.length>=100?"The loaded history is a recent sample, not a complete lifetime record.":"The available signature history is limited and may not represent lifetime behaviour.")+'</p><p>Average holding time, realised profitability and lifetime win rate are not estimated until complete entry/exit history is available.</p></div></div>';
+}
 let transactionDetailLoading=new Set(),transactionDetailErrors=new Map();
 function renderActivity(){
  const rows=document.getElementById("activityRows"),toggle=document.getElementById("activityViewToggle");
