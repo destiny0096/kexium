@@ -151,7 +151,7 @@
 </section>
 <section class="grid-main">
 <div class="card panel"><div class="panel-head"><div><h2>Asset Allocation</h2><p>Current marked value by asset</p></div><span class="pill" id="allocationPill">LIVE BALANCES</span></div><div id="allocationContent"><div class="state"><b>Your portfolio starts here</b>Connect a Solana wallet to see your assets and allocation.<br><button class="connect" id="connectInline">Connect Wallet</button></div></div></div>
-<div class="card panel performance-panel"><div class="panel-head"><div><h2>Performance</h2><p>Recorded portfolio value over time</p></div></div><div class="history-controls" role="group" aria-label="Performance history range"><button class="row-action active" type="button" data-history-period="24H">24H</button><button class="row-action" type="button" data-history-period="7D">7D</button><button class="row-action" type="button" data-history-period="30D">30D</button></div><div class="chart-summary"><div><div class="chart-total-label">PORTFOLIO VALUE</div><div class="chart-total-value" id="chartLatestValue">—</div><div class="chart-period-change" id="chartPeriodChange">Collecting verified history…</div></div></div><div class="chart-stage" id="performanceChart"><div class="chart-empty"><b>Loading recorded history…</b>Fetching verified portfolio snapshots.</div></div><div class="chart-tooltip" id="chartTooltip"></div></div>
+<div class="card panel performance-panel"><div class="panel-head"><div><h2>Performance</h2><p>Recorded portfolio value over time</p></div></div><div class="history-controls" role="group" aria-label="Performance history range"><button class="row-action active" type="button" data-history-period="24H">24H</button><button class="row-action" type="button" data-history-period="7D">7D</button><button class="row-action" type="button" data-history-period="30D">30D</button></div><div class="chart-summary"><div><div class="chart-total-label">CURRENT PORTFOLIO VALUE</div><div class="chart-total-value" id="chartLatestValue">—</div><div class="chart-period-change" id="chartPeriodChange">Collecting verified history…</div></div></div><div class="chart-stage" id="performanceChart"><div class="chart-empty"><b>Loading recorded history…</b>Fetching verified portfolio snapshots.</div></div><div class="chart-tooltip" id="chartTooltip"></div></div>
 </section>
 <section class="holdings-activity">
 <div class="card panel"><div class="panel-head"><div><h2>Holdings</h2><p id="holdingsSubtitle">Your token balances and current market marks</p></div><div style="display:flex;align-items:center;gap:7px"><button class="row-action" id="toggleHidden" type="button" hidden>Show hidden</button><span class="pill" id="holdingsPill">0 ASSETS</span></div></div><div class="table-wrap"><table class="table"><thead><tr><th>ASSET</th><th>BALANCE</th><th>PRICE</th><th>VALUE</th><th>24H</th><th>VALUATION</th><th>DISPLAY</th></tr></thead><tbody id="holdingsRows"><tr><td colspan="6" class="empty-row">Connect your wallet to view holdings.</td></tr></tbody></table></div></div>
@@ -165,7 +165,7 @@
 </main></div><div class="toast" id="toast" role="status"></div>
 <script>
 (()=>{'use strict';
-const $=id=>document.getElementById(id);let provider=null,address='',portfolio=null,busy=false,showHidden=false;const hiddenKey=addr=>'kexiumPortfolioHiddenAssets:'+addr;let hiddenMints=new Set();function loadHidden(addr){try{const parsed=JSON.parse(localStorage.getItem(hiddenKey(addr))||'[]');hiddenMints=new Set(Array.isArray(parsed)?parsed.filter(x=>typeof x==='string'):[])}catch{hiddenMints=new Set()}}function saveHidden(){try{localStorage.setItem(hiddenKey(address),JSON.stringify([...hiddenMints]))}catch{toast('Could not save hidden-token preferences on this device.')}}
+const $=id=>document.getElementById(id);let provider=null,address='',portfolio=null,busy=false,showHidden=false,currentPortfolioValue=null;const hiddenKey=addr=>'kexiumPortfolioHiddenAssets:'+addr;let hiddenMints=new Set();function loadHidden(addr){try{const parsed=JSON.parse(localStorage.getItem(hiddenKey(addr))||'[]');hiddenMints=new Set(Array.isArray(parsed)?parsed.filter(x=>typeof x==='string'):[])}catch{hiddenMints=new Set()}}function saveHidden(){try{localStorage.setItem(hiddenKey(address),JSON.stringify([...hiddenMints]))}catch{toast('Could not save hidden-token preferences on this device.')}}
 const money=v=>Number.isFinite(Number(v))?'$'+Number(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
 const compact=v=>Number(v).toLocaleString(undefined,{maximumFractionDigits:5});
 const short=v=>v?String(v).slice(0,4)+'…'+String(v).slice(-4):'';
@@ -179,19 +179,7 @@ function positionValue(p){const exit=p.estimatedExitValueUsd;const spot=p.spotVa
  function renderHistory(data){
   const points=Array.isArray(data.points)?data.points:[],complete=points.filter(p=>p.valuationStatus==="complete"),partial=points.filter(p=>p.valuationStatus!=="complete"),latest=points[points.length-1]||null;
   $('chartLatestValue').textContent=latest?money(latest.portfolioValue):'—';
-  const delta=$('chartPeriodChange');
-  if(data.coverageComplete&&Number.isFinite(Number(data.periodChangeUsd))){
-   const change=Number(data.periodChangeUsd),pct=Number(data.periodChangePercent);
-   delta.textContent=(change>0?'+':'')+money(change)+(Number.isFinite(pct)?' ('+(pct>0?'+':'')+pct.toFixed(2)+'%)':'')+' this '+historyPeriod;
-   delta.classList.remove('neutral');delta.style.color=change<0?'#f16c82':'#20c875';
-   $('dailyPnl').textContent=(change>0?'+':'')+money(change)+(Number.isFinite(pct)?' ('+(pct>0?'+':'')+pct.toFixed(2)+'%)':'');
-   $('dailyPnl').classList.toggle('up',change>0);$('dailyPnl').classList.toggle('down',change<0);
-   $('dailyNote').textContent='';
-  }else{
-   delta.textContent='Period change unavailable · history coverage incomplete';delta.classList.add('neutral');delta.style.color='';
-   $('dailyPnl').textContent='—';$('dailyPnl').classList.remove('up','down');
-   $('dailyNote').textContent='';
-  }
+  $('chartLatestValue').textContent=currentPortfolioValue==null?'—':money(currentPortfolioValue);
   if(!points.length){$('performanceChart').innerHTML='<div class="chart-empty"><b>No history recorded yet</b>'+esc(data.curveMessage||'KEXIUM will draw your portfolio history as verified snapshots are collected.')+'</div>';}
   else{
    const values=points.map(p=>Number(p.portfolioValue)).filter(Number.isFinite),min=Math.min(...values),max=Math.max(...values),pad=Math.max((max-min)*.2,Math.max(Math.abs(max),.01)*.06,.004),low=Math.max(0,min-pad),high=max+pad,span=Math.max(high-low,.005);
@@ -237,7 +225,7 @@ function render(data){
  const lowLiquidity=rows.filter(p=>p.hasPriceQuote&&p.valuationConfidence==="low").length;
  const valued=rows.filter(p=>p.displayValue!=null),unvalued=rows.filter(p=>p.displayValue==null);
  const tokenValue=valued.reduce((s,p)=>s+p.displayValue,0);
- const total=solValue==null?(priced.length?tokenValue:null):solValue+tokenValue;
+ const total=solValue==null?(priced.length?tokenValue:null):solValue+tokenValue;currentPortfolioValue=total;
  const partial=solValue==null||unpriced.length>0||unvalued.length>0||lowLiquidity>0;
  $('totalValue').textContent=total==null?'—':money(total);
  $('totalNote').textContent=(solValue==null?'SOL value unavailable':compact(data.sol)+' SOL · '+money(solValue))+' · '+priced.length+'/'+rows.length+' tokens with a market quote'+(lowLiquidity?' · '+lowLiquidity+' low-liquidity estimate(s)':'');
@@ -310,7 +298,11 @@ async function load24hPnl(addr){
    $('dailyPnl').textContent=(value>0?'+':'')+money(value);
    $('dailyPnl').classList.toggle('up',value>0);
    $('dailyPnl').classList.toggle('down',value<0);
-   $('dailyNote').textContent=data.pnlStatus==='no_trades'?'Memecoin API · no swaps detected in 24H':data.pnlStatus==='partial'?'Memecoin API · partial transaction coverage':'Memecoin API · 24H trading P&L';
+   const pnlNote=data.pnlStatus==='no_trades'?'Memecoin API · no swaps detected in 24H':data.pnlStatus==='partial'?'Memecoin API · partial transaction coverage':'Memecoin API · 24H trading P&L';
+   $('dailyNote').textContent=pnlNote;
+   $('chartPeriodChange').textContent=(value>0?'+':'')+money(value)+' · '+pnlNote;
+   $('chartPeriodChange').classList.toggle('neutral',value===0);
+   $('chartPeriodChange').style.color=value<0?'#f16c82':value>0?'#20c875':'';
   }else{
    $('dailyPnl').textContent='—';
    $('dailyPnl').classList.remove('up','down');
