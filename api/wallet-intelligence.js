@@ -920,12 +920,13 @@ async function calculateTotalInvested(address) {
     // shown in portfolio value, but is not treated as invested capital.
     const current = await buildWalletResponse(address, { includeTransactions:false, signatureLimit:1000 });
     if (!current || !Array.isArray(current.positions) ||
-        !current.sourceStatus?.signatures?.ok || !current.sourceStatus?.tokenAccounts?.ok) {
-      return { ok:true, totalInvestedUsd:null, complete:false, reason:"Current wallet balances or transaction history could not be verified." };
+        !current.sourceStatus?.signatures?.ok ||
+        current.sourceStatus?.tokenAccounts?.successfulPrograms !== current.sourceStatus?.tokenAccounts?.totalPrograms) {
+      return { ok:true, totalInvestedUsd:null, complete:false, reason:"Current wallet balances or full token-account coverage could not be verified." };
     }
 
-    const signatures = await rpc("getSignaturesForAddress", [address, { limit:1000, commitment:"confirmed" }]);
-    if (!Array.isArray(signatures) || signatures.length >= 1000) {
+    const signatures = current.signatures;
+    if (!Array.isArray(signatures) || current.history?.complete !== true) {
       return { ok:true, totalInvestedUsd:null, complete:false, reason:"The available transaction history reached its retrieval limit." };
     }
 
@@ -987,9 +988,9 @@ async function calculateTotalInvested(address) {
         remaining -= used;
         if (lot.amount <= 1e-10) queue.shift();
       }
+      if (remaining > 1e-10) queue.unshift({ amount:remaining, unitCostUsd:null });
       if (queue.length) lots.set(mint, queue);
       else lots.delete(mint);
-      if (remaining > Math.max(1e-7, amount*0.002)) incomplete = true;
     };
 
     for (const row of events) {
