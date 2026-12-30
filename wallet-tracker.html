@@ -464,22 +464,11 @@ function renderDna(){
 async function analyseWalletDna(id,address,initialSignatures,runId){
  dnaWalletId=id;dnaLoading=true;dnaError="";dnaTransactions=[];renderDna();
  try{
-  const signatures=Array.isArray(initialSignatures)?initialSignatures.slice():[];
-  let cursor=signatures.length?signatures[signatures.length-1].signature:null;
-  let hasMore=signatures.length>=1000;
-  while(hasMore&&selectedId===id&&runId===dnaRunId){
-   const pageUrl="/api/wallet-intelligence?address="+encodeURIComponent(address)+"&before="+encodeURIComponent(cursor||"")+"&limit=250";
-   const response=await fetch(pageUrl,{headers:{accept:"application/json"},cache:"no-store"});
-   const page=await response.json();
-   if(!response.ok||!page?.ok)throw new Error(page?.error||"Could not load wallet history");
-   const rows=Array.isArray(page.signatures)?page.signatures:[];
-   if(!rows.length)break;
-   signatures.push(...rows);
-   cursor=page.history?.nextBefore||rows[rows.length-1]?.signature||null;
-   hasMore=page.history?.hasMore===true&&!!cursor;
-  }
   if(selectedId!==id||runId!==dnaRunId)return;
-  const target=signatures.slice(0,Math.ceil(signatures.length/2));
+  // Keep Wallet DNA lightweight: inspect at most 100 of the latest loaded signatures.
+  // The normal wallet history and Activity Timeline remain untouched.
+  const available=Array.isArray(initialSignatures)?initialSignatures:[];
+  const target=available.slice(0,Math.min(100,Math.ceil(available.length*0.1)));
   const decoded=new Array(target.length);
   let next=0;
   async function worker(){
@@ -487,15 +476,12 @@ async function analyseWalletDna(id,address,initialSignatures,runId){
     const index=next++;
     if(index>=target.length||selectedId!==id||runId!==dnaRunId)return;
     const signature=target[index];
-    for(let attempt=0;attempt<2;attempt++){
-     try{
-      const detailUrl="/api/wallet-intelligence?address="+encodeURIComponent(address)+"&transaction=1&signature="+encodeURIComponent(signature.signature);
-      const response=await fetch(detailUrl,{headers:{accept:"application/json"},cache:"no-store"});
-      const data=await response.json();
-      if(response.ok&&data?.ok&&data.transaction){decoded[index]=data.transaction;break;}
-      if(attempt===1)decoded[index]=null;
-     }catch(error){if(attempt===1)decoded[index]=null;}
-    }
+    try{
+     const detailUrl="/api/wallet-intelligence?address="+encodeURIComponent(address)+"&transaction=1&signature="+encodeURIComponent(signature.signature);
+     const response=await fetch(detailUrl,{headers:{accept:"application/json"},cache:"no-store",signal:AbortSignal.timeout(12000)});
+     const data=await response.json();
+     if(response.ok&&data?.ok&&data.transaction)decoded[index]=data.transaction;
+    }catch(error){}
    }
   }
   await Promise.all([worker(),worker()]);
