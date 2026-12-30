@@ -467,32 +467,39 @@ async function analyseWalletDna(id,address,initialSignatures,runId){
  try{
   if(selectedId!==id||runId!==dnaRunId)return;
   // Use 50% when 100 or fewer signatures are available; use 30% above 100.
-  // The normal wallet history and Activity Timeline remain untouched.
+  // Stop promptly when RPC providers are unavailable; never hold the panel in a loading state.
   const available=Array.isArray(initialSignatures)?initialSignatures:[];
   const analysisPercent=available.length>100?30:50;
   const target=available.slice(0,Math.ceil(available.length*analysisPercent/100));
   const decoded=new Array(target.length);
-  let next=0;
+  const deadline=Date.now()+45000;
+  let next=0,providerUnavailable=false;
   async function worker(){
    while(true){
+    if(providerUnavailable||Date.now()>=deadline||selectedId!==id||runId!==dnaRunId)return;
     const index=next++;
-    if(index>=target.length||selectedId!==id||runId!==dnaRunId)return;
+    if(index>=target.length)return;
     const signature=target[index];
     try{
      const detailUrl="/api/wallet-intelligence?address="+encodeURIComponent(address)+"&transaction=1&signature="+encodeURIComponent(signature.signature);
      const response=await fetch(detailUrl,{headers:{accept:"application/json"},cache:"no-store",signal:AbortSignal.timeout(12000)});
-     const data=await response.json();
+     const data=await response.json().catch(()=>null);
      if(response.ok&&data?.ok&&data.transaction)decoded[index]=data.transaction;
-    }catch(error){}
+     else if(response.status===429||response.status===502||response.status===503)providerUnavailable=true;
+    }catch(error){
+     if(error?.name==="TimeoutError"||error?.name==="AbortError")providerUnavailable=true;
+    }
    }
   }
   await Promise.all([worker(),worker()]);
   if(selectedId!==id||runId!==dnaRunId)return;
   dnaTransactions=decoded.filter(Boolean);
-  dnaLoading=false;renderDna();
+  dnaLoading=false;
+  if(!dnaTransactions.length&&(providerUnavailable||Date.now()>=deadline))dnaError="Analysis unavailable";
+  renderDna();
  }catch(error){
   if(selectedId!==id||runId!==dnaRunId)return;
-  dnaLoading=false;dnaError=error?.message||"Analysis unavailable";renderDna();
+  dnaLoading=false;dnaError="Analysis unavailable";renderDna();
  }
 }
 let transactionDetailLoading=new Set(),transactionDetailErrors=new Map();
