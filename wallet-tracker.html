@@ -462,28 +462,70 @@ function renderDna(){
   '<div class="dna-profile-row"><div class="dna-emblem"><span>◇</span></div><div class="dna-profile-copy"><span class="dna-kicker">WALLET DNA</span><strong>'+profile+'</strong><small>'+esc(currentData.address?short(currentData.address):"Selected wallet")+'</small></div><span class="dna-confidence '+tone+'">'+analysisPercent+'%</span></div>'+
   '<div class="dna-metrics">'+metric("Buys",buys)+metric("Sells",sells)+metric("Transfers",transfers)+'</div>';
 }
+const DNA_RPC_ENDPOINTS=[
+ "https://solana-rpc.publicnode.com",
+ "https://solana.api.onfinality.io/public",
+ "https://api.mainnet-beta.solana.com"
+];
+let dnaRpcNextRequestAt=0;
+async function waitForDnaRpcSlot(){
+ const now=Date.now(),scheduled=Math.max(now,dnaRpcNextRequestAt);
+ dnaRpcNextRequestAt=scheduled+350;
+ if(scheduled>now)await new Promise(resolve=>setTimeout(resolve,scheduled-now));
+}
+async function fetchDnaRpcTransaction(address,signature,slot,blockTime,startIndex){
+ let lastError=null;
+ for(let offset=0;offset<DNA_RPC_ENDPOINTS.length;offset++){
+  const endpoint=DNA_RPC_ENDPOINTS[(startIndex+offset)%DNA_RPC_ENDPOINTS.length];
+  try{
+   await waitForDnaRpcSlot();
+   const response=await fetch(endpoint,{
+    method:"POST",headers:{"content-type":"application/json",accept:"application/json"},
+    body:JSON.stringify({jsonrpc:"2.0",id:1,method:"getTransaction",params:[signature,{commitment:"confirmed",encoding:"jsonParsed",maxSupportedTransactionVersion:1}]}),
+    signal:AbortSignal.timeout(9000),cache:"no-store"
+   });
+   if(!response.ok){lastError=new Error("RPC HTTP "+response.status);continue;}
+   const payload=await response.json();
+   if(payload?.error){lastError=new Error(payload.error.message||"RPC error");continue;}
+   const tx=payload?.result;
+   if(!tx?.meta)return null;
+   const keys=tx.transaction?.message?.accountKeys||[];
+   const ownerIndex=keys.findIndex(key=>(typeof key==="string"?key:key?.pubkey)===address);
+   if(ownerIndex<0)return null;
+   const pre=new Map(),post=new Map();
+   for(const row of tx.meta.preTokenBalances||[])if(row.owner===address)pre.set(row.mint,(pre.get(row.mint)||0)+Number(row.uiTokenAmount?.uiAmountString||0));
+   for(const row of tx.meta.postTokenBalances||[])if(row.owner===address)post.set(row.mint,(post.get(row.mint)||0)+Number(row.uiTokenAmount?.uiAmountString||0));
+   const tokenDeltas=[...new Set([...pre.keys(),...post.keys()])].map(mint=>({mint,preAmount:pre.get(mint)||0,postAmount:post.get(mint)||0,amountDelta:(post.get(mint)||0)-(pre.get(mint)||0)})).filter(x=>Number.isFinite(x.amountDelta)&&Math.abs(x.amountDelta)>0);
+   const preLamports=Number(tx.meta.preBalances?.[ownerIndex]||0),postLamports=Number(tx.meta.postBalances?.[ownerIndex]||0);
+   const solDelta=(postLamports-preLamports+Number(tx.meta.fee||0))/1e9;
+   const incoming=tokenDeltas.some(d=>d.amountDelta>0),outgoing=tokenDeltas.some(d=>d.amountDelta<0);
+   const type=tx.meta.err?"failed":((incoming&&(outgoing||solDelta<-.0001))||(outgoing&&(incoming||solDelta>.0001)))?"swap":incoming?"received":outgoing?"sent":solDelta>0?"sol-received":solDelta<0?"sol-sent":"program";
+   return {signature,slot:slot??tx.slot??null,blockTime:tx.blockTime??blockTime??null,failed:!!tx.meta.err,type,solDelta,feeSol:Number(tx.meta.fee||0)/1e9,tokenDeltas};
+  }catch(error){lastError=error;}
+ }
+ throw lastError||new Error("Public Solana RPC providers did not return this transaction.");
+}
 async function analyseWalletDna(id,address,initialSignatures,runId){
  dnaWalletId=id;dnaLoading=true;dnaError="";dnaTransactions=[];renderDna();
  try{
   if(selectedId!==id||runId!==dnaRunId)return;
-  // Analyse 50% of up to 100 loaded signatures, or 30% above 100.
-  // Transaction details are served by the configured Wallet Tracker test RPC service.
+  // 50% up to 100 loaded signatures; 30% above 100.
+  // Decode in the browser using independent public RPC endpoints, avoiding
+  // the shared Render outbound-IP rate limits affecting server-side RPC calls.
   const available=Array.isArray(initialSignatures)?initialSignatures:[];
   const analysisPercent=available.length>100?30:50;
   const target=available.slice(0,Math.ceil(available.length*analysisPercent/100));
   const decoded=new Array(target.length);
-  let next=0;
+  let next=0,consecutiveFailures=0;
   async function worker(){
-   while(true){
+   while(selectedId===id&&runId===dnaRunId){
     const index=next++;
-    if(index>=target.length||selectedId!==id||runId!==dnaRunId)return;
-    const signature=target[index];
+    if(index>=target.length||consecutiveFailures>=10)return;
     try{
-     const detailUrl="/api/wallet-intelligence?address="+encodeURIComponent(address)+"&transaction=1&signature="+encodeURIComponent(signature.signature);
-     const response=await fetch(detailUrl,{headers:{accept:"application/json"},cache:"no-store",signal:AbortSignal.timeout(65000)});
-     const data=await response.json().catch(()=>null);
-     if(response.ok&&data?.ok&&data.transaction)decoded[index]=data.transaction;
-    }catch(error){}
+     const tx=await fetchDnaRpcTransaction(address,target[index].signature,target[index].slot,target[index].blockTime,index%DNA_RPC_ENDPOINTS.length);
+     if(tx){decoded[index]=tx;consecutiveFailures=0;}
+     else consecutiveFailures++;
+    }catch(error){consecutiveFailures++;}
    }
   }
   await Promise.all([worker(),worker()]);
