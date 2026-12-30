@@ -988,7 +988,10 @@ async function calculateTotalInvested(address) {
         remaining -= used;
         if (lot.amount <= 1e-10) queue.shift();
       }
-      if (remaining > 1e-10) queue.unshift({ amount:remaining, unitCostUsd:null });
+      // Any unmatched outflow may have consumed an opening balance that
+      // predates the available history. Do not invent a residual lot; if this
+      // leaves the reconstructed balance short, the final on-chain balance
+      // reconciliation below will mark the result incomplete.
       if (queue.length) lots.set(mint, queue);
       else lots.delete(mint);
     };
