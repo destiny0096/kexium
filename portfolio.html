@@ -328,14 +328,23 @@ async function load24hPnl(addr){
 let investmentRequest=0;
 async function loadTotalInvested(addr){
  const request=++investmentRequest;
- $('investedNote').textContent='Checking verified purchase history';
+ $('investedNote').textContent="Checking verified purchase history";
  try{
   const response=await fetch('/api/wallet-intelligence?investment=1&address='+encodeURIComponent(addr),{headers:{accept:'application/json'},cache:'no-store'});
   const data=await response.json();
   if(request!==investmentRequest||address!==addr)return;
   const complete=data?.complete&&Number.isFinite(Number(data.totalInvestedUsd));
-  $('invested').textContent=complete
-   ? '
+  $('invested').textContent=complete ? money(Number(data.totalInvestedUsd)) : '—';
+  $('investedNote').textContent=complete
+   ? "Verified remaining cost of current token holdings"
+   : (data?.reason||"Purchase history is incomplete; no estimate shown");
+ }catch{
+  if(request===investmentRequest&&address===addr){
+   $('invested').textContent='—';
+   $('investedNote').textContent="Purchase history could not be verified";
+  }
+ }
+}
 async function loadWallet(addr){if(busy)return;setBusy(true);try{const response=await fetch('/api/wallet-intelligence?portfolio=1&address='+encodeURIComponent(addr),{headers:{accept:'application/json'},cache:'no-store'});const data=await response.json();if(!response.ok||!data?.ok)throw new Error(data?.error||'Wallet data is temporarily unavailable.');address=addr;render(data);void loadHistory();void load24hPnl(addr);void loadTotalInvested(addr);try{localStorage.setItem('kexiumPortfolioWallet',addr)}catch{}toast('Portfolio updated from Solana Mainnet.')}catch(e){toast(e.message||'Could not load portfolio.');}finally{setBusy(false)}}
 async function connect(){if(busy)return;const solana=window.solana||window.phantom?.solana;if(!solana?.connect){toast('Install or open Phantom to connect a Solana wallet.');return}provider=solana;try{const result=await provider.connect();const addr=result?.publicKey?.toString?.()||provider.publicKey?.toString?.();if(!addr)throw new Error('Wallet did not return a public address.');address=addr;await loadWallet(addr)}catch(e){toast(e?.message||'Wallet connection was cancelled.')}}
 $('connectBtn').addEventListener('click',connect);$('connectInline').addEventListener('click',connect);$('refreshBtn').addEventListener('click',()=>address?loadWallet(address):connect());
