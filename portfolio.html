@@ -268,7 +268,9 @@ function render(data){
  $('valueStatus').textContent=total==null?'Value unavailable':lowLiquidity?'Risk-adjusted estimate':partial?'Partial valuation':'Live estimate';
  $('valueStatus').classList.toggle('partial',partial||total==null);
  $('valueUpdated').textContent='Updated '+new Date(data.generatedAt||Date.now()).toLocaleTimeString();
- $('unrealized').textContent='—';$('unrealizedNote').textContent='';
+ const hasOpenTokenPositions=allRows.length>0;
+ $('unrealized').textContent=hasOpenTokenPositions?'—':money(0);
+ $('unrealizedNote').textContent=hasOpenTokenPositions?'Needs verified purchase cost basis for open token positions':'No open token positions · unrealized P&L is $0.00';
  $('dailyPnl').textContent='—';$('dailyNote').textContent='No verified 24H portfolio snapshot yet';
  $('invested').textContent='—';$('holdingCount').textContent=String(rows.length);
  $('holdingNote').textContent='';$('toggleHidden').hidden=hiddenRows.length===0;$('toggleHidden').textContent=showHidden?'Hide hidden ('+hiddenRows.length+')':'Show hidden ('+hiddenRows.length+')';
