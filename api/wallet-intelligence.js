@@ -925,6 +925,17 @@ async function calculateTotalInvested(address) {
       return { ok:true, totalInvestedUsd:null, complete:false, reason:"Current wallet balances or full token-account coverage could not be verified." };
     }
 
+    // With no current SPL-token positions, remaining token cost basis is
+    // exactly zero. Do not block this valid result on unrelated old transaction
+    // detail lookups; native SOL is portfolio value, not token cost basis.
+    if (current.positions.length === 0) {
+      const result = { ok:true, totalInvestedUsd:0, complete:true,
+        transactionsChecked:0, currentTokenPositions:0,
+        method:"No current token holdings; remaining token acquisition cost is zero." };
+      totalInvestedCache.set(address, { data:result, expiresAt:Date.now()+300000 });
+      return result;
+    }
+
     const signatures = current.signatures;
     if (!Array.isArray(signatures) || current.history?.complete !== true) {
       return { ok:true, totalInvestedUsd:null, complete:false, reason:"The available transaction history reached its retrieval limit." };
