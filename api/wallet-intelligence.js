@@ -916,50 +916,135 @@ async function calculateTotalInvested(address) {
   if (cached && cached.expiresAt > Date.now()) return cached.data;
   if (totalInvestedInFlight.has(address)) return totalInvestedInFlight.get(address);
   const pending = (async () => {
+    // Cost basis is calculated only for tokens still held. Idle native SOL is
+    // shown in portfolio value, but is not treated as invested capital.
+    const current = await buildWalletResponse(address, { includeTransactions:false, signatureLimit:1000 });
+    if (!current || !Array.isArray(current.positions) ||
+        !current.sourceStatus?.signatures?.ok || !current.sourceStatus?.tokenAccounts?.ok) {
+      return { ok:true, totalInvestedUsd:null, complete:false, reason:"Current wallet balances or transaction history could not be verified." };
+    }
+
     const signatures = await rpc("getSignaturesForAddress", [address, { limit:1000, commitment:"confirmed" }]);
-    if (!Array.isArray(signatures) || signatures.length >= 1000)
-      return { ok:true, totalInvestedUsd:null, complete:false };
+    if (!Array.isArray(signatures) || signatures.length >= 1000) {
+      return { ok:true, totalInvestedUsd:null, complete:false, reason:"The available transaction history reached its retrieval limit." };
+    }
+
     let detailsFailed = 0;
-    const decoded = await mapLimit(signatures.filter(row => row?.err == null), 3, async row => {
+    const decoded = await mapLimit(signatures.filter(row => row?.err == null), 2, async row => {
       try {
         const tx = await rpc("getTransaction", [row.signature, {
           commitment:"confirmed", encoding:"jsonParsed", maxSupportedTransactionVersion:1
         }]);
         if (!tx?.meta || tx.meta.err) { detailsFailed++; return null; }
-        const keys = tx.transaction?.message?.accountKeys || [];
-        const ownerIndex = keys.findIndex(key => (typeof key === "string" ? key : key?.pubkey) === address);
+        const keys = (tx.transaction?.message?.accountKeys || []).map(key =>
+          typeof key === "string" ? key : key?.pubkey);
+        const ownerIndex = keys.indexOf(address);
         if (ownerIndex < 0) { detailsFailed++; return null; }
         const feeSol = ownerIndex === 0 ? Number(tx.meta.fee || 0) / 1e9 : 0;
         const solDelta = (Number(tx.meta.postBalances?.[ownerIndex] || 0) -
           Number(tx.meta.preBalances?.[ownerIndex] || 0)) / 1e9;
-        return decodeWalletSwap({ tx, owner:address, blockTime:Number(tx.blockTime || row.blockTime || 0),
-          solDelta, feeSol });
+        return { tx, event:decodeWalletSwap({ tx, owner:address,
+          blockTime:Number(tx.blockTime || row.blockTime || 0), solDelta, feeSol }),
+          blockTime:Number(tx.blockTime || row.blockTime || 0) };
       } catch (error) {
         detailsFailed++;
         console.warn("KEXIUM total-invested transaction decode failed:", errorText(error));
         return null;
       }
     });
-    if (detailsFailed > 0) return { ok:true, totalInvestedUsd:null, complete:false };
-    const buys = decoded.filter(event => event?.side === "buy");
-    const solBuys = buys.filter(event => event.quoteMint === SOL_MINT);
+    if (detailsFailed > 0) {
+      return { ok:true, totalInvestedUsd:null, complete:false,
+        reason:"Some transaction details could not be retrieved, so cost basis is incomplete." };
+    }
+
+    const events = decoded.filter(Boolean).sort((a,b) => a.blockTime-b.blockTime);
+    const solBuys = events.map(row=>row.event).filter(event=>event?.side==="buy"&&event.quoteMint===SOL_MINT);
     let solCandles = null;
     if (solBuys.length) {
       try {
-        solCandles = await historicalPoolSeries(SOL_MINT, "hour", Math.min(...solBuys.map(event => event.blockTime * 1000)));
-      } catch { return { ok:true, totalInvestedUsd:null, complete:false }; }
+        solCandles = await historicalPoolSeries(SOL_MINT, "hour",
+          Math.min(...solBuys.map(event=>event.blockTime*1000)));
+      } catch { return { ok:true, totalInvestedUsd:null, complete:false,
+        reason:"Historical SOL/USD prices could not be verified." }; }
+      if (!solCandles) return { ok:true, totalInvestedUsd:null, complete:false,
+        reason:"Historical SOL/USD prices could not be verified." };
     }
+
+    const lots = new Map();
+    let incomplete = false;
+    const addLot = (mint, amount, unitCostUsd) => {
+      if (!(amount > 0)) return;
+      const queue = lots.get(mint) || [];
+      queue.push({ amount, unitCostUsd });
+      lots.set(mint, queue);
+    };
+    const removeLots = (mint, amount) => {
+      const queue = lots.get(mint) || [];
+      let remaining = amount;
+      while (remaining > 1e-10 && queue.length) {
+        const lot = queue[0], used = Math.min(remaining, lot.amount);
+        lot.amount -= used;
+        remaining -= used;
+        if (lot.amount <= 1e-10) queue.shift();
+      }
+      if (queue.length) lots.set(mint, queue);
+      else lots.delete(mint);
+      if (remaining > Math.max(1e-7, amount*0.002)) incomplete = true;
+    };
+
+    for (const row of events) {
+      const event = row.event;
+      if (event) {
+        if (event.side === "buy") {
+          let costUsd = null;
+          if (STABLE_MINTS.has(event.quoteMint)) costUsd = event.quoteAmount;
+          else if (event.quoteMint === SOL_MINT) {
+            const solPrice = historicalCandlePriceAt(solCandles, event.blockTime*1000);
+            if (solPrice != null) costUsd = event.quoteAmount*solPrice;
+          }
+          addLot(event.mint, event.tokenAmount,
+            Number.isFinite(costUsd) && costUsd > 0 ? costUsd/event.tokenAmount : null);
+        } else {
+          removeLots(event.mint, event.tokenAmount);
+        }
+        continue;
+      }
+
+      // Non-swap token inflows have unknown acquisition cost (e.g. exchange
+      // deposits, gifts, airdrops or transfers from another wallet). Preserve
+      // an unknown lot instead of inventing a purchase price. Outflows reduce
+      // existing lots without being misclassified as sales.
+      for (const delta of ownerAssetDeltas(row.tx, address)) {
+        if (STABLE_MINTS.has(delta.mint) || delta.mint === SOL_MINT) continue;
+        if (delta.amount > 0) addLot(delta.mint, delta.amount, null);
+        else if (delta.amount < 0) removeLots(delta.mint, Math.abs(delta.amount));
+      }
+    }
+
+    const currentHoldings = new Map(current.positions.map(position =>
+      [position.mint, Number(position.amount || 0)]));
     let total = 0;
-    for (const event of buys) {
-      if (STABLE_MINTS.has(event.quoteMint)) total += event.quoteAmount;
-      else if (event.quoteMint === SOL_MINT) {
-        const solPrice = historicalCandlePriceAt(solCandles, event.blockTime * 1000);
-        if (solPrice == null) return { ok:true, totalInvestedUsd:null, complete:false };
-        total += event.quoteAmount * solPrice;
-      } else return { ok:true, totalInvestedUsd:null, complete:false };
+    for (const [mint, amount] of currentHoldings) {
+      const queue = lots.get(mint) || [];
+      const trackedAmount = queue.reduce((sum,lot)=>sum+lot.amount,0);
+      if (Math.abs(trackedAmount-amount) > Math.max(1e-7,amount*0.002)) incomplete = true;
+      for (const lot of queue) {
+        if (!Number.isFinite(lot.unitCostUsd) || lot.unitCostUsd < 0) incomplete = true;
+        else total += lot.amount*lot.unitCostUsd;
+      }
+    }
+    for (const [mint, queue] of lots) {
+      if (!currentHoldings.has(mint) && queue.reduce((sum,lot)=>sum+lot.amount,0)>1e-7) incomplete = true;
+    }
+
+    if (incomplete || !Number.isFinite(total)) {
+      return { ok:true, totalInvestedUsd:null, complete:false,
+        reason:"Some current holdings have an unknown origin or unmatched transaction history." };
     }
     const result = { ok:true, totalInvestedUsd:total, complete:true,
-      transactionsChecked:signatures.length, buysDetected:buys.length };
+      transactionsChecked:signatures.length,
+      currentTokenPositions:current.positions.length,
+      method:"FIFO remaining acquisition cost; transfers with unknown origin are excluded from a numeric result." };
     totalInvestedCache.set(address, { data:result, expiresAt:Date.now()+300000 });
     return result;
   })();
