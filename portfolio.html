@@ -180,7 +180,15 @@ function positionValue(p){const exit=p.estimatedExitValueUsd;const spot=p.spotVa
   const points=Array.isArray(data.points)?data.points:[],complete=points.filter(p=>p.valuationStatus==="complete"),partial=points.filter(p=>p.valuationStatus!=="complete"),latest=points[points.length-1]||null;
   $('chartLatestValue').textContent=latest?money(latest.portfolioValue):'—';
   $('chartLatestValue').textContent=currentPortfolioValue==null?'—':money(currentPortfolioValue);
-  if(!points.length){$('performanceChart').innerHTML='<div class="chart-empty"><b>No history recorded yet</b>'+esc(data.curveMessage||'KEXIUM will draw your portfolio history as verified snapshots are collected.')+'</div>';}
+  if(!points.length){
+   if(currentPortfolioValue!=null&&Number.isFinite(Number(currentPortfolioValue))){
+    const now=new Date(),label='Current · '+now.toLocaleTimeString(),value=Number(currentPortfolioValue);
+    const grid=Array.from({length:4},(_,i)=>{const y=20+i*60;return '<line class="gridline" x1="28" y1="'+y+'" x2="752" y2="'+y+'"/>';}).join('');
+    const marker='<circle class="point-halo" cx="752" cy="110" r="11"/><circle class="point" cx="752" cy="110" r="5.5"/><circle class="point-hit" data-point-index="live" data-value="'+value+'" data-date="'+esc(label)+'" data-quality="Current live portfolio value · no historical snapshots yet" cx="752" cy="110" r="16" tabindex="0" role="button" aria-label="'+esc(label+' · '+money(value)+' · current live portfolio value')+'"><title>'+esc(label+' · '+money(value)+' · current live portfolio value')+'</title></circle>';
+    const labels='<text class="axis-label" x="28" y="232">No recorded history</text><text class="axis-label" x="752" y="232" text-anchor="end">'+now.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+'</text><text class="axis-label" x="740" y="88" text-anchor="end">'+esc(money(value))+'</text>';
+    $('performanceChart').innerHTML='<svg class="performance-svg" viewBox="0 0 760 250" preserveAspectRatio="none" role="img" aria-label="One current live portfolio value point. No historical trend is shown because verified historical snapshots are not yet available.">'+grid+marker+labels+'</svg><div class="chart-note">Current verified value only · historical snapshots are still being collected.</div>';
+   }else{$('performanceChart').innerHTML='<div class="chart-empty"><b>No history recorded yet</b>'+esc(data.curveMessage||'KEXIUM will draw your portfolio history as verified snapshots are collected.')+'</div>';}
+  }
   else{
    const values=points.map(p=>Number(p.portfolioValue)).filter(Number.isFinite),min=Math.min(...values),max=Math.max(...values),pad=Math.max((max-min)*.2,Math.max(Math.abs(max),.01)*.06,.004),low=Math.max(0,min-pad),high=max+pad,span=Math.max(high-low,.005);
    const left=8,right=752,top=20,bottom=202,times=points.map(p=>new Date(p.date).getTime()),firstTime=Math.min(...times),lastTime=Math.max(...times);
