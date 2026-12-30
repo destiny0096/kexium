@@ -240,15 +240,19 @@ function positionValue(p){const exit=p.estimatedExitValueUsd;const spot=p.spotVa
  function formatAsset(p){return p.tokenSymbol||p.tokenName||short(p.mint)}
  async function loadSol24hChange(){
   const cell=$('sol24hChange');if(!cell)return;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),8000);
   try{
-   const response=await fetch('https://api.jup.ag/price/v3?ids=So11111111111111111111111111111111111111112',{headers:{accept:'application/json'},cache:'no-store'});
+   const response=await fetch('https://api.jup.ag/price/v3?ids=So11111111111111111111111111111111111111112',{headers:{accept:'application/json'},cache:'no-store',signal:controller.signal});
    if(!response.ok)throw new Error('SOL price change unavailable');
    const payload=await response.json(),change=Number(payload?.So11111111111111111111111111111111111111112?.priceChange24h);
    if(!Number.isFinite(change))throw new Error('SOL 24H change unavailable');
    cell.textContent=(change>0?'+':'')+change.toFixed(2)+'%';
    cell.className=change>0?'up':change<0?'down':'muted';
    cell.title='SOL price change over the last 24 hours · Jupiter Price API';
-  }catch{cell.textContent='—';cell.className='muted';cell.title='24H price change temporarily unavailable';}
+  }catch{
+   cell.textContent='—';cell.className='muted';cell.title='24H price change temporarily unavailable';
+  }finally{clearTimeout(timeout);}
  }
 function render(data){
  portfolio=data;loadHidden(address);const solValue=data.sol!=null&&data.solPriceUsd!=null?Number(data.sol)*Number(data.solPriceUsd):null;
@@ -271,6 +275,7 @@ function render(data){
  $('walletLabel').textContent=short(address);$('networkLabel').textContent='Solana Mainnet';
  $('holdingsPill').textContent=rows.length+' TOKENS';$('holdingsSubtitle').textContent='Updated '+new Date(data.generatedAt||Date.now()).toLocaleTimeString();
  $('holdingsRows').innerHTML=(data.sol!=null?'<tr><td><div class="asset"><span class="asset-icon">◎</span><span><b>Solana</b><small>SOL · Native asset</small></span></div></td><td>'+compact(data.sol)+'</td><td>'+(data.solPriceUsd?money(data.solPriceUsd):'—')+'</td><td>'+(solValue==null?'—':money(solValue))+'</td><td id="sol24hChange" class="muted">Loading…</td><td><span class="up">Market quote</span></td><td><span class="muted">Native</span></td></tr>':'')+tableRows.map(p=>{const hidden=hiddenMints.has(p.mint);return '<tr class="'+(hidden?'hidden-row':'')+'"><td><div class="asset"><span class="asset-icon">'+(p.tokenIcon?'<img src="'+esc(p.tokenIcon)+'" alt="">':esc(formatAsset(p).slice(0,2).toUpperCase()))+'</span><span><b>'+esc(p.tokenName||formatAsset(p))+'</b><small>'+esc(formatAsset(p))+' · '+esc(short(p.mint))+'</small></span></div></td><td>'+compact(p.amount)+'</td><td>'+(p.hasPriceQuote?money(p.priceUsd):'—')+'</td><td>'+(p.displayValue==null?'Unpriced':money(p.displayValue))+'</td><td class="muted">—</td><td>'+(p.valuationConfidence==='high'?'<span class="up" title="Strong observed pool depth">Deep liquidity</span>':p.valuationConfidence==='medium'?'<span title="Moderate observed pool depth">Moderate depth</span>':p.valuationConfidence==='low'?'<span style="color:#e2b44d" title="Price found, but pool depth is thin. Displayed value is a rough estimate.">Low-liquidity estimate</span>':p.hasPriceQuote?'<span class="muted" title="Spot price exists, but no usable pool depth was observed.">Spot only · no depth</span>':'<span class="muted">No market quote</span>')+'</td><td><button class="row-action" type="button" data-token-action="'+(hidden?'restore':'hide')+'" data-mint="'+esc(p.mint)+'">'+(hidden?'Restore':'Hide')+'</button></td></tr>'}).join('')||'<tr><td colspan="7" class="empty-row">No visible token balances. Use Show hidden to review hidden assets.</td></tr>';
+ void loadSol24hChange();
  const allocationColors=['#a56df0','#3984ed','#20c7b1','#e3b653','#e879b7','#8d7cf5','#55c5e8','#df8a55'];
  const allocation=[...(solValue!=null&&solValue>0?[{name:'Solana',symbol:'SOL',value:solValue,color:allocationColors[0],kind:'Native asset'}]:[]),...valued.filter(p=>p.displayValue>0).map(p=>({name:formatAsset(p),symbol:formatAsset(p),value:p.displayValue,color:null,kind:p.tokenName||'Token'}))].sort((a,b)=>b.value-a.value);
  allocation.forEach((a,i)=>{if(!a.color)a.color=allocationColors[(i+(solValue!=null&&solValue>0?0:1))%allocationColors.length]});
