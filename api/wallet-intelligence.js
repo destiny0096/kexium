@@ -939,15 +939,18 @@ async function calculateTotalInvested(address) {
             commitment:"confirmed", encoding:"jsonParsed", maxSupportedTransactionVersion:1
           }]);
         } catch (primaryError) {
+          console.warn("KEXIUM parsed transaction lookup failed:", errorText(primaryError));
+        }
+        if (!tx?.meta) {
           // Some RPC nodes retain a raw transaction payload when their parsed
-          // transaction decoder fails. Retry raw JSON before counting a gap.
+          // transaction decoder fails or returns null. Retry raw JSON before
+          // counting a gap.
           try {
             tx = await rpc("getTransaction", [row.signature, {
               commitment:"confirmed", encoding:"json", maxSupportedTransactionVersion:1
             }]);
           } catch (fallbackError) {
-            console.warn("KEXIUM total-invested transaction fallback failed:",
-              errorText(primaryError), errorText(fallbackError));
+            console.warn("KEXIUM total-invested transaction fallback failed:", errorText(fallbackError));
           }
         }
         if (!tx?.meta || tx.meta.err) { detailsFailed++; return null; }
