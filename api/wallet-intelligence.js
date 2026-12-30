@@ -497,8 +497,26 @@ async function buildWalletResponse(address, { includeTransactions = true, signat
     ]).then(value => ({ status: "ok", value })).catch(error => ({ status: "error", error: errorText(error) })))
   ]);
 
-  const signatures = signatureResult.status === "ok" && Array.isArray(signatureResult.value)
+  let signatures = signatureResult.status === "ok" && Array.isArray(signatureResult.value)
     ? signatureResult.value : [];
+  // An individual public RPC can occasionally return an empty history page
+  // while another provider has indexed transactions. Cross-check only on an
+  // empty result to keep the normal Portfolio request lightweight.
+  if (signatures.length === 0) {
+    try {
+      const alternateHistory = await fetchMultiProviderSignaturePage({
+        endpoints: RPC_ENDPOINTS, address, limit: 100,
+        timeoutMs: RPC_TIMEOUT_MS, cooldownUntil: rpcCooldownUntil
+      });
+      if (alternateHistory.signatures.length) {
+        signatures = alternateHistory.signatures;
+        console.info("KEXIUM Portfolio recovered recent signatures from alternate RPC providers:",
+          JSON.stringify({ count: signatures.length, providers: alternateHistory.successfulProviders }));
+      }
+    } catch (error) {
+      console.warn("KEXIUM Portfolio alternate recent-history lookup failed:", errorText(error));
+    }
+  }
   const successfulTokenResults = tokenResults.filter(result => result.status === "ok");
   const tokenAccounts = successfulTokenResults.flatMap(result => result.value?.value || []);
   const holdings = new Map();
