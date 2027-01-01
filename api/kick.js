@@ -2,21 +2,18 @@ const CACHE = new Map();
 let appToken = null;
 let tokenExpiresAt = 0;
 
-// KEXIUM Live is a memecoin-trader feed, not a general trading directory.
-const MEMECOIN_TERMS = /\b(memecoin|meme coins?|pump\s*\.fun|pumpfun|raydium|bonk|wif|dogwifhat|jupiter|jup|moonshot|pump swap|token launch|meme trading|degen)\b/i;
-const SOLANA_TERMS = /\b(solana|sol)\b/i;
-const FOREX_TERMS = /\b(forex|fx|xauusd|xagusd|gold trading|silver trading|us30|us100|nas100|nasdaq|nq|es futures|spx|sp500|s\s*\&\s*p 500|dow jones|dax|ger40|uk100|ftse|indices|index trading|currency pairs|eurusd|gbpusd|usd jpy|futures trading)\b/i;
+// KEXIUM Live is strictly for memecoin traders. Exchange/DEX names and generic
+// crypto slang alone are not enough to qualify a stream.
+const MEMECOIN_TERMS = /\\b(memecoins?|meme\\s+coins?|meme\\s+tokens?|shitcoins?|pump\\s*\\.?\\s*fun|pumpfun|\\$BONK|bonk\\s+coin|dogwifhat|\\$WIF|\\$PEPE|pepe\\s+coin|\\$FLOKI|floki\\s+coin|\\$BOME|book\\s+of\\s+meme|\\$POPCAT|popcat\\s+coin|\\$MEW|cat\\s+in\\s+a\\s+dogs\\s+world)\\b/i;
+const NON_MEME_MARKETS = /\\b(forex|fx|xauusd|xagusd|gold|silver|us30|us100|nas100|nasdaq|nq|es futures|spx|sp500|s\\s*\\&\\s*p 500|dow jones|dax|ger40|uk100|ftse|indices|index trading|currency pairs|eurusd|gbpusd|usd jpy|futures trading|stocks?|equities|options trading)\\b/i;
 
 function isCryptoTrader(stream) {
   const category = typeof stream.game === "string" ? stream.game : stream.category?.name || stream.category?.slug || "";
   const title = stream.title || stream.stream_title || "";
   const text = category + " " + title;
-  // Explicit Forex/index/futures signals always win, even if a title also says "crypto".
-  if (FOREX_TERMS.test(text)) return false;
-  // Require a clear memecoin ecosystem signal; generic "trading" or "crypto" is not enough.
-  return MEMECOIN_TERMS.test(text) || (SOLANA_TERMS.test(text) && /\b(token|meme|pump|launch|swap|degen)\b/i.test(text));
+  if (NON_MEME_MARKETS.test(text)) return false;
+  return MEMECOIN_TERMS.test(text);
 }
-
 function send(res, status, body) {
   return res.status(status).set("Cache-Control", "no-store").json(body);
 }
