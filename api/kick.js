@@ -3,7 +3,7 @@ let appToken = null;
 let tokenExpiresAt = 0;
 
 // KEXIUM Live is intentionally a crypto/memecoin trader feed, not a general Kick directory.
-const CRYPTO_TERMS = /\\b(crypto|cryptocurrency|memecoin|meme coin|meme coins|altcoin|bitcoin|ethereum|solana|defi|web3|on.?chain|pump\\s*\\.?fun|pumpfun|raydium|bonk|degen|token launch|token trading|crypto trading|meme trading)\\b/i;
+const CRYPTO_TERMS = /\b(crypto|cryptocurrency|memecoin|meme coin|meme coins|altcoin|bitcoin|ethereum|solana|defi|web3|on.?chain|pump\s*\\.?fun|pumpfun|raydium|bonk|degen|token launch|token trading|crypto trading|meme trading)\b/i;
 
 function isCryptoTrader(stream) {
   const category = stream.game || stream.category?.name || stream.category?.slug || "";
