@@ -2,6 +2,15 @@ const CACHE = new Map();
 let appToken = null;
 let tokenExpiresAt = 0;
 
+// KEXIUM Live is intentionally a crypto/memecoin trader feed, not a general Kick directory.
+const CRYPTO_TERMS = /\\b(crypto|cryptocurrency|memecoin|meme coin|meme coins|altcoin|bitcoin|ethereum|solana|defi|web3|on.?chain|pump\\s*\\.?fun|pumpfun|raydium|bonk|degen|token launch|token trading|crypto trading|meme trading)\\b/i;
+
+function isCryptoTrader(stream) {
+  const category = stream.game || stream.category?.name || stream.category?.slug || "";
+  const title = stream.title || stream.stream_title || "";
+  return CRYPTO_TERMS.test(category + " " + title);
+}
+
 function send(res, status, body) {
   return res.status(status).set("Cache-Control", "no-store").json(body);
 }
@@ -18,11 +27,7 @@ async function getAppToken() {
   const response = await fetch("https://id.kick.com/oauth/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      grant_type: "client_credentials"
-    }),
+    body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: "client_credentials" }),
     signal: AbortSignal.timeout(12000)
   });
   if (!response.ok) {
@@ -55,8 +60,8 @@ function normalize(stream) {
     id: String(stream.id || user.id || login),
     login,
     name: user.username || channel.slug || login,
-    title: stream.title || "",
-    game: category.name || "",
+    title: stream.title || stream.stream_title || "",
+    game: category.name || category.slug || "",
     language: stream.language_code || "",
     live: true,
     viewers: Number(stream.viewer_count || 0),
@@ -78,18 +83,14 @@ export default async function kickHandler(req, res) {
     let streams = [];
     if (action === "discover") {
       const result = await kickApi("/public/v2/livestreams?limit=100");
-      streams = (result.data || []).map(normalize).filter(s => s.login);
+      streams = (result.data || []).filter(isCryptoTrader).map(normalize).filter(s => s.login);
     } else if (action === "search") {
       const result = await kickApi("/public/v1/channels?slug=" + encodeURIComponent(query.toLowerCase()));
-      const channels = result.data || [];
-      streams = channels.map(channel => {
-        const user = channel.user || channel.broadcaster_user || {};
+      streams = (result.data || []).flatMap(channel => {
         const live = channel.stream || channel.livestream || null;
-        return normalize(live ? { ...live, broadcaster_user: user, channel } : {
-          broadcaster_user: user, channel, title: channel.stream_title || channel.title || "",
-          category: channel.category || {}, viewer_count: channel.viewer_count || 0,
-          thumbnail: channel.thumbnail || user.profile_picture || ""
-        });
+        if (!live) return [];
+        const normalized = normalize({ ...live, broadcaster_user: channel.user || channel.broadcaster_user || {}, channel });
+        return isCryptoTrader({ ...live, category: live.category || channel.category, title: live.title || channel.stream_title || channel.title }) ? [normalized] : [];
       });
     } else {
       return send(res, 400, { ok: false, error: "Unknown Kick action." });
