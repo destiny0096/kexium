@@ -19,6 +19,7 @@ import walletIntelligenceHandler from "./api/wallet-intelligence.js";
 import { startWalletAlertWebSocket } from "./api/wallet-alerts.js";
 import { startJ7Feed, getJ7FeedStatus } from "./api/j7-feed.js";
 import twitchHandler from "./api/twitch.js";
+import kickHandler from "./api/kick.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -59,6 +60,7 @@ app.all("/api/wallet-intelligence", async (req, res) => {
 });
 app.get("/api/j7-feed-status", (_req, res) => res.setHeader("Cache-Control", "no-store").status(200).json(getJ7FeedStatus()));
 app.get("/api/twitch", (req, res) => twitchHandler(req, res));
+app.get("/api/kick", (req, res) => kickHandler(req, res));
 
 // Proxy X-hosted post images through KEXIUM so mobile browsers do not lose
 // the media to cross-site CDN delivery or transient hotlink failures.
