@@ -88,8 +88,24 @@ export default async function kickHandler(req, res) {
   try {
     let streams = [];
     if (action === "discover") {
-      const result = await kickApi("/public/v2/livestreams?limit=100");
-      streams = (result.data || []).filter(isCryptoTrader).map(normalize).filter(s => s.login);
+      // Kick returns livestreams oldest-first and supports cursor pagination.
+      // Read several large pages so discovery is not restricted to the first 100 streams.
+      let page = await kickApi("/public/v2/livestreams?limit=1000");
+      const allStreams = [...(page.data || [])];
+      let cursor = page.pagination?.next_cursor || "";
+      let pagesRead = 1;
+      while (cursor && pagesRead < 10) {
+        page = await kickApi("/public/v2/livestreams?limit=1000&cursor=" + encodeURIComponent(cursor));
+        allStreams.push(...(page.data || []));
+        cursor = page.pagination?.next_cursor || "";
+        pagesRead += 1;
+      }
+      streams = allStreams
+        .filter(isCryptoTrader)
+        .map(normalize)
+        .filter(s => s.login)
+        .sort((a, b) => Date.parse(b.startedAt || 0) - Date.parse(a.startedAt || 0))
+        .slice(0, 100);
     } else if (action === "search") {
       const result = await kickApi("/public/v1/channels?slug=" + encodeURIComponent(query.toLowerCase()));
       streams = (result.data || []).flatMap(channel => {
